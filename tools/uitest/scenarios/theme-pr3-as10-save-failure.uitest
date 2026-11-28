@@ -8,12 +8,13 @@ click "Settings"
 click "Appearance"
 expect "Appearance mode"
 click "Scribular V1"
-expect-disabled "Appearance mode"
+# WebKit exposes the static label first and the actual pop-up button second.
+expect-disabled "Appearance mode" index 2
 screenshot "v1-settings"
 hold-fixture-database-writer
 click "Sage" in "Theme"
 expect "Could not save Appearance. Try again." timeout 30s
-expect-disabled "Appearance mode"
+expect-disabled "Appearance mode" index 2
 screenshot "failed-save-settings"
 release-fixture-database-writer
 click "Sage" in "Theme"
