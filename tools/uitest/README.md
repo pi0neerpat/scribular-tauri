@@ -84,6 +84,8 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 4. Wait a little longer than the clip, then click `Stop` and run `stop-audio`.
 5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM); it renders only once the summary is saved. `Copy Note` renders earlier, disabled, so it does not prove a summary exists. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions of the fixture (`neighborhood` for the 57 s fixture). Do not assert summary wording, which varies.
 
+`theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal three-second deadline is unchanged.
+
 The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that device with `ffmpeg -f avfoundation -list_devices true -i ""` if screen capture does not start. Keychain typing and the Accessibility labels still need verification in a live desktop session after a rebuild.
 
 ## Script commands
