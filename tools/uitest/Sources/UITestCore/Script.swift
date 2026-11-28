@@ -39,6 +39,7 @@ public enum Command: Equatable {
     case handleKeychain
     case labels
     case dumpFictionalText(within: String)
+    case dumpFictionalTextStartingWith(String)
     case screenshot(name: String?)
     case screenshotMenubar(name: String?)
     case screenshotScreen(name: String?)
@@ -270,6 +271,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: dump-fictional-text in \"Scope\"")
             }
             command = .dumpFictionalText(within: scope)
+        case "dump-fictional-text-starting-with":
+            guard args.count == 1, let prefix = quoted(args[0]), !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw fail("usage: dump-fictional-text-starting-with \"text prefix\"")
+            }
+            command = .dumpFictionalTextStartingWith(prefix)
         case "screenshot":
             command = try screenshotCommand(args, steps: steps, fail: fail, kind: "screenshot")
         case "screenshot-menubar", "screenshot-screen":

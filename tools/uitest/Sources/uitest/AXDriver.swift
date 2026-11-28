@@ -254,6 +254,17 @@ final class AXDriver: Driver {
             }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             guard !texts.isEmpty else { throw .fatal("no static text in scope") }
             return "\n" + texts.joined(separator: "\n")
+        case .dumpFictionalTextStartingWith(let prefix):
+            let texts = allElements().compactMap { element -> String? in
+                guard attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole,
+                      let text = attribute(element, kAXValueAttribute) as? String, text.hasPrefix(prefix) else { return nil }
+                return text
+            }
+            switch pick(texts, index: nil) {
+            case .none: throw .retryable("no static text starts with the prefix")
+            case .ambiguous: throw .fatal("more than one static text value starts with the prefix")
+            case .found(let text): return "\n" + text
+            }
         case .screenshot:
             throw .fatal("screenshot is handled by the runner")
         case .expectStatusItem(let help):

@@ -29,7 +29,7 @@ expect "Ask Coach to change the note"
 click "Transcript" in "Session"
 expect "Therapist: How have things been since our last session?"
 expect "Client: It's been pretty stressful actually."
-dump-fictional-text in "Transcript"
+dump-fictional-text-starting-with "Therapist: How have things been since our last session?"
 click "Note" in "Session"
 
 # Keep the original after each comparison, even if the proposal looks valid.
