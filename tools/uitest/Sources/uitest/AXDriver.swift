@@ -151,7 +151,7 @@ final class AXDriver: Driver {
                 }
                 return try perform(.click(label: app, index: nil, within: picker))
             }
-        case .typeVerified(let text, let within):
+        case .typeVerified(let text, let within), .pasteVerified(let text, let within):
             let scope = try resolveScope(within)
             guard let app = application, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
                   let field = allElements(from: scope).first(where: {
@@ -160,6 +160,12 @@ final class AXDriver: Driver {
                           attribute($0, kAXFocusedAttribute) as? Bool == true
                   }), let value = attribute(field, kAXValueAttribute) as? String else {
                 throw .retryable("no focused text control in scope")
+            }
+            if case .pasteVerified = command {
+                if !value.utf8.elementsEqual(text.utf8) {
+                    try paste(text, replacing: value, in: field)
+                }
+                return nil
             }
             if value == text { return nil }
             // Replace a partial value on retry rather than appending a second request.
@@ -471,6 +477,45 @@ final class AXDriver: Driver {
          "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
          "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49, "`": 50, "delete": 51,
          "escape": 53, "right": 124, "left": 123, "down": 125, "up": 126]
+    }
+
+    private func paste(_ text: String, replacing value: String, in field: AXUIElement) throws(DriverError) {
+        let clipboard = NSPasteboard.general
+        let previousChange = clipboard.changeCount
+        var previous: [NSPasteboardItem] = []
+        for item in clipboard.pasteboardItems ?? [] {
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                guard let data = item.data(forType: type), copy.setData(data, forType: type) else {
+                    throw .fatal("could not preserve a clipboard item before pasting")
+                }
+            }
+            previous.append(copy)
+        }
+        guard let app = application, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+              attribute(field, kAXFocusedAttribute) as? Bool == true else {
+            throw .retryable("text control lost focus before pasting")
+        }
+        guard clipboard.changeCount == previousChange else { throw .retryable("clipboard changed before pasting") }
+        clipboard.clearContents()
+        let written = clipboard.setString(text, forType: .string)
+        let ownedChange = clipboard.changeCount
+        let result = Result<Void, DriverError> { () throws(DriverError) in
+            guard written else { throw .fatal("could not set clipboard text") }
+            if !value.isEmpty { _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "a"))) }
+            // Paste bypasses WebKit's smart punctuation and sends a normal input event.
+            _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "v")))
+            guard waitUntil(timeout: 1, {
+                (attribute(field, kAXValueAttribute) as? String)?.utf8.elementsEqual(text.utf8) == true
+            }) else { throw .retryable("focused text control does not contain the exact pasted input") }
+        }
+        if clipboard.changeCount == ownedChange {
+            clipboard.clearContents()
+            guard previous.isEmpty || clipboard.writeObjects(previous) else {
+                throw .fatal("could not restore clipboard items after pasting")
+            }
+        }
+        try result.get()
     }
 
     private func appElement() -> AXUIElement? {

@@ -26,6 +26,7 @@ public enum Command: Equatable {
     case pickCallApp(String)
     case type(String)
     case typeVerified(String, within: String)
+    case pasteVerified(String, within: String)
     case key(KeyCombo)
     case keyWhileButton(KeyCombo, label: String, within: String)
     case claimHotkey(KeyCombo)
@@ -184,12 +185,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: type \"text\"") }
             command = .type(value)
-        case "type-verified":
+        case "type-verified", "paste-verified":
             guard args.count == 3, let value = quoted(args[0]), !value.isEmpty, !args[1].quoted,
                   args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
-                throw fail("usage: type-verified \"text\" in \"Scope\"")
+                throw fail("usage: \(first.text) \"text\" in \"Scope\"")
             }
-            command = .typeVerified(value, within: scope)
+            command = first.text == "paste-verified" ? .pasteVerified(value, within: scope) : .typeVerified(value, within: scope)
         case "key", "claim-hotkey", "key-while-button":
             let conditional = first.text == "key-while-button"
             guard args.count == (conditional ? 4 : 1), !args[0].quoted else {
@@ -315,7 +316,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "key-while-button",
-                "type-verified",
+                "type-verified", "paste-verified",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")
