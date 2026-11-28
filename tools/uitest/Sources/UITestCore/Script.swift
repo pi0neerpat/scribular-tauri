@@ -22,6 +22,7 @@ public enum Command: Equatable {
     case expectPlayhead(slider: String, within: String)
     case expectDisabled(label: String, index: Int?)
     case click(label: String, index: Int?, within: String?)
+    case press(label: String, within: String)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
@@ -155,6 +156,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: expect-disabled \"label\" [index N]")
             }
             command = .expectDisabled(label: label, index: args.count == 3 ? Int(args[2].text) : nil)
+        case "press":
+            guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
+                  !args[1].quoted, args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: press \"Label\" in \"Scope\"")
+            }
+            command = .press(label: label, within: scope)
         case "click":
             guard let label = quoted(args.first), !label.isEmpty else { throw fail("usage: click \"label\" [index N] [in \"Scope\"]") }
             var index: Int?
@@ -316,7 +323,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "key-while-button",
-                "type-verified", "paste-verified",
+                "type-verified", "paste-verified", "press",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

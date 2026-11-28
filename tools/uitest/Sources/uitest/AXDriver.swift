@@ -96,6 +96,14 @@ final class AXDriver: Driver {
             application = nil
             keychainHandled = false
             return nil
+        case .press(let label, let within):
+            try answerKeychainPrompt()
+            let element = try resolve(label, index: nil, within: within)
+            if attribute(element, kAXEnabledAttribute) as? Bool == false { throw .retryable("disabled") }
+            guard AXUIElementPerformAction(element, kAXPressAction as CFString) == .success else {
+                throw .retryable("could not press \"\(label)\" via Accessibility")
+            }
+            return nil
         case .click(let label, let index, let within):
             try answerKeychainPrompt()
             let element = try resolve(label, index: index, within: within)
