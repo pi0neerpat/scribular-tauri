@@ -12,6 +12,7 @@ use ts_rs::TS;
 
 use super::{commands, session_style::StyleRule};
 use crate::{
+    commands::PromptList,
     jobs::{JobQueue, Recorder, SessionCoachJob},
     store::{Prompt, SessionStatus, Store},
 };
@@ -96,6 +97,40 @@ impl State {
             self.candidate = self.previous_candidate.take();
         }
     }
+
+    fn save_style(
+        &mut self,
+        preview_id: &str,
+        save: impl FnOnce(&Prompt, &Candidate) -> Result<Option<PromptList>, &'static str>,
+    ) -> Result<Option<PromptList>, &'static str> {
+        let Some(edit) = self.accepted.as_mut() else {
+            return Ok(None);
+        };
+        let Some((_, original)) = edit.preview.as_ref().filter(|(id, _)| id == preview_id) else {
+            return Ok(None);
+        };
+        let result = save(original, &edit.candidate)?;
+        if result.is_some() {
+            self.accepted = None;
+        } else {
+            edit.preview = None;
+        }
+        Ok(result)
+    }
+}
+
+fn extend_style_rules(request: &str, prior: Option<&Candidate>) -> Option<Vec<StyleRule>> {
+    // A mixed candidate must not offer a style based on only its safe requests (R12).
+    let rule = StyleRule::from_request(request)?;
+    let mut rules = match prior {
+        Some(previous) => previous.style_rules.clone()?,
+        None => Vec::new(),
+    };
+    rules.push(rule);
+    if rules.len() > 11 {
+        rules.remove(0);
+    }
+    Some(rules)
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -343,15 +378,7 @@ pub fn session_coach_start(
                 .ok_or("That revision is no longer available. Try again.")?),
             None => None,
         };
-        let style_rules = StyleRule::from_request(&request).and_then(|rule| {
-            let mut rules = match prior {
-                Some(previous) => previous.style_rules.clone()?,
-                None => Vec::new(),
-            };
-            rules.push(rule);
-            if rules.len() > 11 { rules.remove(0); }
-            Some(rules)
-        });
+        let style_rules = extend_style_rules(&request, prior);
         let prior = prior.map(|candidate| candidate.note.clone());
         let job_id = commands::opaque_id()?;
         if !supported(&request) {
@@ -519,7 +546,6 @@ pub fn session_coach_accept(
         .ok_or_else(|| super::CoachBlock::Recording.message().to_string())?
 }
 
-const STYLE_STALE: &str = "This style or note changed. Request a fresh preview before saving.";
 const STYLE_FAILED: &str = "Couldn’t prepare or save the style. The accepted note was not changed.";
 
 #[tauri::command]
@@ -567,7 +593,7 @@ pub fn session_coach_style_preview(
 pub fn session_coach_style_save(
     window: WebviewWindow,
     preview_id: String,
-) -> Result<crate::commands::PromptList, &'static str> {
+) -> Result<Option<PromptList>, &'static str> {
     let app = commands::main_window(&window)?;
     let recorder = app.try_state::<Arc<Recorder>>().ok_or(STYLE_FAILED)?;
     recorder
@@ -577,16 +603,10 @@ pub fn session_coach_style_save(
             let store = app.try_state::<Arc<Store>>().ok_or(STYLE_FAILED)?;
             let jobs = app.try_state::<Arc<JobQueue>>().ok_or(STYLE_FAILED)?;
             let mut state = coach.0.lock().unwrap_or_else(|p| p.into_inner());
-            let edit = state.accepted.as_mut().ok_or(STYLE_STALE)?;
-            let (_, original) = edit
-                .preview
-                .take_if(|(id, _)| *id == preview_id)
-                .ok_or(STYLE_STALE)?;
-            let candidate = &edit.candidate;
-            let result = jobs
-                .while_real_idle(|| {
+            state.save_style(&preview_id, |original, candidate| {
+                jobs.while_real_idle(|| {
                     store.save_session_coach_style(
-                        &original,
+                        original,
                         candidate.style_rules.as_deref().unwrap_or_default(),
                         (
                             &candidate.session_id,
@@ -597,10 +617,8 @@ pub fn session_coach_style_save(
                     )
                 })
                 .ok_or(super::CoachBlock::Busy.message())?
-                .map_err(|_| STYLE_FAILED)?;
-            let list = result.ok_or(STYLE_STALE)?;
-            state.accepted = None;
-            Ok(list)
+                .map_err(|_| STYLE_FAILED)
+            })
         })
         .ok_or(super::CoachBlock::Recording.message())?
 }
@@ -774,9 +792,8 @@ mod tests {
         .is_none());
     }
 
-    #[test]
-    fn stop_restores_previous_candidate_if_the_follow_up_has_already_finished() {
-        let candidate = |id: &str| Candidate {
+    fn candidate(id: &str) -> Candidate {
+        Candidate {
             session_id: "session".into(),
             id: id.into(),
             job_id: id.into(),
@@ -785,7 +802,80 @@ mod tests {
             prompt_id: None,
             model_id: None,
             style_rules: None,
+        }
+    }
+
+    #[test]
+    fn as8_mixed_candidate_chain_does_not_earn_a_style_offer() {
+        let mut prior = candidate("first");
+        prior.style_rules = extend_style_rules("Shorten Plan", None);
+        assert_eq!(
+            extend_style_rules("Also use bullet points", Some(&prior))
+                .unwrap()
+                .len(),
+            2
+        );
+        let follow_up = "Shorten Plan to just the reminder for Kestral Moon";
+        assert!(supported(follow_up));
+        let mixed = Candidate {
+            style_rules: extend_style_rules(follow_up, Some(&prior)),
+            ..candidate("second")
         };
+        assert!(mixed.style_rules.is_none());
+        assert!(extend_style_rules("Use bullet points", Some(&mixed)).is_none());
+    }
+
+    #[test]
+    fn as9_style_save_keeps_preview_on_retryable_errors_only() {
+        let prompt = Prompt {
+            id: "style".into(),
+            name: "Style".into(),
+            description: String::new(),
+            text: "Write a note.".into(),
+            is_default: false,
+            show_in_style_menu: true,
+            style_spec: None,
+        };
+        let mut state = State {
+            accepted: Some(AcceptedEdit {
+                candidate: candidate("accepted"),
+                preview: Some(("preview".into(), prompt.clone())),
+            }),
+            ..State::default()
+        };
+        for error in [super::super::CoachBlock::Busy.message(), STYLE_FAILED] {
+            assert_eq!(
+                state.save_style("preview", |_, _| Err(error)).unwrap_err(),
+                error
+            );
+        }
+        assert!(state
+            .save_style("wrong-id", |_, _| panic!("unexpected write"))
+            .unwrap()
+            .is_none());
+        assert!(state
+            .save_style("preview", |original, _| {
+                assert_eq!(original, &prompt);
+                Ok(None)
+            })
+            .unwrap()
+            .is_none());
+        let edit = state.accepted.as_mut().unwrap();
+        assert!(edit.preview.is_none());
+        edit.preview = Some(("fresh".into(), prompt));
+        assert!(state
+            .save_style("fresh", |_, _| Ok(Some(PromptList {
+                prompts: vec![],
+                active_id: None,
+                created_id: None,
+            })))
+            .unwrap()
+            .is_some());
+        assert!(state.accepted.is_none());
+    }
+
+    #[test]
+    fn stop_restores_previous_candidate_if_the_follow_up_has_already_finished() {
         let mut state = State {
             candidate: Some(candidate("second")),
             previous_candidate: Some(candidate("first")),

@@ -337,12 +337,19 @@
     stylePhase = 'saving';
     try {
       const updated = await sessionCoachStyleSave(stylePreview.previewId);
+      if (!updated) {
+        if (styleEdit?.id === id) {
+          stylePreview = null;
+          stylePhase = 'review';
+          styleError = 'This style or note changed. Request a fresh preview before saving.';
+        }
+        return;
+      }
       coach?.updateStyles(updated);
       prompts = updated;
       if (styleEdit?.id === id) { dismissStyle(); styleError = 'Style saved for future notes.'; }
     } catch (error) {
       if (styleEdit?.id !== id) return;
-      stylePreview = null;
       stylePhase = 'review';
       styleError = String(error);
     }

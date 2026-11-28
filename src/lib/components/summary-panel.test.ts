@@ -352,9 +352,24 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     expect(copy()).toBeNull();
     expect(review()?.textContent).toContain('Keep the Plan section concise.');
     expect(api.sessionCoachStyleSave).not.toHaveBeenCalled();
+    api.sessionCoachStyleSave.mockRejectedValueOnce('Couldn’t save the style.');
+    named(review()!, 'Save Style')!.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Couldn’t save the style.'));
+    expect(review()?.textContent).toContain('Keep the Plan section concise.');
+    expect(named(review()!, 'Save Style')?.disabled).toBe(false);
+    api.sessionCoachStyleSave.mockResolvedValueOnce(null);
+    named(review()!, 'Save Style')!.click();
+    await vi.waitFor(() => expect(named(review()!, 'Get Fresh Preview')).toBeDefined());
+    expect(named(review()!, 'Save Style')).toBeUndefined();
+    expect(api.sessionCoachStyleSave.mock.calls).toEqual([['preview-B'], ['preview-B']]);
+    api.sessionCoachStylePreview.mockResolvedValueOnce({
+      previewId: 'fresh-B', styleName: 'Style — My version', createsCopy: true, instructions: ['Keep the Plan section concise.'],
+    });
+    named(review()!, 'Get Fresh Preview')!.click();
+    await vi.waitFor(() => expect(named(review()!, 'Save Style')).toBeDefined());
     named(review()!, 'Save Style')!.click();
     await vi.waitFor(() => expect(target.textContent).toContain('Style saved for future notes.'));
-    expect(api.sessionCoachStyleSave).toHaveBeenCalledExactlyOnceWith('preview-B');
+    expect(api.sessionCoachStyleSave).toHaveBeenLastCalledWith('fresh-B');
     await app.copy();
     expect(copy()).toBeNull();
 

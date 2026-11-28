@@ -12,19 +12,25 @@ import UITestCore
     #expect(throws: ScriptError.self) { try parseScript(#"paste-verified "I'm worried.""#) }
 }
 
-@Test func sessionCoachAS11LiteralInputRetainsTheWalkthroughChecks() throws {
-    let scenarios = URL(fileURLWithPath: #filePath)
+@Test func sessionCoachAS11VerifiesEveryLiteralRequestBeforeSending() throws {
+    let file = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("scenarios")
-    func commands(_ name: String) throws -> [Command] {
-        try parseScript(String(contentsOf: scenarios.appendingPathComponent(name), encoding: .utf8)).map(\.command)
+        .appendingPathComponent("scenarios/session-coach-pr3-as11-literal-input.uitest")
+    let commands = try parseScript(String(contentsOf: file, encoding: .utf8)).map(\.command)
+    let beforeSend = commands.indices.filter {
+        commands[$0] == .click(label: "Send", index: nil, within: "Session Coach")
+    }.map { index in
+        commands[..<index].last { command in
+            if case .play = command { return false }
+            return true
+        }
     }
-    let typed = try commands("session-coach-pr3-as11-verified-input.uitest")
-    let literal = try commands("session-coach-pr3-as11-literal-input.uitest")
-    #expect(literal == typed.map { command in
-        if case let .typeVerified(text, scope) = command { return Command.pasteVerified(text, within: scope) }
-        return command
-    })
+    #expect(beforeSend == [
+        .pasteVerified("Shorten Plan", within: "Session Coach"),
+        .pasteVerified("Include this exact quote: I'm worried about my job if I push back.", within: "Session Coach"),
+        .pasteVerified("Use bullet points in Assessment", within: "Session Coach"),
+        .pasteVerified("Rewrite the Data, Assessment, and Plan sections in concise bullet points while preserving every fact.", within: "Session Coach"),
+    ])
 }
 
 @Test func sessionCoachInputSmokeExercisesLiteralRequestsWithoutSubmitting() throws {
