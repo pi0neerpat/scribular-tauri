@@ -34,8 +34,10 @@ wait 45s
 key ctrl+option+cmd+r
 expect-status-item "Scribular"
 stop-audio
+# The Sample's Coach can still be visible before the new recording opens.
+expect "Session ready." timeout 400s
+expect "Ask Coach to change the note"
 # The global shortcut can leave Control in synthetic mouse events, opening WebKit's context menu.
-expect "Ask Coach to change the note" timeout 400s
 press "Transcript" in "Session"
 expect "Copy Transcript"
 expect "neighborhood" timeout 60s
