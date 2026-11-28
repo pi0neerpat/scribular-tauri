@@ -4,7 +4,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { AccessState } from './types/AccessState';
 import type { ActivationResult } from './types/ActivationResult';
 import type { AppSettings } from './types/AppSettings';
@@ -434,23 +433,14 @@ export function chooseBackgroundPicture(): Promise<Appearance> { return invoke<A
 export function importBackgroundPicture(path: string): Promise<Appearance> { return invoke<Appearance>('import_background_picture', { path }); }
 export type FileDrop = { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number };
 /** Files dragged onto this webview, in CSS pixels. Only the OS-provided paths are passed on. */
-export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<UnlistenFn> {
+export function onFileDrop(handler: (drop: FileDrop) => void): Promise<UnlistenFn> {
   const isMac = navigator.userAgent.includes('Macintosh');
-  let left = 0;
-  let top = 0;
-  if (isMac) {
-    // Wry's macOS drag payload is in window points, including the title bar.
-    const nativeWindow = getCurrentWindow();
-    const [inner, outer] = await Promise.all([nativeWindow.innerPosition(), nativeWindow.outerPosition()]);
-    const scale = window.devicePixelRatio || 1;
-    left = (inner.x - outer.x) / scale;
-    top = (inner.y - outer.y) / scale;
-  }
   return getCurrentWebview().onDragDropEvent(({ payload }) => {
     if (payload.type === 'leave') { handler({ type: 'leave', paths: [], x: 0, y: 0 }); return; }
+    // Wry already flips macOS coordinates against the webview's height in points.
     const scale = isMac ? 1 : window.devicePixelRatio || 1;
-    const x = payload.position.x / scale - left;
-    const y = payload.position.y / scale - top;
+    const x = payload.position.x / scale;
+    const y = payload.position.y / scale;
     handler({ type: payload.type === 'drop' ? 'drop' : 'over', paths: 'paths' in payload ? payload.paths : [], x, y });
   });
 }
