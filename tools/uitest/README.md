@@ -110,6 +110,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
+| `wait-for-app-exit [timeout 15s]` | After `quit`, wait for macOS to remove Scribular from its running-app list before touching fixture files. |
 | `wait 30s` / `wait 500ms` | Pause for a duration. |
 | `pause 3s` | Pause for reading without changing the configured action pace. |
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |

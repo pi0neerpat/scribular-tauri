@@ -8,6 +8,13 @@ import Testing
     #expect(throws: ScriptError.self) { try parseScript(#"hide-fixture-background "../other.png""#) }
 }
 
+@Test func parsesWaitForAppExit() throws {
+    let steps = try parseScript("quit\nwait-for-app-exit timeout 15s\nhide-fixture-background")
+    #expect(steps.map(\.command) == [.quit, .waitForAppExit, .fixtureBackground(hide: true)])
+    #expect(steps[1].timeout == 15)
+    #expect(throws: ScriptError.self) { try parseScript("wait-for-app-exit unexpected") }
+}
+
 @Test func parsesTypeFilePath() throws {
     #expect(try parseScript(#"type-file-path "fixtures/my picture.png""#).first?.command == .typeFilePath("fixtures/my picture.png"))
     #expect(throws: ScriptError.self) { try parseScript(#"type-file-path """#) }

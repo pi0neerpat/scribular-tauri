@@ -96,6 +96,14 @@ final class AXDriver: Driver {
             application = nil
             keychainHandled = false
             return nil
+        case .waitForAppExit:
+            // Drain AppKit's termination notifications before checking its running-app list.
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.app.scribular.tauri").isEmpty else {
+                throw .retryable("Scribular is still registered as running")
+            }
+            application = nil
+            return nil
         case .click(let label, let index, let within):
             try answerKeychainPrompt()
             let element = try resolve(label, index: index, within: within)

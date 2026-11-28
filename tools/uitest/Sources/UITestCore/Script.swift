@@ -59,6 +59,7 @@ public enum Command: Equatable {
     case stopAudio
     case quit
     case forceQuit
+    case waitForAppExit
 }
 
 public struct Step: Equatable {
@@ -289,6 +290,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "force-quit":
             guard args.isEmpty else { throw fail("usage: force-quit") }
             command = .forceQuit
+        case "wait-for-app-exit":
+            guard args.isEmpty else { throw fail("usage: wait-for-app-exit") }
+            command = .waitForAppExit
         case "close-window", "handle-keychain", "quit":
             guard args.isEmpty else { throw fail("unexpected argument: \(args[0].text)") }
             command = first.text == "close-window" ? .closeWindow : first.text == "handle-keychain" ? .handleKeychain : .quit
@@ -301,7 +305,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
-                "launch-with-env", "click-child", "expect-playhead", "expect-disabled",
+                "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")
