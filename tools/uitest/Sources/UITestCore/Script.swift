@@ -37,6 +37,7 @@ public enum Command: Equatable {
     case reopenApp
     case handleKeychain
     case labels
+    case dumpFictionalText(within: String)
     case screenshot(name: String?)
     case screenshotMenubar(name: String?)
     case screenshotScreen(name: String?)
@@ -251,6 +252,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "labels":
             guard args.isEmpty else { throw fail("unexpected argument: \(args[0].text)") }
             command = .labels
+        case "dump-fictional-text":
+            guard args.count == 2, !args[0].quoted, args[0].text == "in",
+                  let scope = quoted(args[1]), !scope.isEmpty else {
+                throw fail("usage: dump-fictional-text in \"Scope\"")
+            }
+            command = .dumpFictionalText(within: scope)
         case "screenshot":
             command = try screenshotCommand(args, steps: steps, fail: fail, kind: "screenshot")
         case "screenshot-menubar", "screenshot-screen":

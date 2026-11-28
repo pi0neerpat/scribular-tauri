@@ -5,7 +5,10 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::coach::{compile, StyleSpec};
+use crate::{
+    coach::{compile, session_style::StyleRule, StyleSpec},
+    commands::PromptList,
+};
 
 use super::{
     settings::{self, ACTIVE_PROMPT_ID},
@@ -60,6 +63,8 @@ pub(super) fn insert_initial(conn: &Connection, p: &Prompt) -> Result<()> {
 }
 
 const COLUMNS: &str = "id, name, description, text, is_default, starred, style_spec";
+const SESSION_RULES: &str =
+    "\n\nFuture-note format preferences (newest takes precedence; grounding still applies):\n";
 
 fn from_row(row: &Row) -> rusqlite::Result<Prompt> {
     Ok(Prompt {
@@ -84,25 +89,29 @@ fn from_row(row: &Row) -> rusqlite::Result<Prompt> {
     })
 }
 
+fn list(c: &Connection) -> Result<Vec<Prompt>> {
+    let mut stmt = c.prepare(&format!("SELECT {COLUMNS} FROM prompts ORDER BY rowid"))?;
+    let rows = stmt.query_map([], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn get(c: &Connection, id: &str) -> Result<Option<Prompt>> {
+    Ok(c.query_row(
+        &format!("SELECT {COLUMNS} FROM prompts WHERE id = ?1"),
+        [id],
+        from_row,
+    )
+    .optional()?)
+}
+
 impl Store {
     /// All prompts in insertion order, so the defaults keep Electron's order.
     pub fn list_prompts(&self) -> Result<Vec<Prompt>> {
-        self.with(|c| {
-            let mut stmt = c.prepare(&format!("SELECT {COLUMNS} FROM prompts ORDER BY rowid"))?;
-            let rows = stmt.query_map([], from_row)?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.with(|c| list(c))
     }
 
     pub fn get_prompt(&self, id: &str) -> Result<Option<Prompt>> {
-        self.with(|c| {
-            Ok(c.query_row(
-                &format!("SELECT {COLUMNS} FROM prompts WHERE id = ?1"),
-                [id],
-                from_row,
-            )
-            .optional()?)
-        })
+        self.with(|c| get(c, id))
     }
 
     pub fn get_active_prompt_id(&self) -> Result<Option<String>> {
@@ -212,6 +221,12 @@ impl Store {
                         || p.style_spec.as_ref() != Some(previous) || p.text != original.text) {
                     return Err(StoreError::CoachStyle("This style changed. Reopen it before adjusting."));
                 }
+                let compiled_previous = compile(previous).map_err(StoreError::CoachStyle)?;
+                let text = match original.text.strip_prefix(&compiled_previous) {
+                    Some(suffix) if suffix.starts_with(SESSION_RULES) => format!("{text}{suffix}"),
+                    _ => text,
+                };
+                checked_text(&text)?;
                 tx.execute(
                     "UPDATE prompts SET name = ?2, text = ?3, style_spec = ?4 WHERE id = ?1",
                     params![original.id, name, text, json],
@@ -231,6 +246,75 @@ impl Store {
             }
             tx.commit()?;
             Ok(id)
+        })
+    }
+
+    pub(crate) fn session_style_change(
+        original: &Prompt,
+        rules: &[StyleRule],
+    ) -> Option<(String, Vec<String>, String)> {
+        if let Some(spec) = &original.style_spec {
+            compile(spec).ok()?;
+        }
+        let mut instructions = Vec::new();
+        for rule in rules {
+            let instruction = rule.instruction();
+            instructions.retain(|old| old != &instruction);
+            instructions.push(instruction);
+        }
+        if instructions.is_empty() {
+            return None;
+        }
+        let name = if original.is_default {
+            format!("{} — My version", original.name)
+        } else {
+            original.name.clone()
+        };
+        let text = format!(
+            "{}{SESSION_RULES}{}",
+            original.text,
+            instructions.join("\n")
+        );
+        checked_text(&text).ok()?;
+        Some((name, instructions, text))
+    }
+
+    pub(crate) fn save_session_coach_style(
+        &self,
+        original: &Prompt,
+        rules: &[StyleRule],
+        accepted: (&str, &str, &str, Option<&str>),
+    ) -> Result<Option<PromptList>> {
+        let Some((name, _, text)) = Self::session_style_change(original, rules) else {
+            return Ok(None);
+        };
+        self.with(|c| {
+            let tx = c.transaction()?;
+            let (session_id, note, before, model_id) = accepted;
+            let current: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND status = 'done'
+                 AND summary = ?2 AND previous_summary = ?3 AND redo_summary IS NULL
+                 AND prompt_id IS ?4 AND model_id IS ?5)",
+                params![session_id, note, before, original.id, model_id],
+                |row| row.get(0),
+            )?;
+            if !current || get(&tx, &original.id)?.as_ref() != Some(original) { return Ok(None); }
+            let created_id = if original.is_default {
+                let id = new_id(&tx)?;
+                tx.execute(
+                    "INSERT INTO prompts (id, name, description, text, is_default, starred, style_spec)
+                     SELECT ?1, ?2, description, ?3, 0, 1, style_spec FROM prompts WHERE id = ?4",
+                    params![id, name, text, original.id],
+                )?;
+                set_active(&tx, &id)?;
+                Some(id)
+            } else {
+                tx.execute("UPDATE prompts SET text = ?2 WHERE id = ?1 AND is_default = 0", params![original.id, text])?;
+                None
+            };
+            let result = PromptList { prompts: list(&tx)?, active_id: settings::select(&tx, ACTIVE_PROMPT_ID)?, created_id };
+            tx.commit()?;
+            Ok(Some(result))
         })
     }
 
@@ -372,6 +456,170 @@ fn repair_active(c: &Connection) -> Result<()> {
 mod tests {
     use super::*;
     use crate::store::key::MemoryKeyStore;
+
+    fn accepted_edit(store: &Store, prompt_id: &str) -> crate::store::Session {
+        let session = store
+            .create_session(&crate::store::NewSession {
+                title: "Fictional".into(),
+                input_mode: crate::store::InputMode::Mic,
+                prompt_id: Some(prompt_id.into()),
+                model_id: None,
+            })
+            .unwrap();
+        store
+            .finish_summary(
+                &session.id,
+                "Kestral Moon brought a copper kite. They told the clinician.",
+                prompt_id,
+                "test-model",
+                &Default::default(),
+            )
+            .unwrap();
+        store
+            .accept_coach_candidate(
+                &session.id,
+                (
+                    "Kestral Moon brought a copper kite. They told the clinician.",
+                    Some(prompt_id),
+                    Some("test-model"),
+                ),
+                "Kestral Moon brought a copper kite.",
+            )
+            .unwrap()
+    }
+
+    fn accepted_snapshot(session: &crate::store::Session) -> (&str, &str, &str, Option<&str>) {
+        (
+            &session.id,
+            &session.summary,
+            session.previous_summary.as_deref().unwrap(),
+            session.model_id.as_deref(),
+        )
+    }
+
+    #[test]
+    fn as8_as9_session_style_save_is_future_only_and_derives_only_safe_rules() {
+        let mut c = Connection::open_in_memory().unwrap();
+        super::super::migrations::migrate(&mut c).unwrap();
+        let store = Store {
+            conn: std::sync::Mutex::new(c),
+        };
+        store.sync_builtins().unwrap();
+        let builtin = store
+            .get_prompt(&store.get_active_prompt_id().unwrap().unwrap())
+            .unwrap()
+            .unwrap();
+        let session = accepted_edit(&store, &builtin.id);
+        let prior = accepted_edit(&store, &builtin.id);
+        let rules = [
+            "Shorten the note (e.g. Kestral Moon brought a copper kite)",
+            "Use bullet points in Assessment (e.g. Kestral Moon brought a copper kite)",
+            "Include this exact quote: ‘I brought a copper kite,’ said Kestral Moon",
+        ]
+        .map(|request| StyleRule::from_request(request).unwrap());
+        assert!(Store::session_style_change(&builtin, &[]).is_none());
+        let (name, instructions, reviewed_text) =
+            Store::session_style_change(&builtin, &rules).unwrap();
+        assert_eq!(instructions.len(), 3);
+        assert!(!instructions.join("\n").contains("Kestral"));
+        assert!(!reviewed_text.contains("copper kite"));
+        let before = store.list_prompts().unwrap();
+        let result = store
+            .save_session_coach_style(&builtin, &rules, accepted_snapshot(&session))
+            .unwrap()
+            .unwrap();
+        let copy_id = result.created_id.unwrap();
+        let copy = store.get_prompt(&copy_id).unwrap().unwrap();
+        assert_eq!(result.active_id.as_deref(), Some(copy_id.as_str()));
+        assert_eq!(copy.name, name);
+        assert!(!copy.is_default && copy.show_in_style_menu);
+        assert_eq!(copy.text, reviewed_text);
+        assert_eq!(result.prompts[..before.len()], before);
+        for saved in [&session, &prior] {
+            let unchanged = store.get_session(&saved.id).unwrap().unwrap();
+            assert_eq!(unchanged.prompt_id.as_deref(), Some(builtin.id.as_str()));
+            assert_eq!(unchanged.summary, saved.summary);
+            assert_eq!(unchanged.previous_summary, saved.previous_summary);
+        }
+        let next = accepted_edit(&store, result.active_id.as_deref().unwrap());
+        let delta = [StyleRule::NoQuotes];
+        let result = store
+            .save_session_coach_style(&copy, &delta, accepted_snapshot(&next))
+            .unwrap()
+            .unwrap();
+        assert!(result.created_id.is_none());
+        assert_eq!(result.active_id.as_deref(), Some(copy_id.as_str()));
+        assert_eq!(result.prompts[..before.len()], before);
+        let changed = store.get_prompt(&copy_id).unwrap().unwrap();
+        assert_eq!(
+            changed,
+            Prompt {
+                text: Store::session_style_change(&copy, &delta).unwrap().2,
+                ..copy
+            }
+        );
+    }
+
+    #[test]
+    fn as9_session_style_save_rejects_stale_and_rolls_back_failed_activation() {
+        let mut c = Connection::open_in_memory().unwrap();
+        super::super::migrations::migrate(&mut c).unwrap();
+        let store = Store {
+            conn: std::sync::Mutex::new(c),
+        };
+        store.sync_builtins().unwrap();
+        let rules = [StyleRule::Shorter(None)];
+        let custom = store
+            .create_prompt("My style", "Write a progress note.")
+            .unwrap();
+        let session = accepted_edit(&store, &custom.id);
+        store.set_prompt_visibility(&custom.id, false).unwrap();
+        assert!(store
+            .save_session_coach_style(&custom, &rules, accepted_snapshot(&session))
+            .unwrap()
+            .is_none());
+        let current = store.get_prompt(&custom.id).unwrap().unwrap();
+        assert_eq!(current.text, custom.text);
+        store.delete_prompt(&custom.id).unwrap();
+        assert!(store
+            .save_session_coach_style(&current, &rules, accepted_snapshot(&session))
+            .unwrap()
+            .is_none());
+
+        let active = store.get_active_prompt_id().unwrap();
+        let builtin = store
+            .get_prompt(active.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        let session = accepted_edit(&store, &builtin.id);
+        let before = store.list_prompts().unwrap();
+        store
+            .with(|c| {
+                c.execute_batch(
+                    "CREATE TRIGGER reject_activation BEFORE INSERT ON settings
+                WHEN NEW.key = 'active_prompt_id' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(store
+            .save_session_coach_style(&builtin, &rules, accepted_snapshot(&session))
+            .is_err());
+        assert_eq!(store.list_prompts().unwrap(), before);
+        assert_eq!(store.get_active_prompt_id().unwrap(), active);
+        assert_eq!(
+            store.get_session(&session.id).unwrap().unwrap().summary,
+            session.summary
+        );
+        assert_eq!(
+            store.undo_summary(&session.id).unwrap().summary,
+            session.previous_summary.as_deref().unwrap()
+        );
+        assert!(store
+            .save_session_coach_style(&builtin, &rules, accepted_snapshot(&session))
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn coach_save_and_detach_are_atomic_and_leave_saved_notes_alone() {

@@ -21,6 +21,7 @@ import type { CoachResult } from './types/CoachResult';
 import type { CoachSample } from './types/CoachSample';
 import type { SessionCoachResult } from './types/SessionCoachResult';
 import type { SessionCoachStopped } from './types/SessionCoachStopped';
+import type { SessionCoachStylePreview } from './types/SessionCoachStylePreview';
 import type { ClearSessionsResult } from './types/ClearSessionsResult';
 import type { Heartbeat } from './types/Heartbeat';
 import type { InputMode } from './types/InputMode';
@@ -281,6 +282,9 @@ export async function sessionCoachStart(
 }
 export const sessionCoachStop = (jobId: string) => invoke<void>('session_coach_stop', { jobId });
 export const sessionCoachAccept = (sessionId: string, candidateId: string) => invoke<Session>('session_coach_accept', { sessionId, candidateId });
+export const sessionCoachStylePreview = (acceptedEditId: string) => invoke<SessionCoachStylePreview | null>('session_coach_style_preview', { acceptedEditId });
+export const sessionCoachStyleSave = (previewId: string) => invoke<PromptList>('session_coach_style_save', { previewId });
+export const sessionCoachStyleDiscard = (acceptedEditId: string) => invoke<void>('session_coach_style_discard', { acceptedEditId });
 export const onSessionCoachResult = (handler: (result: SessionCoachResult) => void): Promise<UnlistenFn> =>
   listen<SessionCoachResult>('session-coach://result', (event) => handler(event.payload));
 export const onSessionCoachStopped = (handler: (stopped: SessionCoachStopped) => void): Promise<UnlistenFn> =>

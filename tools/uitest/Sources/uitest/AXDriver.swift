@@ -239,6 +239,14 @@ final class AXDriver: Driver {
             return nil
         case .labels:
             return labelListing()
+        case .dumpFictionalText(let within):
+            let scope = try resolveScope(within)
+            let texts = allElements(from: scope).compactMap { element -> String? in
+                guard attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole else { return nil }
+                return attribute(element, kAXValueAttribute) as? String
+            }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            guard !texts.isEmpty else { throw .fatal("no static text in scope") }
+            return "\n" + texts.joined(separator: "\n")
         case .screenshot:
             throw .fatal("screenshot is handled by the runner")
         case .expectStatusItem(let help):

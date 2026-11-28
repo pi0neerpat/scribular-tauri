@@ -158,6 +158,7 @@ pub(crate) fn export_ipc_types(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportE
     crate::coach::CoachResult::export_all(cfg)?;
     crate::coach::CoachCancelled::export_all(cfg)?;
     crate::coach::session::SessionCoachResult::export_all(cfg)?;
+    crate::coach::session::SessionCoachStylePreview::export_all(cfg)?;
     crate::coach::session::SessionCoachStopped::export_all(cfg)?;
     PromptList::export_all(cfg)?;
     SummaryModel::export_all(cfg)?;

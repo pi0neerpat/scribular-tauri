@@ -3,6 +3,7 @@ mod extract;
 mod interpret;
 pub(crate) mod practice;
 pub(crate) mod session;
+pub(crate) mod session_style;
 mod spec;
 
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex, MutexGuard};

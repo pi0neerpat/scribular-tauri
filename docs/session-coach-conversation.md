@@ -7,16 +7,18 @@
 - **Stop** (the send button while a job runs) cancels only the coach job, applies nothing, shows "Stopped.", and restores the earlier candidate and its actions if the replacement had not arrived yet.
 - Accepted edits use the shared note **Undo / Redo** in `SummaryPanel.svelte` (no second stack). Both persist after leaving the session and after relaunch. Copy Note stores a copy marker (`copied_at`) via `markNoteCopied`; the marker is cleared by accept, Undo and a new summary, and is only set when the saved note still matches.
 - Chat, input and pending candidate live only while the session stays open (`{#key session.id}`).
+- A safely reusable accepted edit can offer **Update Style** or **Just This Note** in Coach and after a successful copy. Both entry points refer to the same offer. A separate preview and **Save Style** confirmation are required. Undo or leaving the note clears an unanswered offer.
 - **Availability:** the composer is disabled with a placeholder message and no banner when the shared `CoachAvailability` reason applies (busy, downloading, unsupported, load failed, license ended, recording). A running job is stopped when the gate closes; the note stays readable and Copy Note still works.
 
 ## How it works
-- **Commands** (`src-tauri/src/coach/session.rs`, registered in `src-tauri/src/lib.rs`, wrappers in `src/lib/api.ts`): `session_coach_start` (returns a job id), `session_coach_stop`, `session_coach_accept`.
+- **Commands** (`src-tauri/src/coach/session.rs`, registered in `src-tauri/src/lib.rs`, wrappers in `src/lib/api.ts`): `session_coach_start` (returns a job id), `session_coach_stop`, `session_coach_accept`, `session_coach_style_preview`, `session_coach_style_save`, and `session_coach_style_discard`.
 - **Events:** `session-coach://result` (`SessionCoachResult`: a `candidate` with id and note, or a `reply` message) and `session-coach://stopped`. Results carry the job and session id, so a late result cannot appear in another session.
-- **State:** one in-memory `SessionCoach` holds the active job, the current candidate and the previous candidate (`restore_after_stop`). Nothing is persisted.
+- **State:** one in-memory `SessionCoach` holds the active job, the current and previous candidates, and the one accepted-edit/preview token. Only explicitly saved notes and styles persist.
+- **Style save:** only allowlisted format instructions derived from the accepted request chain cross into the style. The note and transcript are not used to derive them. Save checks the preview’s style snapshot and the accepted note in one transaction, then updates the custom style in place or creates and activates a menu-visible custom copy of a built-in. It never changes current or past notes.
 - **Job:** `SessionCoachJob` in `src-tauri/src/jobs/queue.rs` runs on the same queue and summary model as real summaries. A real summary closes the gate, and `cancel_for_gate` / starting a recording cancels coach work.
 - **Request support and checks:** `supported` accepts length, quote, section and bullet requests; anything else returns the `UNSUPPORTED` reply ("I can change length, quotes and sections..."). Targeted section edits (`revise_section`, `remove_sentence`) change only the asked section. `grounded` rejects output that adds words not in the transcript or note. A failed or ungrounded result returns the `FAILED` reply and leaves the note and earlier candidate intact.
 - **Accept:** `Store::accept_coach_candidate` (`src-tauri/src/store/sessions.rs`) is one guarded `UPDATE` inside `JobQueue::while_real_idle` that moves the note to `previous_*`, clears `redo_*` and `copied_at`, and returns `StaleCandidate` on a mismatch. Undo and redo are `undo_summary` / `redo_summary` in the same file.
-- **Frontend types** are generated into `src/lib/types/` (`SessionCoachResult`, `SessionCoachOutcome`, `SessionCoachStopped`).
+- **Frontend types** are generated into `src/lib/types/` (`SessionCoachResult`, `SessionCoachOutcome`, `SessionCoachStopped`, `SessionCoachStylePreview`).
 
 ## Config and data
 - Migration `v9_note_redo` (`src-tauri/src/store/migrations.rs`) adds `sessions.redo_summary`, `redo_prompt_id`, `redo_model_id` and `copied_at`. Undo uses the `previous_*` columns from `v7_summary_undo`.
@@ -26,10 +28,10 @@
 ## How to test
 - Rust: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (add `--features fake-engines` as in `docs/note-style-coach.md` for queue tests). Unit tests are in `src-tauri/src/coach/session.rs`: targeted edits, Stop restoring the previous candidate, grounding.
 - Frontend: `npm run check && npm test` (`src/lib/components/session-coach.svelte.test.ts`, `summary-panel.test.ts`, `api.test.ts`).
-- Native: no uitest scenario covers the Session Coach yet (`tools/uitest/scenarios/` has only `note-style-coach.uitest` for the style coach). A real-model run is manual; see `CLAUDE.md` "E2E / uitest" and `docs/remote-llm-uitest.md`.
+- Native: see `plans/2026-11-28-session-coach-pr3-as11.md` for the local-model walkthrough and redacted log check.
 
 ## Known limits
-- The style offer (Update Style / Just This Note, R11 to R14 in `plans/2026-11-16-session-coach-spec.md`) ships in PR3. This PR has no offer after accepting or copying.
+- Style offers cover a conservative set of phrasings for length, bullets in common sections and quotes. Other revisions can still be accepted, but do not produce a style offer. Notes without a source style do not produce an offer.
 - Only the request words in `supported` start a revision; other requests get the unsupported reply.
 - One coach job at a time, and none while a real summary or recording is running.
 - Output is checked for grounding, not clinical accuracy. The user reviews every candidate.
