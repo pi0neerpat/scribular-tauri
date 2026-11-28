@@ -43,7 +43,8 @@ function queueSave(run: () => Promise<Appearance>, failure: (error: unknown) => 
 export function saveAppearance(next: Appearance | ((latest: Appearance) => Appearance)): Promise<void> {
   return queueSave(
     () => setAppearance(typeof next === 'function' ? next(current) : next),
-    () => 'Could not save Appearance. Try again.',
+    (error) => error === 'The background picture is missing. Choose it again.' || error === 'Choose valid appearance settings.'
+      ? error : 'Could not save Appearance. Try again.',
   );
 }
 

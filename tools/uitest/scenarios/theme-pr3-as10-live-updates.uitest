@@ -49,11 +49,22 @@ expect "Your picture"
 expect "Blur"
 click "Blur" index 2
 key right
+expect-slider "Blur" above 0
 expect "Brightness"
 click "Brightness" index 2
 key left
+expect-slider "Brightness" below 100
 screenshot "as10-my-theme-settings"
 close-window
 expect-not "Scribular Settings"
 screenshot "as10-my-theme-main"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+expect "Your picture"
+expect-slider "Blur" above 0
+expect-slider "Brightness" below 100
 quit

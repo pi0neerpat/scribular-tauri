@@ -45,6 +45,15 @@ const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(debug_assertions)]
 const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(12);
 
+#[cfg(debug_assertions)]
+fn source_list_timeout(slow_audio_list: Option<&str>) -> Duration {
+    if slow_audio_list == Some("1") {
+        UITEST_SOURCE_LIST_TIMEOUT
+    } else {
+        SOURCE_LIST_TIMEOUT
+    }
+}
+
 /// How long `open` waits for the CLI to fail on a TCC refusal before
 /// treating the capture as started.
 const STARTUP_GRACE: Duration = Duration::from_millis(500);
@@ -56,18 +65,17 @@ impl AudioCapCli {
         let dir = exe
             .parent()
             .ok_or_else(|| std::io::Error::other("executable has no parent directory"))?;
-        let source_list_timeout = SOURCE_LIST_TIMEOUT;
-        // Slow VM starts can exceed the normal budget; keep shipping behavior unchanged.
-        #[cfg(debug_assertions)]
-        let source_list_timeout =
-            if std::env::var("SCRIBULAR_UITEST_SLOW_AUDIO_LIST").as_deref() == Ok("1") {
-                UITEST_SOURCE_LIST_TIMEOUT
-            } else {
-                source_list_timeout
-            };
         Ok(Self {
             path: dir.join("AudioCapCLI"),
-            source_list_timeout,
+            // Slow VM starts can exceed the normal budget; keep shipping behavior unchanged.
+            #[cfg(debug_assertions)]
+            source_list_timeout: source_list_timeout(
+                std::env::var("SCRIBULAR_UITEST_SLOW_AUDIO_LIST")
+                    .ok()
+                    .as_deref(),
+            ),
+            #[cfg(not(debug_assertions))]
+            source_list_timeout: SOURCE_LIST_TIMEOUT,
         })
     }
 
@@ -494,7 +502,9 @@ mod tests {
     fn uitest_budget_allows_slow_source_discovery() {
         let fixture = FakeHelper::new("slow-list");
         let mut cli = fixture.cli("#!/bin/sh\nsleep 4\nprintf 'Fixture|16000 Hz, 1 ch|\\n'\n");
-        cli.source_list_timeout = UITEST_SOURCE_LIST_TIMEOUT;
+        assert_eq!(source_list_timeout(None), SOURCE_LIST_TIMEOUT);
+        assert_eq!(source_list_timeout(Some("0")), SOURCE_LIST_TIMEOUT);
+        cli.source_list_timeout = source_list_timeout(Some("1"));
         assert_eq!(cli.list_apps().unwrap()[0].name, "Fixture");
     }
 

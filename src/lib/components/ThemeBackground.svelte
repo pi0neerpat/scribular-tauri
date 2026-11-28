@@ -16,7 +16,7 @@
   function failedToLoad(src: string | null) {
     if (!src || src !== source) return;
     failed = src;
-    pictureUnavailable.set(true);
+    if (typeof background === 'object') pictureUnavailable.set(true);
   }
 </script>
 

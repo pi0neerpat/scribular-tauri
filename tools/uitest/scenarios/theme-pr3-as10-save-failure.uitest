@@ -1,4 +1,4 @@
-# AS10: exercise a real settings write failure without changing the app or its database contents.
+# AS10: the failed save leaves the saved appearance unchanged; retrying saves Sage.
 launch
 expect "Welcome to Scribular"
 key escape

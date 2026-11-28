@@ -20,6 +20,7 @@ key enter
 expect "Your picture" timeout 30s
 inspect-fixture-background
 quit
+wait-for-app-exit timeout 15s
 hide-fixture-background
 launch --keep-data
 expect "The background picture is missing or damaged." timeout 30s

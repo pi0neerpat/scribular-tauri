@@ -437,7 +437,10 @@ export type FileDrop = { type: 'over' | 'drop' | 'leave'; paths: string[]; x: nu
 export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<UnlistenFn> {
   const isMac = navigator.userAgent.includes('Macintosh');
   // Wry reports macOS drops in window points; the Settings title bar is outside the DOM viewport.
-  const top = isMac ? (await getCurrentWindow().outerSize()).height / (window.devicePixelRatio || 1) - window.innerHeight : 0;
+  const top = isMac ? await getCurrentWindow().outerSize().then(
+    (size) => size.height / (window.devicePixelRatio || 1) - window.innerHeight,
+    () => 0,
+  ) : 0;
   return getCurrentWebview().onDragDropEvent(({ payload }) => {
     if (payload.type === 'leave') { handler({ type: 'leave', paths: [], x: 0, y: 0 }); return; }
     const units = isMac ? 1 : window.devicePixelRatio || 1;

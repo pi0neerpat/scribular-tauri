@@ -115,6 +115,11 @@ it('shows bundled and owned pictures from allowed sources and falls back to soli
   props.background = 'linen';
   flushSync();
   expect(target.querySelector('img')?.getAttribute('src')).toMatch(/linen.*\.jpg$/);
+  pictureUnavailable.set(false);
+  target.querySelector('img')!.dispatchEvent(new Event('error'));
+  flushSync();
+  expect(target.querySelector('img')).toBeNull();
+  expect(get(pictureUnavailable)).toBe(false);
   props.background = 'none';
   flushSync();
   expect(target.querySelector('img, canvas')).toBeNull();

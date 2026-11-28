@@ -27,10 +27,16 @@
   let pictureKey = $derived(typeof values.background === 'object' ? 'owned' : values.background);
   let mode = $derived(selected === 'myTheme' || selected === 'scribularV1' ? values.mode : $appearance.mode);
   let accentKey = $derived(typeof values.accent === 'object' ? 'custom' : values.accent);
-  let customColor = $derived(typeof values.accent === 'object' ? values.accent.custom : /^#[\da-f]{6}$/i.test($effectiveAppearance.accent) ? $effectiveAppearance.accent : '#007aff');
+  let customColor = $derived(colorInputValue($effectiveAppearance.accent));
   let replaceDialog: HTMLDialogElement;
   let pictureRow = $state<HTMLElement>();
   let dropping = $state(false);
+
+  function colorInputValue(color: string): string {
+    if (/^#[\da-f]{6}$/i.test(color)) return color;
+    const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)$/.exec(color);
+    return rgb ? `#${rgb.slice(1).map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}` : '#007aff';
+  }
 
   // Edits apply to the latest saved appearance, so a picture import still in
   // flight is not reverted by an edit made meanwhile.

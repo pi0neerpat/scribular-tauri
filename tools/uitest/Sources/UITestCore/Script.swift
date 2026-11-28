@@ -21,6 +21,7 @@ public enum Command: Equatable {
     case clickChild(index: Int, within: String)
     case expectPlayhead(slider: String, within: String)
     case expectDisabled(label: String, index: Int?)
+    case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
     case pickApp(String)
     case pickCallApp(String)
@@ -60,6 +61,14 @@ public enum Command: Equatable {
     case quit
     case forceQuit
     case waitForAppExit
+}
+
+public enum SliderComparison: String {
+    case above, below
+
+    public func matches(_ actual: Double, _ expected: Double) -> Bool {
+        self == .above ? actual > expected : actual < expected
+    }
 }
 
 public struct Step: Equatable {
@@ -211,6 +220,13 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
+        case "expect-slider":
+            guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
+                  !args[1].quoted, let comparison = SliderComparison(rawValue: args[1].text),
+                  !args[2].quoted, let value = Double(args[2].text), value.isFinite else {
+                throw fail("usage: expect-slider \"label\" above|below number")
+            }
+            command = .expectSlider(label: label, comparison: comparison, value: value)
         case "expect-clipboard-matches":
             guard args.count == 1, let prefix = quoted(args.first), !prefix.isEmpty else {
                 throw fail("usage: expect-clipboard-matches \"text prefix\"")
@@ -306,6 +322,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
+                "drop-file", "paste-file-path", "type-file-path", "expect-slider",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

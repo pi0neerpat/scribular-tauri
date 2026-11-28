@@ -57,6 +57,14 @@ final class AXDriver: Driver {
             let element = try resolve(label, index: index, within: nil)
             guard attribute(element, kAXEnabledAttribute) as? Bool == false else { throw .retryable("enabled") }
             return nil
+        case .expectSlider(let label, let comparison, let expected):
+            let sliders = allElements().filter { matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXSliderRole }
+            guard sliders.count == 1, let value = attribute(sliders[0], kAXValueAttribute) else {
+                throw .retryable("\(sliders.count) sliders labelled \"\(label)\"")
+            }
+            let actual = (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init) ?? .nan
+            guard comparison.matches(actual, expected) else { throw .retryable("\(label) is \(actual)") }
+            return "\(label) is \(actual)"
         case .expectPlayhead(let slider, let within):
             let sliders = allElements().filter { matches($0, exact: slider) && attribute($0, kAXRoleAttribute) as? String == kAXSliderRole }
             guard sliders.count == 1, let value = attribute(sliders[0], kAXValueAttribute) else {
@@ -162,11 +170,9 @@ final class AXDriver: Driver {
         case .typeFilePath(let path):
             guard let app = application,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
-                throw .fatal("activate Scribular before typing a fixture path")
+                throw .retryable("Scribular is not frontmost yet")
             }
-            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-            let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
-            guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw .fatal("fixture path is not a regular file") }
+            let file = try fixtureFileURL(path)
             return try perform(.type(file.path))
         case .pasteFilePath(let path):
             guard let app = appElement(),
@@ -175,11 +181,7 @@ final class AXDriver: Driver {
                   attribute(focused, kAXRoleAttribute) as? String == kAXTextFieldRole else {
                 throw .retryable("Scribular's path field is not focused")
             }
-            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-            let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
-            guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                throw .fatal("fixture path is not a regular file")
-            }
+            let file = try fixtureFileURL(path)
             let pasteboard = NSPasteboard.general
             let saved = (pasteboard.pasteboardItems ?? []).map { item in
                 let copy = NSPasteboardItem()
@@ -379,15 +381,20 @@ final class AXDriver: Driver {
         }
     }
 
-    private func dropFile(_ path: String, on label: String) throws(DriverError) -> String? {
-        guard lifecycle.usesFreshProfile, let app = application else {
-            throw .fatal("file drops require a fresh fixture launch")
-        }
+    private func fixtureFileURL(_ path: String) throws(DriverError) -> URL {
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
         guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
             throw .fatal("fixture path is not a regular file")
         }
+        return file
+    }
+
+    private func dropFile(_ path: String, on label: String) throws(DriverError) -> String? {
+        guard lifecycle.usesFreshProfile, let app = application else {
+            throw .fatal("file drops require a fresh fixture launch")
+        }
+        let file = try fixtureFileURL(path)
         let target = try resolve(label, index: nil, within: nil)
         _ = AXUIElementPerformAction(target, "AXScrollToVisible" as CFString)
         guard let rect = frame(of: target), let screen = NSScreen.screens.first else { throw .retryable("drop target is not visible") }

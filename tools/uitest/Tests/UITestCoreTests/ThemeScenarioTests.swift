@@ -19,7 +19,8 @@ import Testing
     let phrase = Command.expect("seed packets")
     let saved = try #require(commands.firstIndex(of: phrase))
     let exited = try #require(commands.firstIndex(of: .waitForAppExit))
+    let quit = try #require(commands[..<exited].lastIndex(of: .quit))
     let relaunched = try #require(commands.lastIndex(of: .launchWithEnv(["SCRIBULAR_UITEST_SUMMARY": "unsupported"])))
     let retained = try #require(commands.lastIndex(of: phrase))
-    #expect(stop < saved && saved < exited && exited < relaunched && relaunched < retained)
+    #expect(stop < saved && saved < quit && quit < exited && exited < relaunched && relaunched < retained)
 }

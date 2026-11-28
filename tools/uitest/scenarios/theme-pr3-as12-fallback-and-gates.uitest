@@ -20,6 +20,7 @@ key enter
 expect "Your picture"
 inspect-fixture-background
 quit
+wait-for-app-exit timeout 15s
 hide-fixture-background
 launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
 expect "The background picture is missing or damaged." timeout 30s
@@ -35,6 +36,7 @@ expect "Automatic"
 close-window
 expect-disabled "Start recording"
 quit
+wait-for-app-exit timeout 15s
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
@@ -77,6 +79,7 @@ expect-not "Ask Coach to change the note"
 click "Transcript"
 expect "neighborhood" timeout 60s
 quit
+wait-for-app-exit timeout 15s
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
 expect "Start recording" timeout 60s
 key cmd+option+down

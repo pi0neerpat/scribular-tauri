@@ -33,6 +33,12 @@ inspect-fixture-background
 drop-file "tools/uitest/fixtures/corrupt-picture.jpg" on "or drop a picture here"
 expect "Scribular can't open this picture."
 inspect-fixture-background
+# A preset save clears the first rejection without replacing My Theme's picture.
+click "Default" in "Theme"
+expect-not "or drop a picture here"
+click "My Theme" in "Theme"
+expect "Your picture"
+expect-not "Scribular can't open this picture."
 drop-file "package.json" on "or drop a picture here"
 expect "Scribular can't open this picture."
 inspect-fixture-background
