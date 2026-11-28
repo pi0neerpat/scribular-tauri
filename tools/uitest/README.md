@@ -113,7 +113,8 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `pause 3s` | Pause for reading without changing the configured action pace. |
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |
 | `<step> timeout 300s` | End a `launch`, `click`, `pick-app`, `expect`, `expect-not`, `expect-clipboard-matches`, `expect-status-item`, `expect-notification` or `close-window` step with this to retry it for that long instead of the default 10s (e.g. while a model downloads). `pick-app` reports the last failure and attempt count if it times out. |
-| `launch-with-env`, `click-child`, `expect-disabled`, `expect-playhead`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
+| `launch-with-env`, `click-child`, `expect-disabled` or `expect-playhead` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
+| `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled button or verified input. |
 | `close-window` | Click the front window's close control. |
 | `reopen-app` | Open the running app’s bundle through Launch Services, including when its Dock icon is absent. |
 | `handle-keychain` | If SecurityAgent has a prompt, type the environment password and choose Always Allow. |
