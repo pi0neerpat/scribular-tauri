@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 const listen = vi.fn();
+const onDragDropEvent = vi.fn();
+const innerPosition = vi.fn();
+const outerPosition = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
+vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ innerPosition, outerPosition }) }));
 
 const {
   accessDenied,
@@ -20,6 +25,7 @@ const {
   installUpdate,
   deniedPrivacy,
   onHeartbeat,
+  onFileDrop,
   onSessionSegments,
   onUpdateState,
   requestSessionAudio,
@@ -71,6 +77,24 @@ describe('api', () => {
     expect(name).toBe('app://heartbeat');
     cb({ payload: { seq: 3 } });
     expect(seen).toEqual([3]);
+  });
+
+  it('maps a macOS drop from window points into web content coordinates on Retina', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Macintosh' });
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    try {
+      outerPosition.mockResolvedValue({ x: 200, y: 300 });
+      innerPosition.mockResolvedValue({ x: 200, y: 356 });
+      const unlisten = vi.fn();
+      onDragDropEvent.mockResolvedValue(unlisten);
+      const seen = vi.fn();
+      expect(await onFileDrop(seen)).toBe(unlisten);
+      const [[emit]] = onDragDropEvent.mock.calls;
+      emit({ payload: { type: 'drop', position: { x: 323, y: 329 }, paths: ['fixture.png'] } });
+      expect(seen).toHaveBeenCalledWith({ type: 'drop', x: 323, y: 301, paths: ['fixture.png'] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('subscribes to session coach results before invoking start', async () => {

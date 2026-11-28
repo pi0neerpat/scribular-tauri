@@ -160,6 +160,44 @@ final class AXDriver: Driver {
             let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw .fatal("fixture path is not a regular file") }
             return try perform(.type(file.path))
+        case .pasteFilePath(let path):
+            guard let app = appElement(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == application?.processIdentifier,
+                  let focused = axElement(attribute(app, kAXFocusedUIElementAttribute)),
+                  attribute(focused, kAXRoleAttribute) as? String == kAXTextFieldRole else {
+                throw .retryable("Scribular's path field is not focused")
+            }
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
+            guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                throw .fatal("fixture path is not a regular file")
+            }
+            let pasteboard = NSPasteboard.general
+            let saved = (pasteboard.pasteboardItems ?? []).map { item in
+                let copy = NSPasteboardItem()
+                for type in item.types {
+                    if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+                }
+                return copy
+            }
+            pasteboard.clearContents()
+            var change = pasteboard.changeCount
+            defer {
+                if pasteboard.changeCount == change {
+                    pasteboard.clearContents()
+                    if !saved.isEmpty { pasteboard.writeObjects(saved) }
+                }
+            }
+            guard pasteboard.setString(file.path, forType: .string) else { throw .fatal("could not paste fixture path") }
+            change = pasteboard.changeCount
+            _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "a")))
+            _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "v")))
+            guard waitUntil(timeout: 2, { (attribute(focused, kAXValueAttribute) as? String) == file.path }) else {
+                throw .retryable("fixture path did not reach the focused field")
+            }
+            return nil
+        case .dropFile(let path, let label):
+            return try dropFile(path, on: label)
         case .type(let text):
             for character in text {
                 guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
@@ -331,6 +369,90 @@ final class AXDriver: Driver {
         case .screenshotScreen(let name):
             return try surfaceScreenshot(name: name ?? "screen", menubar: false)
         }
+    }
+
+    private func dropFile(_ path: String, on label: String) throws(DriverError) -> String? {
+        guard lifecycle.usesFreshProfile, let app = application else {
+            throw .fatal("file drops require a fresh fixture launch")
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
+        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            throw .fatal("fixture path is not a regular file")
+        }
+        let target = try resolve(label, index: nil, within: nil)
+        _ = AXUIElementPerformAction(target, "AXScrollToVisible" as CFString)
+        guard let rect = frame(of: target), let screen = NSScreen.screens.first else { throw .retryable("drop target is not visible") }
+        let destination = CGPoint(x: rect.midX, y: rect.midY)
+        let system = AXUIElementCreateSystemWide()
+        func owner(at point: CGPoint) -> pid_t? {
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, let hit else { return nil }
+            var pid: pid_t = 0
+            return AXUIElementGetPid(hit, &pid) == .success ? pid : nil
+        }
+        guard owner(at: destination) == app.processIdentifier else { throw .retryable("drop target is covered") }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+        defer { app.activate() }
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            throw .retryable("Finder did not open the fixture")
+        }
+        let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+        var window: AXUIElement?
+        guard waitUntil(timeout: 3, {
+            guard let focused = axElement(attribute(finderAX, kAXFocusedWindowAttribute)),
+                  allElements(from: focused).contains(where: { matches($0, exact: file.lastPathComponent) }) else { return false }
+            window = focused
+            return true
+        }), let window, let original = frame(of: window) else { throw .retryable("Finder did not reveal the fixture") }
+        func move(_ point: CGPoint) -> Bool {
+            var position = point
+            guard let value = AXValueCreate(.cgPoint, &position) else { return false }
+            return AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
+        }
+        var moved = false
+        defer { if moved { _ = move(original.origin) } }
+        if owner(at: destination) != app.processIdentifier {
+            let x = destination.x > screen.frame.midX ? 0 : screen.frame.maxX - original.width
+            moved = move(CGPoint(x: max(0, x), y: 40))
+            guard moved, waitUntil(timeout: 2, { owner(at: destination) == app.processIdentifier }) else {
+                throw .retryable("Finder covers the drop target")
+            }
+        }
+        guard let start = allElements(from: window).lazy.filter({ self.matches($0, exact: file.lastPathComponent) })
+            .compactMap({ self.frame(of: $0) }).map({ CGPoint(x: min($0.minX + 12, $0.midX), y: $0.midY) })
+            .first(where: { owner(at: $0) == finder.processIdentifier }) else { throw .retryable("fixture is not visible in Finder") }
+        func post(_ kind: CGEventType, at point: CGPoint) -> Bool {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else { return false }
+            event.flags = []
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            event.post(tap: .cghidEventTap)
+            return true
+        }
+        let dragPasteboard = NSPasteboard(name: .drag)
+        let before = dragPasteboard.changeCount
+        guard post(.mouseMoved, at: start), post(.leftMouseDown, at: start) else { throw .fatal("could not start Finder drag") }
+        var dropped = false
+        defer {
+            if !dropped {
+                _ = try? perform(.key(KeyCombo(modifiers: [], key: "escape")))
+                _ = post(.leftMouseUp, at: start)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.15)
+        for step in 1...20 {
+            let progress = CGFloat(step) / 20
+            let point = CGPoint(x: start.x + (destination.x - start.x) * progress, y: start.y + (destination.y - start.y) * progress)
+            guard post(.leftMouseDragged, at: point) else { throw .fatal("could not drag fixture") }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        Thread.sleep(forTimeInterval: 0.3) // let WebKit negotiate the drop before releasing
+        guard dragPasteboard.changeCount != before else { throw .retryable("Finder did not start a file drag") }
+        guard owner(at: destination) == app.processIdentifier else { throw .retryable("drop target became covered") }
+        dropped = post(.leftMouseUp, at: destination)
+        guard dropped else { throw .fatal("could not drop fixture") }
+        Thread.sleep(forTimeInterval: 0.25)
+        return nil
     }
 
     private func fixtureBackground(hide: Bool) throws(DriverError) -> String {

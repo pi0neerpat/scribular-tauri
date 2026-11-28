@@ -103,6 +103,8 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `expect-playhead "Slider" in "Lines"` | Wait until the slider's value (seconds) and the line marked `aria-current` in the scope agree: the highlighted line is the last whose leading `m:ss` time has started, or none before the first line. Prints the playhead and highlighted line. |
 | `type "text"` | Type into the focused control. |
 | `type-file-path "file"` | Type an existing file's absolute path into the focused Scribular control (e.g. an Open panel's Go to Folder field). Relative paths are resolved from the uitest working directory. |
+| `paste-file-path "file"` | Replace the focused Scribular text field with an existing file's absolute path in one paste, then restore the clipboard. Use this with a native Go to Folder field that autocompletes during typing. |
+| `drop-file "file" on "Drop zone"` | Reveal a fixture in Finder and drag it to a visible Scribular control by exact label. Requires a fresh test profile and room on the desktop for both windows. |
 | `key cmd+shift+s` | Press a key with optional `cmd`, `shift`, `option`, or `ctrl` modifiers. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
@@ -131,6 +133,8 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `dock click "Scribular"` | Press the unique matching Dock item. |
 
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
+
+For Scribular's native picture picker, wait for `Cancel`, press `key /` to open Go to Folder, and use `paste-file-path`. Press Return once to select the file in the panel, then again to open it. See `scenarios/theme-pr3-as11-picture-import.uitest`.
 
 `timeout 30s` also applies to `expect-status-item` and `expect-notification`. Notifications are brief (about 3–4 seconds in the tested VM), so put `expect-notification` directly after the action that triggers the banner. It searches banner text in Notification Center; it does not read notification history.
 

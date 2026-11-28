@@ -1,0 +1,40 @@
+# AS11: filenames, error text and screenshots only. Check that cancel and both errors report the same ID as the successful drop.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "src/assets/backgrounds/dawn.jpg"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+inspect-fixture-background
+screenshot "as11-chosen-picture"
+drop-file "src/assets/backgrounds/sea-glass.jpg" on "or drop a picture here"
+wait 2s
+expect "Your picture"
+inspect-fixture-background
+screenshot "as11-dropped-picture"
+click "Choose Picture…"
+expect "Cancel"
+click "Cancel"
+expect "Your picture"
+inspect-fixture-background
+drop-file "tools/uitest/fixtures/corrupt-picture.jpg" on "or drop a picture here"
+expect "Scribular can't open this picture."
+inspect-fixture-background
+drop-file "package.json" on "or drop a picture here"
+expect "Scribular can't open this picture."
+inspect-fixture-background
+screenshot "as11-rejected-picture"
+quit

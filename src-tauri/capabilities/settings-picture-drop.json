@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings-picture-drop",
+  "description": "Read the Settings window's own frame and content origins to position native picture drops.",
+  "windows": ["settings"],
+  "permissions": ["core:window:allow-inner-position", "core:window:allow-outer-position"]
+}

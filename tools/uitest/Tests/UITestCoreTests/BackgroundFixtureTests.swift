@@ -13,6 +13,19 @@ import Testing
     #expect(throws: ScriptError.self) { try parseScript(#"type-file-path """#) }
 }
 
+@Test func parsesPasteFilePath() throws {
+    #expect(try parseScript(#"paste-file-path "fixtures/my picture.png""#).first?.command == .pasteFilePath("fixtures/my picture.png"))
+    #expect(throws: ScriptError.self) { try parseScript(#"paste-file-path """#) }
+    #expect(throws: ScriptError.self) { try parseScript(#"paste-file-path fixtures/picture.png"#) }
+}
+
+@Test func parsesFileDrop() throws {
+    #expect(try parseScript(#"drop-file "fixtures/my picture.png" on "Drop zone""#).first?.command
+        == .dropFile(path: "fixtures/my picture.png", on: "Drop zone"))
+    #expect(throws: ScriptError.self) { try parseScript(#"drop-file "picture.png" on """#) }
+    #expect(throws: ScriptError.self) { try parseScript(#"drop-file "picture.png" in "Drop zone""#) }
+}
+
 @Test func parsesThemeFailureScenarios() throws {
     let scenarios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -36,4 +49,14 @@ import Testing
     #expect(found?.lastPathComponent == picture.lastPathComponent)
     try Data().write(to: dir.appendingPathComponent("second.jpg"))
     #expect(try soleOwnedBackground(in: dir) == nil)
+}
+
+@Test func parsesThemeAcceptanceScenarios() throws {
+    let scenarios = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("scenarios")
+    for name in ["as9-surfaces", "as10-live-updates", "as11-picture-import", "as12-fallback-and-gates"] {
+        let script = try String(contentsOf: scenarios.appendingPathComponent("theme-pr3-\(name).uitest"), encoding: .utf8)
+        #expect(try parseScript(script).last?.command == .quit)
+    }
 }

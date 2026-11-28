@@ -26,6 +26,8 @@ public enum Command: Equatable {
     case pickCallApp(String)
     case type(String)
     case typeFilePath(String)
+    case pasteFilePath(String)
+    case dropFile(path: String, on: String)
     case key(KeyCombo)
     case claimHotkey(KeyCombo)
     case expect(String)
@@ -185,6 +187,15 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type-file-path":
             guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: type-file-path \"path\"") }
             command = .typeFilePath(path)
+        case "paste-file-path":
+            guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: paste-file-path \"path\"") }
+            command = .pasteFilePath(path)
+        case "drop-file":
+            guard args.count == 3, let path = quoted(args[0]), !path.isEmpty,
+                  !args[1].quoted, args[1].text == "on", let label = quoted(args[2]), !label.isEmpty else {
+                throw fail("usage: drop-file \"path\" on \"label\"")
+            }
+            command = .dropFile(path: path, on: label)
         case "key", "claim-hotkey":
             guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) cmd+shift+s") }
             let parts = args[0].text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)

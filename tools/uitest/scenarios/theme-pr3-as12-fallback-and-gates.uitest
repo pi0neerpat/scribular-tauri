@@ -1,0 +1,86 @@
+# AS12: exercise the owned-file fallback, then the independent license/model gates in the same fixture profile.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "src/assets/backgrounds/dawn.jpg"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+inspect-fixture-background
+quit
+hide-fixture-background
+launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
+expect "The background picture is missing or damaged." timeout 30s
+expect "Licence not verified"
+expect-disabled "Start recording"
+screenshot "as12-fallback-read-only"
+click "Open Appearance"
+expect "Reset"
+click "Reset"
+expect-not "The background picture is missing or damaged."
+click "Sage" in "Theme"
+expect "Automatic"
+close-window
+expect-disabled "Start recording"
+quit
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+click "Settings"
+click "Appearance"
+click "My Theme" in "Theme"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "tools/uitest/fixtures/busy-picture.png"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+close-window
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Stop"
+screenshot "as12-recording-my-theme"
+click "Settings"
+click "Appearance"
+click "Sage" in "Theme"
+expect "Automatic"
+close-window
+expect "Stop"
+wait 35s
+click "Stop"
+stop-audio
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 120s
+expect-not "Ask Coach to change the note"
+click "Transcript"
+expect "neighborhood" timeout 60s
+quit
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 30s
+click "Transcript"
+expect "neighborhood"
+quit
