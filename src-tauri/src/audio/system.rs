@@ -40,6 +40,9 @@ pub struct AudioCapCli {
     path: PathBuf,
 }
 
+// Source enumeration can take several seconds while on-device inference runs.
+const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How long `open` waits for the CLI to fail on a TCC refusal before
 /// treating the capture as started.
 const STARTUP_GRACE: Duration = Duration::from_millis(500);
@@ -80,7 +83,7 @@ impl AudioCapCli {
                 let mut text = Vec::new();
                 stderr.read_to_end(&mut text).map(|_| text)
             });
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + SOURCE_LIST_TIMEOUT;
             let status = (|| loop {
                 check_cancel(cancel)?;
                 if let Some(status) = child.try_wait()? {
@@ -418,6 +421,14 @@ mod tests {
         assert_eq!(samples, [0.5, -0.5]);
         drop(capture);
         assert!(consumer.drain(&mut Vec::new()).closed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_listing_tolerates_slow_sidecar_startup() {
+        let fixture = FakeHelper::new("slow-list");
+        let cli = fixture.cli("#!/bin/sh\nsleep 3.25\nprintf 'Fixture|16000 Hz, 1 ch|\\n'\n");
+        assert_eq!(cli.list_apps().unwrap()[0].name, "Fixture");
     }
 
     #[cfg(unix)]
