@@ -151,6 +151,24 @@ final class AXDriver: Driver {
                 }
                 return try perform(.click(label: app, index: nil, within: picker))
             }
+        case .typeVerified(let text, let within):
+            let scope = try resolveScope(within)
+            guard let app = application, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                  let field = allElements(from: scope).first(where: {
+                      let role = attribute($0, kAXRoleAttribute) as? String
+                      return (role == kAXTextAreaRole || role == kAXTextFieldRole) &&
+                          attribute($0, kAXFocusedAttribute) as? Bool == true
+                  }), let value = attribute(field, kAXValueAttribute) as? String else {
+                throw .retryable("no focused text control in scope")
+            }
+            if value == text { return nil }
+            // Replace a partial value on retry rather than appending a second request.
+            if !value.isEmpty { _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "a"))) }
+            _ = try perform(.type(text))
+            guard waitUntil(timeout: 1, { attribute(field, kAXValueAttribute) as? String == text }) else {
+                throw .retryable("focused text control does not contain the exact input")
+            }
+            return nil
         case .type(let text):
             for character in text {
                 guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
