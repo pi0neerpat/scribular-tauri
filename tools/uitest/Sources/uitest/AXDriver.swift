@@ -151,6 +151,15 @@ final class AXDriver: Driver {
                 }
                 return try perform(.click(label: app, index: nil, within: picker))
             }
+        case .typeFilePath(let path):
+            guard let app = application,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                throw .fatal("activate Scribular before typing a fixture path")
+            }
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            let file = URL(fileURLWithPath: path, relativeTo: cwd).standardizedFileURL
+            guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw .fatal("fixture path is not a regular file") }
+            return try perform(.type(file.path))
         case .type(let text):
             for character in text {
                 guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
@@ -298,6 +307,8 @@ final class AXDriver: Driver {
         case .releaseFixtureDatabaseWriter:
             releaseFixtureWriter()
             return nil
+        case .fixtureBackground(let hide):
+            return try fixtureBackground(hide: hide)
         case .observeNoNotification(let text, let seconds):
             let found = waitUntil(timeout: seconds) {
                 notificationTexts().contains { $0.localizedCaseInsensitiveContains(text) }
@@ -320,6 +331,23 @@ final class AXDriver: Driver {
         case .screenshotScreen(let name):
             return try surfaceScreenshot(name: name ?? "screen", menubar: false)
         }
+    }
+
+    private func fixtureBackground(hide: Bool) throws(DriverError) -> String {
+        guard lifecycle.usesFreshProfile else { throw .fatal("background inspection requires a fresh fixture launch") }
+        if hide, appElement() != nil { throw .fatal("quit before hiding the fixture background") }
+        let fm = FileManager.default
+        let checkout = URL(fileURLWithPath: fm.currentDirectoryPath).lastPathComponent
+        let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.app.scribular.tauri")
+        let dirs = ["dev/\(checkout)/Backgrounds", "Backgrounds"].map(root.appendingPathComponent).filter { fm.fileExists(atPath: $0.path) }
+        do {
+            guard dirs.count == 1, let dir = dirs.first, let picture = try soleOwnedBackground(in: dir) else {
+                throw DriverError.fatal("expected exactly one owned fixture picture")
+            }
+            if hide { try fm.moveItem(at: picture, to: runDir.appendingPathComponent("hidden-\(picture.lastPathComponent)")) }
+            return picture.lastPathComponent
+        } catch let error as DriverError { throw error }
+        catch { throw .fatal("could not inspect or move the fixture picture") }
     }
 
     private func holdFixtureWriter() throws(DriverError) {

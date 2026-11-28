@@ -102,10 +102,12 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `expect-disabled "Label" [index N]` | Wait until the exact label resolves to a disabled control. |
 | `expect-playhead "Slider" in "Lines"` | Wait until the slider's value (seconds) and the line marked `aria-current` in the scope agree: the highlighted line is the last whose leading `m:ss` time has started, or none before the first line. Prints the playhead and highlighted line. |
 | `type "text"` | Type into the focused control. |
+| `type-file-path "file"` | Type an existing file's absolute path into the focused Scribular control (e.g. an Open panel's Go to Folder field). Relative paths are resolved from the uitest working directory. |
 | `key cmd+shift+s` | Press a key with optional `cmd`, `shift`, `option`, or `ctrl` modifiers. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
+| `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
 | `wait 30s` / `wait 500ms` | Pause for a duration. |
 | `pause 3s` | Pause for reading without changing the configured action pace. |
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |

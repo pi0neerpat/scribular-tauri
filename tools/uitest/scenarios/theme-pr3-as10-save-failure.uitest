@@ -1,0 +1,26 @@
+# AS10: exercise a real settings write failure without changing the app or its database contents.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+expect "Appearance mode"
+click "Scribular V1"
+expect-disabled "Appearance mode"
+screenshot "v1-settings"
+hold-fixture-database-writer
+click "Sage" in "Theme"
+expect "Could not save Appearance. Try again." timeout 30s
+expect-disabled "Appearance mode"
+screenshot "failed-save-settings"
+release-fixture-database-writer
+click "Sage" in "Theme"
+expect-not "Could not save Appearance. Try again."
+expect "Automatic"
+screenshot "sage-settings"
+close-window
+expect "Start recording"
+screenshot "sage-record"
+quit

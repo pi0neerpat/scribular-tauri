@@ -25,6 +25,7 @@ public enum Command: Equatable {
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
+    case typeFilePath(String)
     case key(KeyCombo)
     case claimHotkey(KeyCombo)
     case expect(String)
@@ -50,6 +51,7 @@ public enum Command: Equatable {
     case observeNoNotification(String, seconds: Double)
     case holdFixtureDatabaseWriter
     case releaseFixtureDatabaseWriter
+    case fixtureBackground(hide: Bool)
     case dockClick(String)
     case play(path: String, loop: Bool)
     case stopAudio
@@ -180,6 +182,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: type \"text\"") }
             command = .type(value)
+        case "type-file-path":
+            guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: type-file-path \"path\"") }
+            command = .typeFilePath(path)
         case "key", "claim-hotkey":
             guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) cmd+shift+s") }
             let parts = args[0].text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
@@ -217,6 +222,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "hold-fixture-database-writer", "release-fixture-database-writer":
             guard args.isEmpty else { throw fail("usage: \(first.text)") }
             command = first.text == "hold-fixture-database-writer" ? .holdFixtureDatabaseWriter : .releaseFixtureDatabaseWriter
+        case "inspect-fixture-background", "hide-fixture-background":
+            guard args.isEmpty else { throw fail("usage: \(first.text)") }
+            command = .fixtureBackground(hide: first.text == "hide-fixture-background")
         case "observe-no-notification":
             guard args.count == 2, let text = quoted(args[0]), !text.isEmpty, !args[1].quoted else {
                 throw fail("usage: observe-no-notification \"text\" 3s")

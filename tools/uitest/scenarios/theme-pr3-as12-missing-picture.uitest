@@ -1,0 +1,32 @@
+# AS12 missing-picture case: import through AppKit, then move only the owned fixture copy.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+wait 1s
+key cmd+shift+g
+wait 500ms
+type-file-path "src/assets/backgrounds/dawn.jpg"
+wait 500ms
+key enter
+wait 750ms
+key enter
+expect "Your picture" timeout 30s
+inspect-fixture-background
+quit
+hide-fixture-background
+launch --keep-data
+expect "The background picture is missing or damaged." timeout 30s
+screenshot "missing-picture-fallback"
+click "Open Appearance"
+expect "Reset"
+screenshot "missing-picture-settings"
+click "Reset"
+expect-not "The background picture is missing or damaged."
+quit
