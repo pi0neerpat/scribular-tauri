@@ -103,6 +103,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `expect-playhead "Slider" in "Lines"` | Wait until the slider's value (seconds) and the line marked `aria-current` in the scope agree: the highlighted line is the last whose leading `m:ss` time has started, or none before the first line. Prints the playhead and highlighted line. |
 | `type "text"` | Type into the focused control. |
 | `key cmd+shift+s` | Press a key with optional `cmd`, `shift`, `option`, or `ctrl` modifiers. |
+| `key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s` | Wait for an exact, enabled button in the named scope and immediately send the key without the extra wait after `expect`. Use `pace 0s` when driving a transient state. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |

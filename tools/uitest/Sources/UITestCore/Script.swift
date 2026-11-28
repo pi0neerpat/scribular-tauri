@@ -26,6 +26,7 @@ public enum Command: Equatable {
     case pickCallApp(String)
     case type(String)
     case key(KeyCombo)
+    case keyWhileButton(KeyCombo, label: String, within: String)
     case claimHotkey(KeyCombo)
     case expect(String)
     case expectNot(String)
@@ -181,8 +182,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: type \"text\"") }
             command = .type(value)
-        case "key", "claim-hotkey":
-            guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) cmd+shift+s") }
+        case "key", "claim-hotkey", "key-while-button":
+            let conditional = first.text == "key-while-button"
+            guard args.count == (conditional ? 4 : 1), !args[0].quoted else {
+                throw fail(conditional ? "usage: key-while-button cmd+shift+s \"Button\" in \"Scope\"" : "usage: \(first.text) cmd+shift+s")
+            }
             let parts = args[0].text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
             guard let key = parts.last, !key.isEmpty else { throw fail("invalid key combo") }
             var modifiers = Set<Modifier>()
@@ -191,7 +195,15 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             }
             let combo = KeyCombo(modifiers: modifiers, key: key)
             if first.text == "claim-hotkey", modifiers.isEmpty { throw fail("claimed hotkey needs a modifier") }
-            command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
+            if conditional {
+                guard let label = quoted(args[1]), !label.isEmpty, !args[2].quoted, args[2].text == "in",
+                      let scope = quoted(args[3]), !scope.isEmpty else {
+                    throw fail("usage: key-while-button cmd+shift+s \"Button\" in \"Scope\"")
+                }
+                command = .keyWhileButton(combo, label: label, within: scope)
+            } else {
+                command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
+            }
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
@@ -289,7 +301,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
-                "launch-with-env", "click-child", "expect-playhead", "expect-disabled",
+                "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "key-while-button",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

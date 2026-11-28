@@ -182,6 +182,13 @@ final class AXDriver: Driver {
             down.post(tap: .cghidEventTap)
             up.post(tap: .cghidEventTap)
             return nil
+        case .keyWhileButton(let combo, let label, let within):
+            let scope = try resolveScope(within)
+            guard allElements(from: scope).contains(where: {
+                matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXButtonRole &&
+                    attribute($0, kAXEnabledAttribute) as? Bool == true
+            }) else { throw .retryable("enabled button \"\(label)\" not found in \"\(within)\"") }
+            return try perform(.key(combo))
         case .claimHotkey(let combo):
             guard claimedHotkey == nil else { throw .fatal("this run already claimed a hotkey") }
             guard let code = keyCodes[combo.key] else { throw .fatal("unsupported key: \(combo.key)") }
