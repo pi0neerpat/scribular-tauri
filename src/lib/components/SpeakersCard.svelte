@@ -132,5 +132,6 @@
   .color-2 { border-color: #4b9971; color: #286b49; }
   .color-3 { border-color: #c28c31; color: #805916; }
   .color-4 { border-color: #8964bc; color: #60418c; }
+  .color-0, .color-1, .color-2, .color-3, .color-4 { color: CanvasText; }
   .transcript p { border-left: 3px solid; padding-left: .5rem; }
 </style>

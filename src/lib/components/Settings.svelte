@@ -28,7 +28,7 @@
     triggerTestPanic,
   } from '../api';
   import { appSettings } from '../app-settings';
-  import { startAppearance } from '../appearance-store';
+  import { effectiveAppearance, startAppearance } from '../appearance-store';
   import AppearancePane from './AppearancePane.svelte';
   import LicenseSettings from './LicenseSettings.svelte';
   import ShortcutsSettings from './ShortcutsSettings.svelte';
@@ -75,7 +75,7 @@
   let retrySummaryAvailability = $state<(() => void) | null>(null);
 
   function chooseCategory(next: typeof category) {
-    if (navigationLocked) return;
+    if (navigationLocked && next !== 'Appearance') return;
     if (next === category) return;
     category = next;
   }
@@ -228,11 +228,11 @@
   }
 </script>
 
-<section>
+<section class="theme-settings" style:--theme-accent={$effectiveAppearance.accent}>
   <h2>Settings</h2>
   <nav aria-label="Settings categories">
     {#each ['General', 'Appearance', 'Recording', 'Keyboard Shortcuts', 'License'] as item}
-      <button aria-pressed={category === item} disabled={navigationLocked} onclick={() => chooseCategory(item as typeof category)}>{item}</button>
+      <button aria-pressed={category === item} disabled={navigationLocked && item !== 'Appearance'} onclick={() => chooseCategory(item as typeof category)}>{item}</button>
     {/each}
   </nav>
   {#if summaryAvailability === 'unsupported' || summaryAvailability === 'loadFailed'}
@@ -294,10 +294,6 @@
       {/if}
     </fieldset>
   {/if}
-  {#if category === 'Appearance'}
-    <AppearancePane />
-  {/if}
-
   {#if category === 'Recording'}
     <fieldset>
       <legend>Audio recording</legend>
@@ -323,6 +319,7 @@
   {/if}
   {/if}
 
+  {#if category === 'Appearance'}<AppearancePane />{/if}
   {#if category === 'License'}<LicenseSettings />{/if}
   {#if category === 'Keyboard Shortcuts'}<ShortcutsSettings />{/if}
 

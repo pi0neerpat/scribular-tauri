@@ -252,7 +252,7 @@
       <button class="delete-all" disabled={!hasSessions || recording || clearing} onclick={confirmDeleteAll}>Delete All…</button>
     </div>
   </aside>
-  <div class="content">
+  <div class="content" class:theme-paper={view !== 'record'}>
     <div hidden={view !== 'history'}>
       {#if selected && confirmingDelete === selected.id}
         {@const id = selected.id}
@@ -288,7 +288,9 @@
 <style>
   .shell { display: grid; grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr); gap: 1rem; }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
-  aside { border-right: 1px solid #8884; padding: 1rem; }
+  aside { background: color-mix(in srgb, var(--theme-surface, Canvas) 94%, transparent); backdrop-filter: blur(16px); border-right: 1px solid #8884; padding: 1rem; }
+  .content { min-width: 0; }
+  .content.theme-paper { padding: 1rem; border-radius: .75rem; }
   .sidebar { display: flex; flex-direction: column; height: 70vh; }
   .sessions { flex: 1; overflow-y: auto; }
   .delete-all { align-self: start; margin-top: .75rem; }

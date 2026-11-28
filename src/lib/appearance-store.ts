@@ -1,11 +1,12 @@
 import { writable } from 'svelte/store';
 import { chooseBackgroundPicture, getAppearance, importBackgroundPicture, onAppearanceChanged, setAppearance } from './api';
-import { defaultAppearance, resolveAppearance, watchSystemAppearance } from './appearance';
+import { backgroundSource, defaultAppearance, resolveAppearance, watchSystemAppearance } from './appearance';
 import type { Appearance } from './types/Appearance';
 
 export const appearance = writable<Appearance>(defaultAppearance);
 export const effectiveAppearance = writable(resolveAppearance(defaultAppearance, false, '#007aff'));
 export const appearanceError = writable<string | null>(null);
+export const pictureUnavailable = writable(false);
 
 let current = defaultAppearance;
 let systemDark = false;
@@ -13,9 +14,12 @@ let systemAccent = '#007aff';
 let changeVersion = 0;
 let saves: Promise<void> = Promise.resolve();
 const apply = (next: Appearance) => {
+  const effective = resolveAppearance(next, systemDark, systemAccent);
+  const previous = resolveAppearance(current, systemDark, systemAccent);
+  if (backgroundSource(previous.background) !== backgroundSource(effective.background)) pictureUnavailable.set(false);
   current = next;
   appearance.set(next);
-  effectiveAppearance.set(resolveAppearance(next, systemDark, systemAccent));
+  effectiveAppearance.set(effective);
 };
 
 // Saves run one at a time in order. A result or failure from a save that a
@@ -39,7 +43,7 @@ function queueSave(run: () => Promise<Appearance>, failure: (error: unknown) => 
 export function saveAppearance(next: Appearance | ((latest: Appearance) => Appearance)): Promise<void> {
   return queueSave(
     () => setAppearance(typeof next === 'function' ? next(current) : next),
-    (error) => `Could not save Appearance. Try again. ${String(error)}`,
+    () => 'Could not save Appearance. Try again.',
   );
 }
 
@@ -50,9 +54,8 @@ const savePicture = (run: () => Promise<Appearance>) => queueSave(run, String);
 export function chooseBackground(): Promise<void> { return savePicture(chooseBackgroundPicture); }
 export function dropBackground(path: string): Promise<void> { return savePicture(() => importBackgroundPicture(path)); }
 
-// Theme R12: shown when the selected owned picture cannot be displayed.
+// Picture failure is independent of save errors and unrelated edits.
 export const PICTURE_UNAVAILABLE = 'The background picture is missing or damaged. Choose it again or reset My Theme.';
-export function reportPictureUnavailable(): void { appearanceError.set(PICTURE_UNAVAILABLE); }
 
 export async function startAppearance(): Promise<() => void> {
   const stopSystem = watchSystemAppearance((dark, accent) => {

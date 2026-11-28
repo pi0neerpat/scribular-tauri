@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --system-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --system-scheme: dark; }
+}
+
+body { margin: 0; background: Canvas; color: CanvasText; }
+.theme-window {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 0 1rem 1rem;
+  isolation: isolate;
+  background: var(--theme-surface);
+  color: var(--theme-text);
+}
+.theme-paper { background: var(--theme-surface, Canvas); }
+.theme-settings { padding: 0 1rem 1rem; }
+.theme-window, .theme-settings {
+  accent-color: var(--theme-accent);
+  /* The accent can be any RGB color; don't use it alone for text or focus. */
+  --focus-ink: color-mix(in srgb, CanvasText 75%, var(--theme-accent));
+}
+:is(.theme-window, .theme-settings) :focus-visible { outline: 2px solid var(--focus-ink); outline-offset: 2px; }
+:is(.theme-window, .theme-settings) button:is([aria-pressed='true'], [aria-current='page'], [aria-selected='true']) {
+  box-shadow: inset 0 -2px var(--focus-ink);
+}
+.theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+  color-scheme: var(--system-scheme);
+  background: Canvas;
+  color: CanvasText;
+  --focus-ink: Highlight;
+  accent-color: auto;
+}
