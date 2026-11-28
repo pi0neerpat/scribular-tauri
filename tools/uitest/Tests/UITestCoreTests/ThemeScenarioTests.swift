@@ -16,5 +16,10 @@ import Testing
     let change = try #require(commands.firstIndex(of: .click(label: "Sage", index: nil, within: "Theme")))
     let stop = try #require(commands.firstIndex(of: .click(label: "Stop", index: nil, within: nil)))
     #expect(picker < start && start < change && change < stop)
-    #expect(commands.lastIndex(of: .expect("neighborhood")) == commands.indices.dropLast().last)
+    let phrase = Command.expect("seed packets")
+    let saved = try #require(commands.firstIndex(of: phrase))
+    let exited = try #require(commands.firstIndex(of: .waitForAppExit))
+    let relaunched = try #require(commands.lastIndex(of: .launchWithEnv(["SCRIBULAR_UITEST_SUMMARY": "unsupported"])))
+    let retained = try #require(commands.lastIndex(of: phrase))
+    #expect(stop < saved && saved < exited && exited < relaunched && relaunched < retained)
 }
