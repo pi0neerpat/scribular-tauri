@@ -1,0 +1,13 @@
+# Build-phase smoke: verify literal input in the bundled sample without sending a Coach job.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+expect "done Sample"
+click-child 3 in "Sidebar"
+expect "Ask Coach to change the note"
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Shorten Plan" in "Session Coach"
+paste-verified "Include this exact quote: I'm worried about my job if I push back." in "Session Coach"
+quit

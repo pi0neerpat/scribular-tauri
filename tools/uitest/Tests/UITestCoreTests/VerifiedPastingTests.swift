@@ -26,3 +26,20 @@ import UITestCore
         return command
     })
 }
+
+@Test func sessionCoachInputSmokeExercisesLiteralRequestsWithoutSubmitting() throws {
+    let scenarios = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("scenarios")
+    let file = scenarios.appendingPathComponent("session-coach-pr3-input-smoke.uitest")
+    let commands = try parseScript(String(contentsOf: file, encoding: .utf8)).map(\.command)
+    #expect(Array(commands.suffix(3)) == [
+        .pasteVerified("Shorten Plan", within: "Session Coach"),
+        .pasteVerified("Include this exact quote: I'm worried about my job if I push back.", within: "Session Coach"),
+        .quit,
+    ])
+    #expect(!commands.contains { command in
+        if case .click(label: "Send", index: _, within: _) = command { return true }
+        return false
+    })
+}
