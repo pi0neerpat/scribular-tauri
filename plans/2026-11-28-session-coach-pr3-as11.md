@@ -3,6 +3,7 @@
 Run in the verify phase. AS7 is covered by the SummaryPanel Vitest; AS8–AS9 by the `as8`/`as9` Rust tests. Do not run AS1–AS6 or AS10 as native walkthroughs for this task.
 
 1. Use the signed debug bundle from this clone’s `$CARGO_TARGET_DIR`, with `SCRIBULAR_SKIP_LICENSE=1 SCRIBULAR_LLM_URL=` on every `swift run --package-path tools/uitest uitest … --app "$app"` invocation. The empty LLM URL forces local inference even on a VM. Do not use fake engines. Use the existing signing and trust procedure in `tools/uitest/README.md`.
+   Require `info host llama-server: disabled by empty SCRIBULAR_LLM_URL (on-device)` in the runner output; the runner passes that empty value through to the app instead of leaving it to inherit a desktop setting.
 2. From the repo root, run the command below. The literal-input scenario replaces the raw and verified-typing walkthroughs from older evidence; it verifies each paste before submission, including the quote’s straight apostrophe. It uses only the bundled fictional Sample session and captures the source transcript, saved note and candidates. To isolate text entry without submitting a model job, use `session-coach-pr3-input-smoke.uitest` in place of the walkthrough, not as AS11 evidence.
 
    ```sh

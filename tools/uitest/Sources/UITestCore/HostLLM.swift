@@ -11,7 +11,7 @@ public enum LLMResolution: Equatable {
     /// Not a VM: on-device, as before.
     case onDevice
 
-    /// The value to pass to the app as `SCRIBULAR_LLM_URL`, or nil for on-device.
+    /// The remote URL, or nil when summaries should run on-device.
     public var url: String? {
         switch self {
         case .override(let url): url.isEmpty ? nil : url
@@ -20,11 +20,17 @@ public enum LLMResolution: Equatable {
         }
     }
 
+    public var launchEnvironment: [String: String] {
+        // An omitted key can inherit the desktop session's remote URL.
+        ["SCRIBULAR_LLM_URL": url ?? ""]
+    }
+
     /// Line uitest prints before launching, or nil when there is nothing to say.
     public var runLine: String? {
         switch self {
         case .host(let url): "info host llama-server: \(url)"
         case .hostDown: "WARN host llama-server unreachable at \(HostLLM.address); summaries run on the VM CPU (see README \"Host llama-server (VM)\")"
+        case .override(""): "info host llama-server: disabled by empty SCRIBULAR_LLM_URL (on-device)"
         case .override, .onDevice: nil
         }
     }

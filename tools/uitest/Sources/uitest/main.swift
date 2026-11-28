@@ -123,7 +123,7 @@ private func runCLI() -> Int32 {
 
     let llm = HostLLM.resolve()
     if let line = llm.runLine { print(line) }
-    let lifecycle = AppLifecycle(appPath: appPath, noTrust: cli.noTrust, llmURL: llm.url)
+    let lifecycle = AppLifecycle(appPath: appPath, noTrust: cli.noTrust, llm: llm)
     let player = Player()
     let cleanup = Cleanup(lifecycle: lifecycle, recorder: recorder, player: player)
     let appLogBefore = HostLLM.LogMark(at: appLogSource)
