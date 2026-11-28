@@ -34,8 +34,11 @@ key enter
 wait 1s
 key enter
 expect "Your picture"
+# Give WebKit's native menu time to open before sending keys.
 click "Appearance mode" index 2
+wait 1s
 key down
+wait 1s
 key enter
 expect "Light"
 screenshot "as9-light-settings"
@@ -50,7 +53,9 @@ screenshot "as9-light-transcript"
 click "Settings"
 click "Appearance"
 click "Appearance mode" index 2
+wait 1s
 key down
+wait 1s
 key enter
 expect "Dark"
 screenshot "as9-dark-settings"

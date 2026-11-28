@@ -17,16 +17,23 @@ click "Appearance"
 click "Default" in "Theme"
 click "Customize"
 expect "or drop a picture here"
+# Give WebKit's native menus time to open before sending keys.
 click "Appearance mode" index 2
+wait 1s
 key down
+wait 1s
 key enter
 expect "Light"
 click "Accent" index 2
+wait 1s
 key down
+wait 1s
 key enter
 expect "Blue"
 click "Tint" index 2
+wait 1s
 key down
+wait 1s
 key enter
 expect "Warm"
 click "Choose Picture…"
