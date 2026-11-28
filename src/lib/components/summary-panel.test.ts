@@ -362,11 +362,13 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     await vi.waitFor(() => expect(named(review()!, 'Get Fresh Preview')).toBeDefined());
     expect(named(review()!, 'Save Style')).toBeUndefined();
     expect(api.sessionCoachStyleSave.mock.calls).toEqual([['preview-B'], ['preview-B']]);
+    api.sessionCoachStylePreview.mockClear();
     api.sessionCoachStylePreview.mockResolvedValueOnce({
       previewId: 'fresh-B', styleName: 'Style — My version', createsCopy: true, instructions: ['Keep the Plan section concise.'],
     });
     named(review()!, 'Get Fresh Preview')!.click();
     await vi.waitFor(() => expect(named(review()!, 'Save Style')).toBeDefined());
+    expect(api.sessionCoachStylePreview.mock.calls).toEqual([['B']]);
     named(review()!, 'Save Style')!.click();
     await vi.waitFor(() => expect(target.textContent).toContain('Style saved for future notes.'));
     expect(api.sessionCoachStyleSave).toHaveBeenLastCalledWith('fresh-B');
