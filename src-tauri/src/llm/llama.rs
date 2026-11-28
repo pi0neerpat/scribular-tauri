@@ -1,4 +1,4 @@
-//! The real summarizer: Gemma 4 E2B through llama.cpp with Metal.
+//! The real summarizer: Gemma 4 E2B through llama.cpp.
 //!
 //! Only the safe path from `plans/DEPENDENCY_REVIEW_ENGINES.md` is used
 //! (backend init, model load, context, tokenize, decode, sample); the calls
@@ -29,7 +29,10 @@ use llama_cpp_2::{
     context::{params::LlamaContextParams, LlamaContext},
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
-    model::{params::LlamaModelParams, LlamaModel},
+    model::{
+        params::{LlamaModelParams, LlamaSplitMode},
+        LlamaModel,
+    },
     sampling::LlamaSampler,
     token::LlamaToken,
 };
@@ -153,11 +156,28 @@ pub struct LlamaSummarizer {
     params: Params,
 }
 
+fn model_params(virtual_mac: bool) -> LlamaModelParams {
+    let params = LlamaModelParams::default();
+    if virtual_mac {
+        // Exclude the paravirtual Metal backend: zero GPU layers alone still creates a GPU context.
+        params
+            .with_n_gpu_layers(0)
+            .with_split_mode(LlamaSplitMode::None)
+            .with_main_gpu(-1)
+    } else {
+        params.with_n_gpu_layers(u32::MAX)
+    }
+}
+
 impl LlamaSummarizer {
-    /// Loads a GGUF with every layer on the GPU.
+    /// Loads a GGUF on Metal, or on the guest CPU in a virtual Mac.
     pub fn load(path: &std::path::Path, params: Params) -> Result<Self> {
-        let model_params = LlamaModelParams::default().with_n_gpu_layers(u32::MAX);
-        let model = LlamaModel::load_from_file(backend()?, path, &model_params).map_err(engine)?;
+        let model = LlamaModel::load_from_file(
+            backend()?,
+            path,
+            &model_params(crate::hardware::is_virtual_mac()),
+        )
+        .map_err(engine)?;
         Ok(Self { model, params })
     }
 
@@ -388,6 +408,15 @@ impl Summarizer for LlamaSummarizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_mac_excludes_metal_but_physical_mac_offloads_all_layers() {
+        let guest = model_params(true);
+        assert_eq!(guest.n_gpu_layers(), 0);
+        assert_eq!(guest.split_mode().unwrap(), LlamaSplitMode::None);
+        assert_eq!(guest.main_gpu(), -1);
+        assert_eq!(model_params(false).n_gpu_layers(), i32::MAX);
+    }
 
     #[test]
     fn gemma_4_uses_coach_sampling() {
