@@ -6,6 +6,9 @@ const onDragDropEvent = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent }) }));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ outerSize: async () => ({ width: 1360, height: 1120 }) }),
+}));
 
 const {
   accessDenied,
@@ -78,11 +81,11 @@ describe('api', () => {
   });
 
   it.each([
-    ['Macintosh', { x: 323, y: 301 }],
-    ['Windows', { x: 646, y: 602 }],
+    ['Macintosh', { x: 323, y: 329 }],
+    ['Windows', { x: 646, y: 594 }],
   ])('maps a %s drop to CSS pixels at device scale 2', async (userAgent, position) => {
     vi.stubGlobal('navigator', { userAgent });
-    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    vi.stubGlobal('window', { devicePixelRatio: 2, innerHeight: 528 });
     try {
       const unlisten = vi.fn();
       onDragDropEvent.mockResolvedValue(unlisten);
@@ -90,7 +93,7 @@ describe('api', () => {
       expect(await onFileDrop(seen)).toBe(unlisten);
       const [[emit]] = onDragDropEvent.mock.calls;
       emit({ payload: { type: 'drop', position, paths: ['fixture.png'] } });
-      expect(seen).toHaveBeenCalledWith({ type: 'drop', x: 323, y: 301, paths: ['fixture.png'] });
+      expect(seen).toHaveBeenCalledWith({ type: 'drop', x: 323, y: 297, paths: ['fixture.png'] });
     } finally {
       vi.unstubAllGlobals();
     }
