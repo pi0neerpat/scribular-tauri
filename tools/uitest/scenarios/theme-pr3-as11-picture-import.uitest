@@ -1,4 +1,4 @@
-# AS11: filenames, error text and screenshots only. Check that cancel and both errors report the same ID as the successful drop.
+# AS11: filenames, error text and screenshots only. Compare the filenames after cancel, both errors, and switching presets to the successful drop.
 launch
 expect "Welcome to Scribular"
 key escape
@@ -38,6 +38,7 @@ click "Default" in "Theme"
 expect-not "or drop a picture here"
 click "My Theme" in "Theme"
 expect "Your picture"
+inspect-fixture-background
 expect-not "Scribular can't open this picture."
 drop-file "package.json" on "or drop a picture here"
 expect "Scribular can't open this picture."
