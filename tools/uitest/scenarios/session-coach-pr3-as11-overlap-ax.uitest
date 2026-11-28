@@ -40,7 +40,7 @@ expect "Ask Coach to change the note"
 # The global shortcut can leave Control in synthetic mouse events, opening WebKit's context menu.
 press "Transcript" in "Session"
 expect "Copy Transcript"
-# Capture attaches asynchronously, so the fixture's opening sentence can be missed.
-expect "covered courtyard" timeout 60s
-expect "seed packets"
+# These phrases survived both real overlap transcripts; the opening sentence did not.
+expect "path between the benches and the door" timeout 60s
+expect "Morgan wrote down the three jobs"
 quit
