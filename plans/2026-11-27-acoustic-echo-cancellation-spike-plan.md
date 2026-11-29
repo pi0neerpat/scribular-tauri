@@ -17,12 +17,15 @@ macOS, without new risk to capture?
 1. Spike a software AEC fed by the app-audio stream as the far-end reference. First candidate:
    `sonora` 0.3.0 (BSD-3-Clause, pure-Rust WebRTC AudioProcessing port, AEC3 + NS + AGC). Second:
    `aec3` 0.4.0 (MIT OR BSD-3-Clause, AEC3 port). Reason: we already hold both streams, both are already at
-   16 kHz mono, and there is no extra clock domain to manage beyond the offset we already compute.
-2. Ship the transcript-level dedup (option C) as the cheap safety net regardless. It needs no audio-path change.
+   16 kHz mono. Resampling gives a common nominal rate, not synchronized clocks: the one-time offset
+   does not correct drift. Measure reference-to-mic lag during the live soak.
+2. Evaluate transcript-level dedup (option C) only if meaningful overlap remains or AEC misses a gate.
+   Do not ship it unless double-talk tests show it preserves genuine `You` turns, including repeated client phrases.
 3. Voice Processing I/O (option A) is the fallback only if AEC3 fails. It replaces the cpal mic path, which
    is the riskiest change to capture, so it is not first choice.
 4. Apply AEC to the transcription feed only (the `live` channel), not to the stored chunks, at first. Stored
-   audio and the mixed WAV stay untouched, which keeps capture risk at zero.
+   samples are not filtered, but extra writer-thread work can delay ring draining. Measure added drops;
+   verify that stored chunks and mixed WAV output are unchanged with identical replay input.
 
 ## What the codebase does today (cited)
 
@@ -41,9 +44,9 @@ macOS, without new risk to capture?
   (`ring.rs:72-79`). This is a one-time offset with sample-count clocks, not wall-clock; it does not track
   drift and ignores speaker + room latency (tens to ~150 ms of acoustic path plus output buffer).
 - Streaming STT is per source: 20 s windows every 15 s with 5 s overlap, `stt/stream.rs:1-17`; the per-source
-  `Streamer` is `capture.rs:30`; `take_streamers` (`capture.rs:333`) hands them out. No cross-source logic
+  `Streamer` is `capture.rs:35`; `take_streamers` (`capture.rs:336`) hands them out. No cross-source logic
   exists, so nothing today compares "You" and "Client" text.
-- Mixed WAV is a plain sum of mic and system i16: `audio/wav.rs:9`, called from `commands.rs:1274`.
+- Mixed WAV sums mic and system i16 with clipping: `audio/wav.rs:9`, called from `commands.rs:1309`.
 - No AEC, WebRTC, speex or VPIO code or dependency exists (`Cargo.toml`: cpal `=0.18.2`, objc2 `=0.6.5`).
 
 ## Options
@@ -70,7 +73,7 @@ macOS, without new risk to capture?
 
 1. (1.5 h) Build the fixture and baseline, no code. See next section. Output: baseline duplicate rate and residual dB.
 2. (1 h) Read `sonora` and `aec3` sources and examples: frame size, delay API, reference/render call order, MSRV, build time.
-3. (3 h) Offline harness, a throwaway Rust test or bin under `src-tauri/examples/` (not merged): read the recorded mic
+3. (3 h) Offline harness, a throwaway Rust bin under `<task_dir>/spike/`: read the recorded mic
    and app WAVs (16 kHz), feed 160-sample frames to the AEC (render = app stream shifted by the measured offset,
    capture = mic), write the cleaned mic WAV. Sweep stream delay (0, 50, 100, 150, 250 ms) and compare. Offline first
    removes real-time and threading as variables.
@@ -84,10 +87,10 @@ macOS, without new risk to capture?
 
 ## Fixture and metrics
 
-- Use `tools/uitest/README.md:77-83` and `system-audio-smoke.uitest` as the template. Speakers on, no headphones, laptop
+- Use `tools/uitest/README.md:77-83` and `tools/uitest/scenarios/system-audio-smoke-57s.uitest` as the template. Speakers on, no headphones, laptop
   speakers at a normal volume and a second run at high volume. Quiet room.
-- Reference WAV: a fixture with a known transcript (existing uitest fixture, or a 2 min two-voice clip). Play with
-  `play "fixture.wav"`, App audio set to `afplay`, mode "On a call". Per CLAUDE.md, assert transcript phrases, not summaries.
+- Reference: the 57 s fixture `tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` with a known transcript.
+  Play it with uitest `play`, App audio set to `afplay`, mode "On a call". Per CLAUDE.md, assert transcript phrases, not summaries.
 - Capture three signals from the same run so they are time-aligned: the mic stream, the app stream, and the transcript. For the
   offline harness, dump both 16 kHz streams from the stored chunks in the session DB (they are aligned by `Input.align`).
 - Control run A: fixture playing, therapist silent (pure bleed). Control run B: therapist reading a script aloud over the
@@ -104,18 +107,22 @@ Success criteria (all on the same fixture, speakers at normal volume):
 4. Real time: AEC cost < 5% of one core; zero added dropped blocks; added latency to the live feed < 100 ms.
 5. No change to stored chunks, the mixed WAV, or any capture path in the control build.
 
-## Decision the spike produces
+## Decision gates for physical captures
 
 - Pass (1-4 met): approve a build task for software AEC on the transcription feed behind a setting (default on for
-  "On a call", off when headphones are detected is optional, not required), plus the dedup net from option C. Name the crate.
-- Partial (duplicates fall but ERLE < 12 dB or double-talk loses words): ship option C only, with mic gating while the app RMS is
-  above `SILENCE_RMS`-scale, and record the measured gaps.
-- Fail: stop AEC, ship option C, and open a separate spike for VPIO with the cpal replacement cost spelled out.
+  "On a call", off when headphones are detected is optional, not required). Name the crate. Test option C only if overlap remains.
+- Partial (duplicates fall but another gate is missed): record the measured gaps and do not ship AEC yet.
+  Evaluate option C separately; do not approve blanket mic gating or line removal.
+- Fail (neither software candidate passes the physical offline gates): stop software AEC, evaluate option C under the
+  same double-talk requirement, and run the time-boxed VPIO probe before proposing a cpal replacement.
+- Simulation can establish an offline result, not a Pass / Partial / Fail verdict for hardware.
 
 ## Top risks
 
 - Delay model: the existing offset (`capture.rs:385-396`) counts samples, not acoustic path. If speaker-to-mic delay exceeds the AEC's
-  search range, or the two clocks drift over a 60 min session, echo returns. Mitigation: the sweep in step 3 plus a 30 min soak run.
+  search range, or the two clocks drift over a long session, echo returns. In addition to the delay sweep,
+  measure lag between reference and raw mic near the start and end of a 30 min live soak using the same repeated fixture.
+  If lag drifts enough to degrade cancellation, correct reference alignment and repeat the soak before approving AEC.
 - Double-talk: the therapist and client speaking together can cause AEC3 to attenuate the therapist. Measured by run B.
 - Reference quality: the tap captures the app's pre-speaker signal, but the OS may apply volume, EQ or Bluetooth latency before the
   speaker, so the reference is not the signal the mic hears. Test with built-in speakers and one Bluetooth speaker.

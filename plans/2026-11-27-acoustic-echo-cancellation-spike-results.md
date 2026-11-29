@@ -2,7 +2,7 @@
 
 ## Decision
 
-**Partial / not ready to ship.** AS2 passed the duplicate and ERLE gates on simulated bleed, not on a real speaker/mic path. Try Sonora first on the physical Mac (slightly better rejection at 0 ms in simulation); keep aec3 as the fallback. Do not approve production AEC until the real offline and live gates pass and double-talk WER is known. Neither candidate failed simulated AS2, so the conditional VPIO probe did not run. Reconsider it only if both fail on the real captures.
+**Simulated AS2 passed; no hardware verdict or ship recommendation.** Try Sonora first on the physical Mac (slightly better rejection at 0 ms in simulation), with aec3 as the alternate software AEC candidate. Production AEC needs physical offline and live passes, including double-talk preservation. The VPIO probe remains conditional on both candidates failing physical AS2.
 
 Patrick's November 28, 2026 physical-Mac run was a no-AEC baseline: he heard a doubled client in the mixed WAV, all 3/3 `You` turns were false (he did not speak), and adjacent timed transcript lines overlapped. Some words appear only in the mic transcript; others are repeats across differently split lines. This is qualitative host evidence, not a controlled three-take AS1 duplicate-rate measurement. The false-`You` fraction has a different denominator from the AS2 duplicate rate.
 
@@ -33,19 +33,32 @@ No offline output frame went missing. That is not a ring xrun count. Dropped cap
 ## Code paths relevant to a follow-up
 
 - Live-to-UI: `src/lib/components/LiveTranscript.svelte` accumulates source events and calls `liveTranscript`. Final labeled speaker turns: `src-tauri/src/jobs/session.rs:1303` calls `src-tauri/src/text/merge.rs:21`, which sorts by start and groups consecutive same-speaker segments, not cross-source dedup. Timed playback goes through `src-tauri/src/commands.rs:553` and sorts both sources' persisted segments as separate lines; a text-level mitigation must explicitly cover both surfaces.
-- Recovery does re-transcribe raw persisted per-source chunks (`src-tauri/src/jobs/session.rs:634`, especially `:659`); a live-feed-only AEC would leave that path untreated. Final diarization reads stored samples to label existing segments, not to re-run Whisper. Playback sums raw i16 sources with clipping (`src-tauri/src/audio/wav.rs:9`, `src-tauri/src/commands.rs:1275`). The ON/OFF prototype must preserve the same input samples in both stored streams and in the mixed WAV.
+- Recovery does re-transcribe raw persisted per-source chunks (`src-tauri/src/jobs/session.rs:634`, especially `:659`); a live-feed-only AEC would leave that path untreated. Final diarization reads stored samples to label existing segments, not to re-run Whisper. Playback sums raw i16 sources with clipping (`src-tauri/src/audio/wav.rs:9`, `src-tauri/src/commands.rs:1309`). The ON/OFF prototype must preserve the same input samples in both stored streams and in the mixed WAV.
 
 ## Reproduce AS2 on the VM
 
-Run from the checkout root. The spike sources, standalone `Cargo.lock`, WAVs, Whisper JSON, and logs are outside Git under the task directory. To run on the host, copy the harness sources, `AS1-host.uitest`, Python scripts, and `double-talk-script.txt` from the task's `spike/` directory to the equivalent location there (no need to copy generated WAVs or any real session data).
+Run from the checkout root. The spike sources, standalone `Cargo.lock`, WAVs, Whisper JSON, and logs are outside Git under the task directory. Use a uniquely named clone and reserve `$HOME/cargo-target/<clone-name>` for it alone. The setup below rejects relative paths, other targets, and symlink redirection. On the physical host, copy the harness sources, `AS1-host.uitest`, Python scripts, and `double-talk-script.txt` from the task's `spike/` directory to the equivalent location there (no need to copy generated WAVs or any real session data).
 
 ```sh
 task="$HOME/.local/state/clauffice/workflows/pi0neerpat__scribular-tauri/20261128-spike-acoustic-echo-cancellation"
 spike="$task/spike"
-export SCRIBULAR_REPO="$PWD"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/cargo-target/${PWD##*/}}"
+repo=$(pwd -P)
+target="$HOME/cargo-target/${repo##*/}"
+case "${CARGO_TARGET_DIR:-$target}" in
+  "$target") ;;
+  *) printf 'Use the absolute target reserved for this clone: %s\n' "$target" >&2; exit 1 ;;
+esac
+mkdir -p "$target" && [ "$(cd "$target" && pwd -P)" = "$target" ] || {
+  printf 'Target must not redirect to another directory: %s\n' "$target" >&2; exit 1;
+}
+export SCRIBULAR_REPO="$repo" CARGO_TARGET_DIR="$target"
 model="$HOME/Library/Caches/scribular-uitest/models/ggml-base.bin"
 cargo build --locked --release --manifest-path "$spike/aec-offline/Cargo.toml"
+```
+
+Run the setup above on the host too, in each shell that needs those variables. Only the VM simulation needs the following block:
+
+```sh
 ffmpeg -v error -y -i tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a \
   -ac 1 -ar 16000 -c:a pcm_s16le "$spike/fixture.wav"
 python3 "$spike/sweep.py" "$CARGO_TARGET_DIR/release/aec-offline" "$model" \
@@ -76,7 +89,7 @@ This smoke checks `neighborhood` from the fixture transcript. After it passes, r
 
 ## Producer verification still needed on host Mac
 
-Use a quiet room, built-in mic, normal speaker volume, and no headphones except for the AS4 control. Use a dedicated test profile or disposable macOS account; the script keeps existing data so retention settings persist. Do not export real calls. First-time signing and permissions are in `tools/uitest/README.md`. Do not use the release bundle or retry its expired trial.
+Use a quiet room, built-in mic, normal speaker volume, and no headphones except for the AS4 control. Use a dedicated test profile or disposable macOS account; the script keeps existing data so retention settings persist. Do not export real calls. First-time signing and permissions are in `tools/uitest/README.md`. Do not use the release bundle or retry its expired trial. Run the target/harness setup above before these commands; it builds both `aec-offline` and `export-take`. The offline commands need the cached `ggml-base.bin` at `$model`; if absent, use the model setup in `tools/uitest/README.md` before running them.
 
 ```sh
 umask 077
@@ -85,7 +98,7 @@ npm ci
 TAURI_CONFIG='{"bundle":{"macOS":{"frameworks":[]}}}' cargo build --locked --release --manifest-path src-tauri/Cargo.toml --lib
 stamp="$spike/host-debug-build-start"
 touch "$stamp"
-APPLE_SIGNING_IDENTITY='Scribular Local Dev' npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json
+APPLE_SIGNING_IDENTITY='Scribular Local Dev' npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json || exit 1
 app=$(find "$CARGO_TARGET_DIR/debug" -name Scribular.app -newer "$stamp" -print -quit)
 case "$app" in *.app) printf '%s\n' "$app";; *) exit 1;; esac
 export SCRIBULAR_SKIP_LICENSE=1
@@ -128,7 +141,7 @@ rg 'samples of (mic|system) dropped|AEC spike.*latency' "$HOME/Library/Applicati
 for name in mic.wav app.wav mixed.wav; do cmp "$host/A3-replay-off/$name" "$host/A3-replay-on/$name" || break; done
 ```
 
-Measure CPU delta (<5% of one core), added drops (0), and added mic-frame ingress-to-live-feed latency (<100 ms). Check deterministic byte equality separately from the physical run; separate takes of mic noise cannot be expected to compare equal.
+Measure CPU delta (<5% of one core), added drops (0), and added mic-frame ingress-to-live-feed latency (<100 ms). During a separate 30 min live soak, repeat the fixture through the same captured player process and compare reference-to-raw-mic lag at the start and end. Record any drift and change in residual echo; if cancellation degrades, correct alignment and rerun. Check deterministic byte equality separately from the physical run; separate takes of mic noise cannot be expected to compare equal.
 
 **AS4 — unverified; manual-only (needs a person reading the script aloud over the fixture).** With normal speaker volume, read `double-talk-script.txt` once at a steady pace after the fixture begins in each run; then repeat the same reading on headphones, with the same mic and placement. Keep the headphones run as raw mic. Set `engine` and `delay` to the physical AS2 winner before executing the clean command. Compare per-pair and mean WER; cleaned speaker WER may be no more than 3 percentage points worse than raw headphone WER.
 
