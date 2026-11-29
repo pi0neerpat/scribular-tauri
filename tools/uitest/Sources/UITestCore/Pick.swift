@@ -17,3 +17,7 @@ public func pick<T>(_ matches: [T], index: Int?) -> PickResult<T> {
     case let count: return .ambiguous(count: count)
     }
 }
+
+public func pickPress<T>(_ matches: [T], isEnabled: (T) -> Bool, supportsPress: (T) -> Bool) -> PickResult<T> {
+    pick(matches.filter { isEnabled($0) && supportsPress($0) }, index: nil)
+}

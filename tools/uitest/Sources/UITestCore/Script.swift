@@ -23,13 +23,17 @@ public enum Command: Equatable {
     case expectDisabled(label: String, index: Int?)
     case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
+    case press(label: String, within: String)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
+    case typeVerified(String, within: String)
+    case pasteVerified(String, within: String)
     case typeFilePath(String)
     case pasteFilePath(String)
     case dropFile(path: String, on: String)
     case key(KeyCombo)
+    case keyWhileButton(KeyCombo, label: String, within: String)
     case claimHotkey(KeyCombo)
     case expect(String)
     case expectNot(String)
@@ -41,6 +45,8 @@ public enum Command: Equatable {
     case reopenApp
     case handleKeychain
     case labels
+    case dumpFictionalText(within: String)
+    case dumpFictionalTextStartingWith(String)
     case screenshot(name: String?)
     case screenshotMenubar(name: String?)
     case screenshotScreen(name: String?)
@@ -164,6 +170,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: expect-disabled \"label\" [index N]")
             }
             command = .expectDisabled(label: label, index: args.count == 3 ? Int(args[2].text) : nil)
+        case "press":
+            guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
+                  !args[1].quoted, args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: press \"Label\" in \"Scope\"")
+            }
+            command = .press(label: label, within: scope)
         case "click":
             guard let label = quoted(args.first), !label.isEmpty else { throw fail("usage: click \"label\" [index N] [in \"Scope\"]") }
             var index: Int?
@@ -194,6 +206,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: type \"text\"") }
             command = .type(value)
+        case "type-verified", "paste-verified":
+            guard args.count == 3, let value = quoted(args[0]), !value.isEmpty, !args[1].quoted,
+                  args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: \(first.text) \"text\" in \"Scope\"")
+            }
+            command = first.text == "paste-verified" ? .pasteVerified(value, within: scope) : .typeVerified(value, within: scope)
         case "type-file-path":
             guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: type-file-path \"path\"") }
             command = .typeFilePath(path)
@@ -206,8 +224,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: drop-file \"path\" on \"label\"")
             }
             command = .dropFile(path: path, on: label)
-        case "key", "claim-hotkey":
-            guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) cmd+shift+s") }
+        case "key", "claim-hotkey", "key-while-button":
+            let conditional = first.text == "key-while-button"
+            guard args.count == (conditional ? 4 : 1), !args[0].quoted else {
+                throw fail(conditional ? "usage: key-while-button cmd+shift+s \"Button\" in \"Scope\"" : "usage: \(first.text) cmd+shift+s")
+            }
             let parts = args[0].text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
             guard let key = parts.last, !key.isEmpty else { throw fail("invalid key combo") }
             var modifiers = Set<Modifier>()
@@ -216,7 +237,15 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             }
             let combo = KeyCombo(modifiers: modifiers, key: key)
             if first.text == "claim-hotkey", modifiers.isEmpty { throw fail("claimed hotkey needs a modifier") }
-            command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
+            if conditional {
+                guard let label = quoted(args[1]), !label.isEmpty, !args[2].quoted, args[2].text == "in",
+                      let scope = quoted(args[3]), !scope.isEmpty else {
+                    throw fail("usage: key-while-button cmd+shift+s \"Button\" in \"Scope\"")
+                }
+                command = .keyWhileButton(combo, label: label, within: scope)
+            } else {
+                command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
+            }
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
@@ -287,6 +316,17 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "labels":
             guard args.isEmpty else { throw fail("unexpected argument: \(args[0].text)") }
             command = .labels
+        case "dump-fictional-text":
+            guard args.count == 2, !args[0].quoted, args[0].text == "in",
+                  let scope = quoted(args[1]), !scope.isEmpty else {
+                throw fail("usage: dump-fictional-text in \"Scope\"")
+            }
+            command = .dumpFictionalText(within: scope)
+        case "dump-fictional-text-starting-with":
+            guard args.count == 1, let prefix = quoted(args[0]), !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw fail("usage: dump-fictional-text-starting-with \"text prefix\"")
+            }
+            command = .dumpFictionalTextStartingWith(prefix)
         case "screenshot":
             command = try screenshotCommand(args, steps: steps, fail: fail, kind: "screenshot")
         case "screenshot-menubar", "screenshot-screen":
@@ -323,6 +363,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
+                "key-while-button", "type-verified", "paste-verified", "press",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

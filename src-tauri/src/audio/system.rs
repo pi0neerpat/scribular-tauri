@@ -41,7 +41,8 @@ pub struct AudioCapCli {
     source_list_timeout: Duration,
 }
 
-const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(3);
+// Source enumeration can take several seconds while on-device inference runs.
+const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(debug_assertions)]
 const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -446,6 +447,14 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn source_listing_tolerates_slow_sidecar_startup() {
+        let fixture = FakeHelper::new("default-slow-list");
+        let cli = fixture.cli("#!/bin/sh\nsleep 3.25\nprintf 'Fixture|16000 Hz, 1 ch|\\n'\n");
+        assert_eq!(cli.list_apps().unwrap()[0].name, "Fixture");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn source_list_distinguishes_empty_permission_and_safe_failures() {
         let fixture = FakeHelper::new("list");
         let cli = AudioCapCli {
@@ -505,6 +514,7 @@ mod tests {
         assert_eq!(source_list_timeout(None), SOURCE_LIST_TIMEOUT);
         assert_eq!(source_list_timeout(Some("0")), SOURCE_LIST_TIMEOUT);
         cli.source_list_timeout = source_list_timeout(Some("1"));
+        assert_eq!(cli.source_list_timeout, UITEST_SOURCE_LIST_TIMEOUT);
         assert_eq!(cli.list_apps().unwrap()[0].name, "Fixture");
     }
 

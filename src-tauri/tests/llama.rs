@@ -3,12 +3,16 @@
 //! the app (or `bench --download`) has fetched it.
 #![cfg(not(feature = "fake-engines"))]
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc},
+    time::Duration,
+};
 
 use scribular_lib::jobs::{JobEvents, JobQueue, SessionProgress, SessionSegments, SummaryDelta};
 use scribular_lib::llm::llama::{params, LlamaLoader, LlamaSummarizer};
 use scribular_lib::llm::prompt::{chunk_budget, chunk_prompt};
-use scribular_lib::llm::Summarizer;
+use scribular_lib::llm::{Generation, Summarizer};
 use scribular_lib::models::{self, ModelManager, ModelState, GEMMA_4_E2B};
 use scribular_lib::store::key::MemoryKeyStore;
 use scribular_lib::store::{InputMode, NewSession, SessionStatus, Store};
@@ -58,6 +62,24 @@ impl JobEvents for Quiet {
     fn progress(&self, _: SessionProgress) {}
     fn summary_delta(&self, _: SummaryDelta) {}
     fn segments(&self, _: SessionSegments) {}
+}
+
+#[test]
+#[ignore = "needs the Gemma 4 E2B model"]
+fn local_model_decodes_a_fictional_request() {
+    let path = models().path(GEMMA_4_E2B).unwrap();
+    let llm = LlamaSummarizer::load(&path, params(GEMMA_4_E2B)).unwrap();
+    let output = llm
+        .generate(
+            &[Generation {
+                prompt: "Shorten this fictional plan: Read one story and then take a walk.".into(),
+                max_tokens: 32,
+            }],
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert!(!output[0].trim().is_empty());
 }
 
 /// KTD3 estimates "about 3 chunks instead of about 14"; gemma's tokenizer

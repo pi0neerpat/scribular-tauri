@@ -84,7 +84,7 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 4. Wait a little longer than the clip, then click `Stop` and run `stop-audio`.
 5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM); it renders only once the summary is saved. `Copy Note` renders earlier, disabled, so it does not prove a summary exists. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions of the fixture (`neighborhood` for the 57 s fixture). Do not assert summary wording, which varies.
 
-`theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal three-second deadline is unchanged.
+`theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal deadline is 10 seconds.
 
 The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that device with `ffmpeg -f avfoundation -list_devices true -i ""` if screen capture does not start. Keychain typing and the Accessibility labels still need verification in a live desktop session after a rebuild.
 
@@ -98,16 +98,20 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `launch-with-unavailable-hotkey` | Launch the app like `launch` with `SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY=1`, so it reports its background shortcut as unavailable (exercises the registration-failure path). Requires a fresh launch: use `quit` first if the script already launched the app. |
 | `launch-with-env "SCRIBULAR_UITEST_NAME=value" ...` | Launch like `launch` with debug-build test hooks set (only `SCRIBULAR_UITEST_*` names). `SCRIBULAR_UITEST_SUMMARY=unsupported` or `=loadFailed` pins summary availability; `SCRIBULAR_UITEST_LICENSE=lapsed` puts access in read-only (lapsed). Release builds ignore both. App data from earlier launches in the run is kept, so a session recorded first can be reopened in each state. Requires a fresh launch: use `quit` first. |
 | `click "Label" [index N] [in "Scope"]` | Click the unique exact label; use a 1-based index or scope to disambiguate. |
+| `press "Label" in "Scope" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action without posting a mouse event. Use after a modified shortcut when an inherited mouse modifier could turn a click into a context-menu action. |
 | `pick-app "afplay" timeout 60s` | Close any menu left open, refresh the App-audio list, wait 2.5 seconds, open the App picker, and wait for the menu to open and close as detected by the window server. Type-select the name, press Return, wait 1 second, verify the picker value, and retry if it differs. |
 | `pick-call-app "afplay" timeout 60s` | Click the named button in the Choose a call app dialog. If the app is missing and the source list timed out, click Refresh before retrying. |
 | `click-child N in "Scope"` | Click the Nth (1-based) button inside the scope, for lists whose labels vary between runs (e.g. timed transcript lines). |
 | `expect-disabled "Label" [index N]` | Wait until the exact label resolves to a disabled control. |
 | `expect-playhead "Slider" in "Lines"` | Wait until the slider's value (seconds) and the line marked `aria-current` in the scope agree: the highlighted line is the last whose leading `m:ss` time has started, or none before the first line. Prints the playhead and highlighted line. |
 | `type "text"` | Type into the focused control. |
+| `type-verified "text" in "Scope"` | Wait for a focused text field in the named scope, replace its value with keyboard input, and retry until its accessible value matches exactly. |
+| `paste-verified "text" in "Scope"` | Replace a focused field in the named scope by pasting, verify its exact value, and restore the clipboard unless it changed independently. Use for literal text that smart punctuation would alter. |
 | `type-file-path "file"` | Type an existing file's absolute path into the focused Scribular control (e.g. an Open panel's Go to Folder field). Relative paths are resolved from the uitest working directory. |
 | `paste-file-path "file"` | Replace the focused Scribular text field with an existing file's absolute path in one paste, then restore the clipboard. Use this with a native Go to Folder field that autocompletes during typing. |
 | `drop-file "file" on "Drop zone"` | Reveal a fixture in Finder and drag it to a visible Scribular control by exact label. Requires a fresh test profile and room on the desktop for both windows. |
 | `key cmd+shift+s` | Press a key with optional `cmd`, `shift`, `option`, or `ctrl` modifiers. |
+| `key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s` | Wait for an exact, enabled button in the named scope and immediately send the key without the extra wait after `expect`. Use `pace 0s` when driving a transient state. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
@@ -118,12 +122,15 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |
 | `<step> timeout 300s` | End a `launch`, `click`, `pick-app`, `expect`, `expect-not`, `expect-clipboard-matches`, `expect-status-item`, `expect-notification` or `close-window` step with this to retry it for that long instead of the default 10s (e.g. while a model downloads). `pick-app` reports the last failure and attempt count if it times out. |
 | `launch-with-env`, `click-child`, `expect-disabled` or `expect-playhead` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
+| `press`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled control or verified input. |
 | `drop-file`, `paste-file-path`, `type-file-path` step `timeout 30s` | Override the retry window for transient focus or Finder delays. |
 | `expect-slider "Blur" above 0 [timeout 30s]` | Assert a named Accessibility slider's numeric value is strictly `above` or `below` a threshold. Logs the actual value. |
 | `close-window` | Click the front window's close control. |
 | `reopen-app` | Open the running app’s bundle through Launch Services, including when its Dock icon is absent. |
 | `handle-keychain` | If SecurityAgent has a prompt, type the environment password and choose Always Allow. |
 | `labels` | Print a count, then every accessible label with its role (`Button "Save"`), one line per element, so you can write `click`/`expect` lines without reading the app source. Button, link, menu and similar actionable labels are printed in full; values and other text are cut at 80 characters; repeated elements are listed separately (use `click ... index N`). Off-screen web content may be included. |
+| `dump-fictional-text in "Scope"` | Print complete static text in one named accessibility scope. Use only with fictional fixtures: this writes the text to the test output. |
+| `dump-fictional-text-starting-with "text prefix"` | Print the complete value of the unique accessible static text starting with the prefix. Use only with fictional fixtures. |
 | `screenshot ["name"]` | Save the app window to `runs/<timestamp>/<name>.png` (default `step-<line>.png`) for checking layout. The step prints the path. |
 | `play "file.wav" [loop]` | Play the file through `/usr/bin/afplay` in the background, so the app can record it in App-audio mode (`afplay` in the App picker). Relative paths resolve against the directory uitest runs from; a missing file fails the step. `loop` restarts it when it ends. Stops at `stop-audio`, `quit`, or the end of the run (pass or fail). |
 | `stop-audio` | Stop `play` playback. |

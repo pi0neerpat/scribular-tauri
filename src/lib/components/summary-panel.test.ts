@@ -8,6 +8,7 @@ import type { Session } from '../types/Session';
 const api = vi.hoisted(() => ({
   cancelJob: vi.fn(), copyText: vi.fn(), markNoteCopied: vi.fn().mockResolvedValue(undefined), getPromptList: vi.fn(), listSummaryModels: vi.fn(),
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn(), sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
+  sessionCoachStylePreview: vi.fn(), sessionCoachStyleSave: vi.fn(), sessionCoachStyleDiscard: vi.fn().mockResolvedValue(undefined),
   getSummaryAvailability: vi.fn().mockResolvedValue('ready'), onSummaryAvailability: vi.fn(async () => () => {}),
   subscribeSummaryAvailability: vi.fn(async (callback: (state: string) => void, _onError: (error: unknown) => void) => { callback(await api.getSummaryAvailability()); return () => {}; }),
   onSummaryDelta: vi.fn(), openSettings: vi.fn(), openExternalLink: vi.fn(), regenerateSummary: vi.fn(), undoSummary: vi.fn(), redoSummary: vi.fn(), updateSession: vi.fn(), getSession: vi.fn(), delta: undefined as ((d: unknown) => void) | undefined,
@@ -295,6 +296,107 @@ function mountLive(initial: Session) {
   flushSync();
   return { current, target, app };
 }
+
+it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navigation', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  api.sessionCoachStylePreview.mockReset().mockImplementation(async (id: string) => ({
+    previewId: `preview-${id}`, styleName: 'Style — My version', createsCopy: true, instructions: ['Keep the Plan section concise.'],
+  }));
+  api.sessionCoachStyleSave.mockReset().mockResolvedValue(prompts);
+  api.sessionCoachStyleDiscard.mockClear();
+  const { current, target, app } = mountLive(session);
+  const chat = () => target.querySelector<HTMLElement>('[aria-label="Style offer in Coach"]');
+  const copy = () => target.querySelector<HTMLElement>('[aria-label="Style offer after copying"]');
+  const review = () => target.querySelector<HTMLElement>('[aria-label="Style preview"]');
+  async function accept(id: string) {
+    const before = fromStore(current).current;
+    const note = `accepted ${id}`;
+    api.sessionCoachStart.mockImplementationOnce(async (_session, _request, result) => {
+      result({ jobId: id, sessionId: session.id, outcome: { kind: 'candidate', candidateId: id, note } });
+      return { jobId: id, unlisten: vi.fn() };
+    });
+    api.sessionCoachAccept.mockResolvedValueOnce({ ...before, summary: note, previousSummary: before.summary, canRedo: false });
+    const input = target.querySelector<HTMLTextAreaElement>('#coach-request')!;
+    input.value = 'Shorten Plan';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(named(target, 'Use This')).toBeDefined());
+    named(target, 'Use This')!.click();
+    await vi.waitFor(() => expect(chat()).not.toBeNull());
+  }
+
+  try {
+    await accept('A');
+    writeText.mockRejectedValueOnce('Clipboard refused');
+    await app.copy();
+    expect(copy()).toBeNull();
+    await app.copy();
+    flushSync();
+    expect(copy()).not.toBeNull();
+    expect(writeText).toHaveBeenLastCalledWith('accepted A');
+    named(copy()!, 'Just This Note')!.click();
+    await app.copy();
+    flushSync();
+    expect(api.sessionCoachStyleDiscard).toHaveBeenCalledWith('A');
+    expect(chat()).toBeNull();
+    expect(copy()).toBeNull();
+
+    await accept('B');
+    await app.copy();
+    flushSync();
+    named(chat()!, 'Update Style')!.click();
+    flushSync();
+    expect(chat()).toBeNull();
+    expect(copy()).toBeNull();
+    expect(review()?.textContent).toContain('Keep the Plan section concise.');
+    expect(api.sessionCoachStyleSave).not.toHaveBeenCalled();
+    api.sessionCoachStyleSave.mockRejectedValueOnce('Couldn’t save the style.');
+    named(review()!, 'Save Style')!.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Couldn’t save the style.'));
+    expect(review()?.textContent).toContain('Keep the Plan section concise.');
+    expect(named(review()!, 'Save Style')?.disabled).toBe(false);
+    api.sessionCoachStyleSave.mockResolvedValueOnce(null);
+    named(review()!, 'Save Style')!.click();
+    await vi.waitFor(() => expect(named(review()!, 'Get Fresh Preview')).toBeDefined());
+    expect(named(review()!, 'Save Style')).toBeUndefined();
+    expect(api.sessionCoachStyleSave.mock.calls).toEqual([['preview-B'], ['preview-B']]);
+    api.sessionCoachStylePreview.mockClear();
+    api.sessionCoachStylePreview.mockResolvedValueOnce({
+      previewId: 'fresh-B', styleName: 'Style — My version', createsCopy: true, instructions: ['Keep the Plan section concise.'],
+    });
+    named(review()!, 'Get Fresh Preview')!.click();
+    await vi.waitFor(() => expect(named(review()!, 'Save Style')).toBeDefined());
+    expect(api.sessionCoachStylePreview.mock.calls).toEqual([['B']]);
+    named(review()!, 'Save Style')!.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Style saved for future notes.'));
+    expect(api.sessionCoachStyleSave).toHaveBeenLastCalledWith('fresh-B');
+    await app.copy();
+    expect(copy()).toBeNull();
+
+    await accept('C');
+    api.undoSummary.mockResolvedValueOnce({ ...session, summary: 'accepted B', canRedo: true });
+    named(target, 'Undo')!.click();
+    await vi.waitFor(() => expect(chat()).toBeNull());
+    expect(api.sessionCoachStyleDiscard).toHaveBeenCalledWith('C');
+    await app.copy();
+    expect(copy()).toBeNull();
+
+    await accept('D');
+    const saved = fromStore(current).current;
+    current.set({ ...session, id: 'other' });
+    flushSync();
+    current.set(saved);
+    flushSync();
+    expect(api.sessionCoachStyleDiscard).toHaveBeenCalledWith('D');
+    expect(chat()).toBeNull();
+    await app.copy();
+    expect(copy()).toBeNull();
+  } finally {
+    await unmount(app);
+  }
+});
 
 it('does not show Undo on another note when a rewrite resolves after navigation', async () => {
   let resolve!: () => void;

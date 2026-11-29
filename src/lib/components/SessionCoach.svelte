@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { retrySummaryModel, sessionCoachAccept, sessionCoachStart, sessionCoachStop } from '../api';
+  import type { Snippet } from 'svelte';
+  import { retrySummaryModel, sessionCoachAccept, sessionCoachStart, sessionCoachStop, sessionCoachStyleDiscard } from '../api';
   import type { CoachAvailability } from '../types/CoachAvailability';
   import type { Session } from '../types/Session';
 
-  let { session, availability, onUpdate }: {
+  let { session, availability, onUpdate, styleOffer }: {
     session: Session;
     availability: CoachAvailability | null;
-    onUpdate?: (session: Session) => void;
+    onUpdate?: (session: Session, acceptedEditId: string) => void;
+    styleOffer?: Snippet;
   } = $props();
   let input = $state('');
   let requests = $state<string[]>([]);
@@ -122,10 +124,16 @@
   async function accept() {
     if (!candidate || pending || stopping || blocked || accepting) return;
     accepting = true;
+    const { id } = candidate;
+    const current = sequence;
     try {
-      const updated = await sessionCoachAccept(session.id, candidate.id);
+      const updated = await sessionCoachAccept(session.id, id);
+      if (current !== sequence) {
+        void sessionCoachStyleDiscard(id).catch(() => {});
+        return;
+      }
       candidate = null;
-      onUpdate?.(updated);
+      onUpdate?.(updated, id);
       notice = 'Revision saved.';
     } catch (error) {
       notice = String(error);
@@ -165,6 +173,7 @@
     </section>
   {/if}
   {#if notice}<p role="status">{notice}</p>{/if}
+  {@render styleOffer?.()}
   {#if blocked}<span id="coach-reason" hidden>{reason}</span>{/if}
   {#if availability?.retry === 'tryAgain'}<button onclick={() => void retrySummaryModel().catch((error) => (notice = String(error)))}>Try Again</button>{/if}
   <form onsubmit={(event) => { event.preventDefault(); if (pending) void stop(); else void send(); }}>

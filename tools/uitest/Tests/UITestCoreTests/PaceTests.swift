@@ -40,3 +40,12 @@ private struct PaceDriver: Driver {
                      out: { _ in }))
     #expect(sleeps == [2.5, 1, 1, 3])
 }
+
+@Test func conditionalKeyPacesAndSettlesLikeKey() throws {
+    let steps = try parseScript("key-while-button ctrl+r \"Stop\" in \"Coach\"\nexpect \"Recording\"")
+    var sleeps = [Double]()
+    #expect(runSteps(steps, driver: PaceDriver(),
+                     options: RunOptions(runDir: URL(fileURLWithPath: "/tmp/run"), recordingPath: "none", pace: 2.5, sleep: { sleeps.append($0) }),
+                     out: { _ in }))
+    #expect(sleeps == [2.5, 1])
+}

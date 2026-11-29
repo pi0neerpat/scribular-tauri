@@ -104,6 +104,23 @@ final class AXDriver: Driver {
             application = nil
             keychainHandled = false
             return nil
+        case .press(let label, let within):
+            try answerKeychainPrompt()
+            let matches = try scopedMatches(label, within: within)
+            let element: AXUIElement
+            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
+                var actions: CFArray?
+                return AXUIElementCopyActionNames($0, &actions) == .success
+                    && (actions as? [String])?.contains(kAXPressAction) == true
+            }) {
+            case .found(let value): element = value
+            case .none: throw .retryable("no enabled AXPress match for \"\(label)\"")
+            case .ambiguous(let count): throw .fatal("ambiguous: \(count) enabled AXPress matches for \"\(label)\"")
+            }
+            guard AXUIElementPerformAction(element, kAXPressAction as CFString) == .success else {
+                throw .retryable("could not press \"\(label)\" via Accessibility")
+            }
+            return nil
         case .waitForAppExit:
             // Drain AppKit's termination notifications before checking its running-app list.
             _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -167,6 +184,30 @@ final class AXDriver: Driver {
                 }
                 return try perform(.click(label: app, index: nil, within: picker))
             }
+        case .typeVerified(let text, let within), .pasteVerified(let text, let within):
+            let scope = try resolveScope(within)
+            guard let app = application, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                  let field = allElements(from: scope).first(where: {
+                      let role = attribute($0, kAXRoleAttribute) as? String
+                      return (role == kAXTextAreaRole || role == kAXTextFieldRole) &&
+                          attribute($0, kAXFocusedAttribute) as? Bool == true
+                  }), let value = attribute(field, kAXValueAttribute) as? String else {
+                throw .retryable("no focused text control in scope")
+            }
+            if case .pasteVerified = command {
+                if !value.utf8.elementsEqual(text.utf8) {
+                    try paste(text, replacing: value, in: field)
+                }
+                return nil
+            }
+            if value == text { return nil }
+            // Replace a partial value on retry rather than appending a second request.
+            if !value.isEmpty { _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "a"))) }
+            _ = try perform(.type(text))
+            guard waitUntil(timeout: 1, { attribute(field, kAXValueAttribute) as? String == text }) else {
+                throw .retryable("focused text control does not contain the exact input")
+            }
+            return nil
         case .typeFilePath(let path):
             guard let app = application,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
@@ -239,6 +280,13 @@ final class AXDriver: Driver {
             down.post(tap: .cghidEventTap)
             up.post(tap: .cghidEventTap)
             return nil
+        case .keyWhileButton(let combo, let label, let within):
+            let scope = try resolveScope(within)
+            guard allElements(from: scope).contains(where: {
+                matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXButtonRole &&
+                    attribute($0, kAXEnabledAttribute) as? Bool == true
+            }) else { throw .retryable("enabled button \"\(label)\" not found in \"\(within)\"") }
+            return try perform(.key(combo))
         case .claimHotkey(let combo):
             guard claimedHotkey == nil else { throw .fatal("this run already claimed a hotkey") }
             guard let code = keyCodes[combo.key] else { throw .fatal("unsupported key: \(combo.key)") }
@@ -296,6 +344,25 @@ final class AXDriver: Driver {
             return nil
         case .labels:
             return labelListing()
+        case .dumpFictionalText(let within):
+            let scope = try resolveScope(within)
+            let texts = allElements(from: scope).compactMap { element -> String? in
+                guard attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole else { return nil }
+                return attribute(element, kAXValueAttribute) as? String
+            }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            guard !texts.isEmpty else { throw .fatal("no static text in scope") }
+            return "\n" + texts.joined(separator: "\n")
+        case .dumpFictionalTextStartingWith(let prefix):
+            let texts = allElements().compactMap { element -> String? in
+                guard attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole,
+                      let text = attribute(element, kAXValueAttribute) as? String, text.hasPrefix(prefix) else { return nil }
+                return text
+            }
+            switch pick(texts, index: nil) {
+            case .none: throw .retryable("no static text starts with the prefix")
+            case .ambiguous: throw .fatal("more than one static text value starts with the prefix")
+            case .found(let text): return "\n" + text
+            }
         case .screenshot:
             throw .fatal("screenshot is handled by the runner")
         case .expectStatusItem(let help):
@@ -594,6 +661,45 @@ final class AXDriver: Driver {
          "escape": 53, "right": 124, "left": 123, "down": 125, "up": 126]
     }
 
+    private func paste(_ text: String, replacing value: String, in field: AXUIElement) throws(DriverError) {
+        let clipboard = NSPasteboard.general
+        let previousChange = clipboard.changeCount
+        var previous: [NSPasteboardItem] = []
+        for item in clipboard.pasteboardItems ?? [] {
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                guard let data = item.data(forType: type), copy.setData(data, forType: type) else {
+                    throw .fatal("could not preserve a clipboard item before pasting")
+                }
+            }
+            previous.append(copy)
+        }
+        guard let app = application, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+              attribute(field, kAXFocusedAttribute) as? Bool == true else {
+            throw .retryable("text control lost focus before pasting")
+        }
+        guard clipboard.changeCount == previousChange else { throw .retryable("clipboard changed before pasting") }
+        clipboard.clearContents()
+        let written = clipboard.setString(text, forType: .string)
+        let ownedChange = clipboard.changeCount
+        let result = Result<Void, DriverError> { () throws(DriverError) in
+            guard written else { throw .fatal("could not set clipboard text") }
+            if !value.isEmpty { _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "a"))) }
+            // Paste bypasses WebKit's smart punctuation and sends a normal input event.
+            _ = try perform(.key(KeyCombo(modifiers: [.cmd], key: "v")))
+            guard waitUntil(timeout: 1, {
+                (attribute(field, kAXValueAttribute) as? String)?.utf8.elementsEqual(text.utf8) == true
+            }) else { throw .retryable("focused text control does not contain the exact pasted input") }
+        }
+        if clipboard.changeCount == ownedChange {
+            clipboard.clearContents()
+            guard previous.isEmpty || clipboard.writeObjects(previous) else {
+                throw .fatal("could not restore clipboard items after pasting")
+            }
+        }
+        try result.get()
+    }
+
     private func appElement() -> AXUIElement? {
         if let application, !application.isTerminated { return AXUIElementCreateApplication(application.processIdentifier) }
         guard let found = NSRunningApplication.runningApplications(withBundleIdentifier: "com.app.scribular.tauri").first else { return nil }
@@ -703,7 +809,7 @@ final class AXDriver: Driver {
         frame(of: element) != nil && labelValues(element).contains { $0.localizedCaseInsensitiveContains(label) }
     }
 
-    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
+    private func scopedMatches(_ label: String, within: String?) throws(DriverError) -> [AXUIElement] {
         var elements = allElements()
         if let within {
             let labelled = elements.filter { matches($0, exact: within) }
@@ -719,8 +825,11 @@ final class AXDriver: Driver {
             }
             elements = Array(allElements(from: scope).dropFirst())
         }
-        let candidates = elements.filter { matches($0, exact: label) }
-        switch pick(candidates, index: index) {
+        return elements.filter { matches($0, exact: label) }
+    }
+
+    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
+        switch pick(try scopedMatches(label, within: within), index: index) {
         case .found(let value): return value
         case .none: throw .retryable("not found")
         case .ambiguous(let count): throw .fatal("ambiguous: \(count) matches for \"\(label)\" — add index N or in \"…\"")

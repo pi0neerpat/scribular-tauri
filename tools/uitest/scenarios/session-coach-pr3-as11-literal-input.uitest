@@ -1,0 +1,76 @@
+# AS11: bundled fictional Sample session and real on-device inference.
+# Run with SCRIBULAR_SKIP_LICENSE=1 SCRIBULAR_LLM_URL= and a signed debug app.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+
+# Configure the App-audio source and background shortcut before opening the note.
+click "Settings"
+click "Keyboard Shortcuts"
+click "Enable background shortcut" index 1
+expect "Active: ⌃⌥⌘R"
+key cmd+w
+expect-not "Scribular Settings"
+click "On a call" index 1
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+stop-audio
+
+# The only session in a fresh profile is the third sidebar button. Its date varies.
+expect "done Sample"
+click-child 3 in "Sidebar"
+expect "Ask Coach to change the note"
+click "Transcript" in "Session"
+expect "Therapist: How have things been since our last session?"
+expect "Client: It's been pretty stressful actually."
+dump-fictional-text-starting-with "Therapist: How have things been since our last session?"
+click "Note" in "Session"
+
+# Keep the original after each comparison, even if the proposal looks valid.
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Shorten Plan" in "Session Coach"
+click "Send" in "Session Coach" timeout 180s
+expect "Candidate note" timeout 400s
+labels
+click "Before" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "After" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Keep the Old One" in "Candidate note"
+
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Include this exact quote: I'm worried about my job if I push back." in "Session Coach"
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Keep the Old One" in "Candidate note"
+
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Use bullet points in Assessment" in "Session Coach"
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Keep the Old One" in "Candidate note"
+
+# Send the shortcut as soon as Coach is busy, without navigating away first.
+pace 0s
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Rewrite the Data, Assessment, and Plan sections in concise bullet points while preserving every fact." in "Session Coach"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Send" in "Session Coach"
+key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s
+expect-status-item "Scribular — Recording"
+# Capture fixture audio before stopping; Coach may finish or cancel by then.
+wait 8s
+key ctrl+option+cmd+r
+expect-status-item "Scribular"
+stop-audio
+quit

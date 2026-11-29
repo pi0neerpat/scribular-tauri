@@ -10,10 +10,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use ts_rs::TS;
 
-use super::commands;
+use super::{commands, session_style::StyleRule};
 use crate::{
+    commands::PromptList,
     jobs::{JobQueue, Recorder, SessionCoachJob},
-    store::{SessionStatus, Store},
+    store::{Prompt, SessionStatus, Store},
 };
 
 pub const RESULT_EVENT: &str = "session-coach://result";
@@ -50,6 +51,20 @@ pub struct SessionCoachStopped {
     pub session_id: String,
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCoachStylePreview {
+    pub preview_id: String,
+    pub style_name: String,
+    pub creates_copy: bool,
+    pub instructions: Vec<String>,
+}
+
+struct AcceptedEdit {
+    candidate: Candidate,
+    preview: Option<(String, Prompt)>,
+}
+
 #[derive(Default)]
 pub struct SessionCoach(Mutex<State>);
 
@@ -58,6 +73,7 @@ struct State {
     active: Option<(String, String, Arc<AtomicBool>)>,
     candidate: Option<Candidate>,
     previous_candidate: Option<Candidate>,
+    accepted: Option<AcceptedEdit>,
 }
 
 struct Candidate {
@@ -68,6 +84,7 @@ struct Candidate {
     base: String,
     prompt_id: Option<String>,
     model_id: Option<String>,
+    style_rules: Option<Vec<StyleRule>>,
 }
 
 impl State {
@@ -80,6 +97,40 @@ impl State {
             self.candidate = self.previous_candidate.take();
         }
     }
+
+    fn save_style(
+        &mut self,
+        preview_id: &str,
+        save: impl FnOnce(&Prompt, &Candidate) -> Result<Option<PromptList>, &'static str>,
+    ) -> Result<Option<PromptList>, &'static str> {
+        let Some(edit) = self.accepted.as_mut() else {
+            return Ok(None);
+        };
+        let Some((_, original)) = edit.preview.as_ref().filter(|(id, _)| id == preview_id) else {
+            return Ok(None);
+        };
+        let result = save(original, &edit.candidate)?;
+        if result.is_some() {
+            self.accepted = None;
+        } else {
+            edit.preview = None;
+        }
+        Ok(result)
+    }
+}
+
+fn extend_style_rules(request: &str, prior: Option<&Candidate>) -> Option<Vec<StyleRule>> {
+    // A mixed candidate must not offer a style based on only its safe requests (R12).
+    let rule = StyleRule::from_request(request)?;
+    let mut rules = match prior {
+        Some(previous) => previous.style_rules.clone()?,
+        None => Vec::new(),
+    };
+    rules.push(rule);
+    if rules.len() > 11 {
+        rules.remove(0);
+    }
+    Some(rules)
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -324,9 +375,11 @@ pub fn session_coach_start(
         let prior = match prior_candidate_id.as_deref() {
             Some(id) => Some(state.candidate.as_ref()
                 .filter(|candidate| candidate.session_id == session_id && candidate.id == id)
-                .ok_or("That revision is no longer available. Try again.")?.note.clone()),
+                .ok_or("That revision is no longer available. Try again.")?),
             None => None,
         };
+        let style_rules = extend_style_rules(&request, prior);
+        let prior = prior.map(|candidate| candidate.note.clone());
         let job_id = commands::opaque_id()?;
         if !supported(&request) {
             let app = app.clone();
@@ -409,7 +462,7 @@ pub fn session_coach_start(
                         session_id: session_for_result.clone(), id: candidate_id.clone(),
                         job_id: job_for_result.clone(),
                         note: text.clone(), base: note.clone(),
-                        prompt_id, model_id,
+                        prompt_id, model_id, style_rules,
                     });
                     state.previous_candidate =
                         replaced.filter(|candidate| Some(&candidate.id) == prior_candidate_id.as_ref());
@@ -469,13 +522,119 @@ pub fn session_coach_accept(
                 })
                 .ok_or(super::CoachBlock::Busy.message())?
                 .map_err(|e| e.to_string());
-            if result.is_ok() {
-                state.candidate = None;
+            if let Ok(updated) = &result {
+                state.accepted = state
+                    .candidate
+                    .take()
+                    .filter(|candidate| {
+                        candidate.style_rules.is_some()
+                            && candidate.prompt_id.is_some()
+                            && candidate.note == updated.summary
+                            && candidate.prompt_id == updated.prompt_id
+                            && candidate.model_id == updated.model_id
+                            && updated.previous_summary.as_deref() == Some(candidate.base.as_str())
+                            && !updated.can_redo
+                    })
+                    .map(|candidate| AcceptedEdit {
+                        candidate,
+                        preview: None,
+                    });
                 state.previous_candidate = None;
             }
             result
         })
         .ok_or_else(|| super::CoachBlock::Recording.message().to_string())?
+}
+
+const STYLE_FAILED: &str = "Couldn’t prepare or save the style. The accepted note was not changed.";
+
+#[tauri::command]
+pub fn session_coach_style_preview(
+    window: WebviewWindow,
+    accepted_edit_id: String,
+) -> Result<Option<SessionCoachStylePreview>, &'static str> {
+    let app = commands::main_window(&window)?;
+    if let Some(message) = commands::availability(app).message {
+        return Err(message);
+    }
+    let coach = app.try_state::<Arc<SessionCoach>>().ok_or(STYLE_FAILED)?;
+    let store = app.try_state::<Arc<Store>>().ok_or(STYLE_FAILED)?;
+    let mut state = coach.0.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(edit) = state
+        .accepted
+        .as_mut()
+        .filter(|edit| edit.candidate.id == accepted_edit_id)
+    else {
+        return Ok(None);
+    };
+    edit.preview = None;
+    let Some(original) = store
+        .get_prompt(edit.candidate.prompt_id.as_deref().unwrap_or_default())
+        .map_err(|_| STYLE_FAILED)?
+    else {
+        return Ok(None);
+    };
+    let rules = edit.candidate.style_rules.as_deref().unwrap_or_default();
+    let Some((style_name, instructions, _)) = Store::session_style_change(&original, rules) else {
+        return Ok(None);
+    };
+    let preview_id = commands::opaque_id()?;
+    let creates_copy = original.is_default;
+    edit.preview = Some((preview_id.clone(), original));
+    Ok(Some(SessionCoachStylePreview {
+        preview_id,
+        style_name,
+        creates_copy,
+        instructions,
+    }))
+}
+
+#[tauri::command]
+pub fn session_coach_style_save(
+    window: WebviewWindow,
+    preview_id: String,
+) -> Result<Option<PromptList>, &'static str> {
+    let app = commands::main_window(&window)?;
+    let recorder = app.try_state::<Arc<Recorder>>().ok_or(STYLE_FAILED)?;
+    recorder
+        .while_not_recording(|| {
+            available(app)?;
+            let coach = app.try_state::<Arc<SessionCoach>>().ok_or(STYLE_FAILED)?;
+            let store = app.try_state::<Arc<Store>>().ok_or(STYLE_FAILED)?;
+            let jobs = app.try_state::<Arc<JobQueue>>().ok_or(STYLE_FAILED)?;
+            let mut state = coach.0.lock().unwrap_or_else(|p| p.into_inner());
+            state.save_style(&preview_id, |original, candidate| {
+                jobs.while_real_idle(|| {
+                    store.save_session_coach_style(
+                        original,
+                        candidate.style_rules.as_deref().unwrap_or_default(),
+                        (
+                            &candidate.session_id,
+                            &candidate.note,
+                            &candidate.base,
+                            candidate.model_id.as_deref(),
+                        ),
+                    )
+                })
+                .ok_or(super::CoachBlock::Busy.message())?
+                .map_err(|_| STYLE_FAILED)
+            })
+        })
+        .ok_or(super::CoachBlock::Recording.message())?
+}
+
+#[tauri::command]
+pub fn session_coach_style_discard(
+    window: WebviewWindow,
+    accepted_edit_id: String,
+) -> Result<(), &'static str> {
+    let app = commands::main_window(&window)?;
+    let coach = app.try_state::<Arc<SessionCoach>>().ok_or(STYLE_FAILED)?;
+    let mut state = coach.0.lock().unwrap_or_else(|p| p.into_inner());
+    state
+        .accepted
+        .take_if(|edit| edit.candidate.id == accepted_edit_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -633,9 +792,8 @@ mod tests {
         .is_none());
     }
 
-    #[test]
-    fn stop_restores_previous_candidate_if_the_follow_up_has_already_finished() {
-        let candidate = |id: &str| Candidate {
+    fn candidate(id: &str) -> Candidate {
+        Candidate {
             session_id: "session".into(),
             id: id.into(),
             job_id: id.into(),
@@ -643,7 +801,81 @@ mod tests {
             base: "Saved note".into(),
             prompt_id: None,
             model_id: None,
+            style_rules: None,
+        }
+    }
+
+    #[test]
+    fn as8_mixed_candidate_chain_does_not_earn_a_style_offer() {
+        let mut prior = candidate("first");
+        prior.style_rules = extend_style_rules("Shorten Plan", None);
+        assert_eq!(
+            extend_style_rules("Also use bullet points", Some(&prior))
+                .unwrap()
+                .len(),
+            2
+        );
+        let follow_up = "Shorten Plan to just the reminder for Kestral Moon";
+        assert!(supported(follow_up));
+        let mixed = Candidate {
+            style_rules: extend_style_rules(follow_up, Some(&prior)),
+            ..candidate("second")
         };
+        assert!(mixed.style_rules.is_none());
+        assert!(extend_style_rules("Use bullet points", Some(&mixed)).is_none());
+    }
+
+    #[test]
+    fn as9_style_save_keeps_preview_on_retryable_errors_only() {
+        let prompt = Prompt {
+            id: "style".into(),
+            name: "Style".into(),
+            description: String::new(),
+            text: "Write a note.".into(),
+            is_default: false,
+            show_in_style_menu: true,
+            style_spec: None,
+        };
+        let mut state = State {
+            accepted: Some(AcceptedEdit {
+                candidate: candidate("accepted"),
+                preview: Some(("preview".into(), prompt.clone())),
+            }),
+            ..State::default()
+        };
+        for error in [super::super::CoachBlock::Busy.message(), STYLE_FAILED] {
+            assert_eq!(
+                state.save_style("preview", |_, _| Err(error)).unwrap_err(),
+                error
+            );
+        }
+        assert!(state
+            .save_style("wrong-id", |_, _| panic!("unexpected write"))
+            .unwrap()
+            .is_none());
+        assert!(state
+            .save_style("preview", |original, _| {
+                assert_eq!(original, &prompt);
+                Ok(None)
+            })
+            .unwrap()
+            .is_none());
+        let edit = state.accepted.as_mut().unwrap();
+        assert!(edit.preview.is_none());
+        edit.preview = Some(("fresh".into(), prompt));
+        assert!(state
+            .save_style("fresh", |_, _| Ok(Some(PromptList {
+                prompts: vec![],
+                active_id: None,
+                created_id: None,
+            })))
+            .unwrap()
+            .is_some());
+        assert!(state.accepted.is_none());
+    }
+
+    #[test]
+    fn stop_restores_previous_candidate_if_the_follow_up_has_already_finished() {
         let mut state = State {
             candidate: Some(candidate("second")),
             previous_candidate: Some(candidate("first")),

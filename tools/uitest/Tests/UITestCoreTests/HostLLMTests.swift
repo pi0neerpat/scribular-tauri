@@ -20,6 +20,17 @@ struct HostLLMTests {
         #expect(result.url == nil)
     }
 
+    @Test func appLaunchOverridesInheritedRemoteURLEvenForLocalRuns() {
+        let key = "SCRIBULAR_LLM_URL"
+        let inherited = [key: HostLLM.url, "SCRIBULAR_SKIP_LICENSE": "1"]
+        for local in [LLMResolution.override(""), .hostDown, .onDevice] {
+            let environment = inherited.merging(local.launchEnvironment) { _, explicit in explicit }
+            #expect(environment == [key: "", "SCRIBULAR_SKIP_LICENSE": "1"])
+        }
+        #expect(LLMResolution.host(HostLLM.url).launchEnvironment == [key: HostLLM.url])
+        #expect(LLMResolution.override("http://example:1").launchEnvironment == [key: "http://example:1"])
+    }
+
     @Test func vmWithHealthyHostUsesHost() {
         var probed: URL?
         let result = HostLLM.resolve(environment: [:], isVM: { true }, healthOK: { probed = $0; return true })
