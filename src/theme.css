@@ -1,17 +1,65 @@
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: var(--font-size-body);
+  --font-size-caption: 11px;
+  --font-size-body: 13px;
+  --font-size-headline: 13px;
+  --font-weight-headline: 600;
+  --font-size-title: 17px;
+  --font-size-page-title: 22px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-sheet: 14px;
+  --control-height: 24px;
+  --shadow-popover: 0 4px 16px #0003;
+  --shadow-sheet: 0 12px 44px #0005;
   --system-scheme: light;
+  --system-surface: #ffffff;
+  --system-text: #1c1c1e;
+  --system-sidebar: #f0f0f0;
+  --system-page: #ffffff;
+  --system-secondary-text: #6e6e73;
+  --system-separator: #d1d1d6;
+  --system-card: #f5f5f7;
 }
+
+/* Dialogs inside the main window use the system palette, not the app preset. */
+:root, .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+  --theme-surface: var(--system-surface);
+  --theme-text: var(--system-text);
+  --theme-accent: AccentColor;
+  --theme-record: #e53935;
+  --theme-sidebar: var(--system-sidebar);
+  --theme-page: var(--system-page);
+  --theme-page-border: var(--system-separator);
+  --theme-secondary-text: var(--system-secondary-text);
+  --theme-heading: var(--system-text);
+  --theme-selected-bg: color-mix(in srgb, AccentColor 25%, transparent);
+  --theme-selected-border: AccentColor;
+  --theme-separator: var(--system-separator);
+  --theme-card: var(--system-card);
+  --theme-on-accent: AccentColorText;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root { --system-scheme: dark; }
+  :root {
+    --system-scheme: dark;
+    --system-surface: #1c1c1e;
+    --system-text: #f5f5f7;
+    --system-sidebar: #29292b;
+    --system-page: #242426;
+    --system-secondary-text: #98989d;
+    --system-separator: #424245;
+    --system-card: #2c2c2e;
+  }
 }
 
 body { margin: 0; background: Canvas; color: CanvasText; }
+:where(button, input, select, textarea) { font: inherit; }
 .theme-window {
-  box-sizing: border-box;
-  min-height: 100vh;
-  padding: 0 1rem 1rem;
+  height: 100vh;
+  overflow: hidden;
   isolation: isolate;
   background: var(--theme-surface);
   color: var(--theme-text);
@@ -24,7 +72,7 @@ body { margin: 0; background: Canvas; color: CanvasText; }
   --focus-ink: color-mix(in srgb, CanvasText 75%, var(--theme-accent));
 }
 :is(.theme-window, .theme-settings) :focus-visible { outline: 2px solid var(--focus-ink); outline-offset: 2px; }
-:is(.theme-window, .theme-settings) button:is([aria-pressed='true'], [aria-current='page'], [aria-selected='true']) {
+:where(:is(.theme-window, .theme-settings) button:is([aria-pressed='true'], [aria-current='page'], [aria-selected='true'])) {
   box-shadow: inset 0 -2px var(--focus-ink);
 }
 .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {

@@ -37,6 +37,7 @@ public enum Command: Equatable {
     case claimHotkey(KeyCombo)
     case expect(String)
     case expectNot(String)
+    case expectAlert(String)
     case expectClipboardMatches(String)
     case wait(seconds: Double)
     case pause(seconds: Double)
@@ -249,6 +250,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
+        case "expect-alert":
+            guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
+            command = .expectAlert(text)
         case "expect-slider":
             guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
                   !args[1].quoted, let comparison = SliderComparison(rawValue: args[1].text),
@@ -359,6 +363,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         if timeout != nil {
             let retrying = [
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
+                "expect-alert",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
