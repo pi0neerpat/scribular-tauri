@@ -8,9 +8,9 @@ use std::{
     },
 };
 
-use scribular_lib::audio::{chunk_writer, resample::to_i16, Format};
-use scribular_lib::store::key::MemoryKeyStore;
-use scribular_lib::store::{AudioSource, InputMode, NewSession, Store};
+use crate::audio::{chunk_writer, resample::to_i16, Format};
+use crate::store::key::MemoryKeyStore;
+use crate::store::{AudioSource, InputMode, NewSession, Store};
 
 struct TempDb(PathBuf);
 
@@ -79,12 +79,14 @@ fn a_writer_that_falls_behind_pads_the_dropped_audio_with_silence() {
             timeline: Default::default(),
             level: Arc::default(),
             align: None,
+            echo: None,
+            render: None,
         },
         live,
     )
     .unwrap();
     drop(sink);
-    assert_eq!(writer.join().unwrap().unwrap().samples, 2000);
+    assert_eq!(writer.join().unwrap().unwrap().0.samples, 2000);
     let samples = store.audio_samples(&id, AudioSource::Mic).unwrap();
     assert_eq!(samples.len(), 2000);
     assert!(samples[..1000].iter().all(|&s| s == to_i16(0.5)));
@@ -108,6 +110,8 @@ fn a_writer_that_keeps_up_loses_nothing() {
             timeline: Default::default(),
             level: Arc::default(),
             align: None,
+            echo: None,
+            render: None,
         },
         live,
     )
@@ -118,7 +122,7 @@ fn a_writer_that_keeps_up_loses_nothing() {
         }
     }
     drop(sink);
-    assert_eq!(writer.join().unwrap().unwrap().samples, 14_000);
+    assert_eq!(writer.join().unwrap().unwrap().0.samples, 14_000);
     let samples = store.audio_samples(&id, AudioSource::Mic).unwrap();
     assert_eq!(samples.len(), 14_000);
     assert!(samples.iter().all(|&s| s == to_i16(0.5)));

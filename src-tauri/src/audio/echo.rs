@@ -1,0 +1,266 @@
+//! AEC runs on the mic writer. The app-audio writer only publishes render frames.
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
+use crossbeam_queue::ArrayQueue;
+use sonora::{AudioProcessing, Config, StreamConfig};
+
+use crate::{diag::log::log, stt::SAMPLE_RATE};
+
+const FRAME: usize = SAMPLE_RATE as usize / 100;
+const RENDER_CAPACITY: usize = 200;
+
+#[cfg(test)]
+mod tests;
+
+struct Frame {
+    position: usize,
+    pcm: [f32; FRAME],
+}
+
+pub(crate) struct RenderQueue {
+    frames: ArrayQueue<Frame>,
+    dropped: AtomicUsize,
+    active: AtomicBool,
+}
+
+impl RenderQueue {
+    /// Called after both writers join: render queued for the old span is stale.
+    pub(crate) fn clear(&self) {
+        while self.frames.pop().is_some() {}
+    }
+}
+
+pub(crate) struct Render {
+    queue: Arc<RenderQueue>,
+    pending: Vec<f32>,
+}
+
+impl Render {
+    pub(crate) fn new(queue: Arc<RenderQueue>) -> Self {
+        Self {
+            queue,
+            pending: Vec::with_capacity(FRAME),
+        }
+    }
+
+    pub(crate) fn push(&mut self, mut position: usize, mut pcm: &[f32]) {
+        if !self.queue.active.load(Relaxed) {
+            return;
+        }
+        position -= self.pending.len();
+        while !pcm.is_empty() {
+            let n = (FRAME - self.pending.len()).min(pcm.len());
+            self.pending.extend_from_slice(&pcm[..n]);
+            pcm = &pcm[n..];
+            if self.pending.len() == FRAME {
+                let frame = Frame {
+                    position,
+                    pcm: self.pending.as_slice().try_into().unwrap(),
+                };
+                if self.queue.frames.force_push(frame).is_some() {
+                    self.queue.dropped.fetch_add(1, Relaxed);
+                }
+                self.pending.clear();
+                position += FRAME;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Echo {
+    processor: Option<Box<AudioProcessing>>,
+    queue: Option<Arc<RenderQueue>>,
+    future: Option<Frame>,
+    processed: usize,
+    fed: usize,
+    raw_samples: usize,
+    elapsed: Duration,
+    #[cfg(test)]
+    fail_capture: bool,
+}
+
+impl Echo {
+    pub(crate) fn start(on_call: bool) -> Self {
+        #[cfg(debug_assertions)]
+        let disabled = std::env::var("SCRIBULAR_AEC").as_deref() == Ok("0");
+        #[cfg(not(debug_assertions))]
+        let disabled = false;
+
+        let (echo, status) = if !on_call {
+            (Self::default(), "off (in_room)")
+        } else if disabled {
+            (Self::default(), "off (disabled_by_env)")
+        } else {
+            match Self::new() {
+                Ok(echo) => (echo, "on (on_call)"),
+                Err(error) => {
+                    log(
+                        "WARN",
+                        "audio",
+                        &format!("echo cancellation init failed: {error:?}"),
+                    );
+                    (Self::default(), "off (init_failed)")
+                }
+            }
+        };
+        log("INFO", "audio", &format!("echo cancellation: {status}"));
+        echo
+    }
+
+    fn new() -> Result<Self, sonora::Error> {
+        let stream = StreamConfig::new(SAMPLE_RATE, 1);
+        let mut processor = AudioProcessing::builder()
+            .capture_config(stream)
+            .render_config(stream)
+            .config(Config {
+                echo_canceller: Some(sonora::config::EchoCanceller {
+                    enforce_high_pass_filtering: false,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .build();
+        // The 0.3.0 builder is infallible; the stream parameter API returns a Result.
+        processor.set_stream_delay_ms(0)?;
+        let mut echo = Self::default();
+        echo.processor = Some(Box::new(processor));
+        echo.queue = Some(Arc::new(RenderQueue {
+            frames: ArrayQueue::new(RENDER_CAPACITY),
+            dropped: AtomicUsize::new(0),
+            active: AtomicBool::new(true),
+        }));
+        Ok(echo)
+    }
+
+    pub(crate) fn render_queue(&self) -> Option<Arc<RenderQueue>> {
+        self.queue.clone()
+    }
+
+    fn frame(&mut self, position: usize, pcm: &mut [f32]) {
+        let start = Instant::now();
+        let result = self.process(position, pcm);
+        match result {
+            Ok(()) => {
+                self.processed += 1;
+                self.elapsed += start.elapsed();
+            }
+            Err(error) => {
+                log(
+                    "WARN",
+                    "audio",
+                    &format!("echo cancellation process failed; using raw mic: {error:?}"),
+                );
+                self.processor = None;
+                self.queue.as_ref().unwrap().active.store(false, Relaxed);
+            }
+        }
+    }
+
+    fn process(&mut self, position: usize, pcm: &mut [f32]) -> Result<(), sonora::Error> {
+        let processor = self.processor.as_mut().unwrap();
+        let queue = self.queue.as_ref().unwrap();
+        let mut output = [0.; FRAME];
+        while let Some(render) = self.future.take().or_else(|| queue.frames.pop()) {
+            if render.position > position {
+                self.future = Some(render);
+                break;
+            }
+            processor.process_render_f32(&[&render.pcm], &mut [&mut output])?;
+            self.fed += 1;
+        }
+        processor.set_stream_delay_ms(0)?;
+        #[cfg(test)]
+        if self.fail_capture {
+            return processor.process_capture_f32_with_config(
+                &[pcm],
+                &StreamConfig::new(SAMPLE_RATE, 0),
+                &StreamConfig::new(SAMPLE_RATE, 1),
+                &mut [&mut output],
+            );
+        }
+        processor.process_capture_f32(&[pcm], &mut [&mut output])?;
+        pcm.copy_from_slice(&output);
+        Ok(())
+    }
+
+    pub(crate) fn end_span(&mut self) {
+        self.future = None;
+    }
+}
+
+impl Drop for Echo {
+    fn drop(&mut self) {
+        let dropped = self.queue.as_ref().map_or(0, |q| q.dropped.load(Relaxed));
+        let average = self.elapsed.as_micros() / (self.processed as u128).max(1);
+        log("INFO", "audio", &format!(
+            "echo cancellation stop: frames processed={}, render frames fed={}, render frames dropped={}, passthrough frames={}, average processing time={} us/frame",
+            self.processed, self.fed, dropped, self.raw_samples.div_ceil(FRAME), average,
+        ));
+    }
+}
+
+/// Hold incomplete frames until the next read, but emit the original blocks so
+/// the meter, stored chunks and live transcription all use the same timeline.
+#[derive(Default)]
+pub(crate) struct CaptureBlocks {
+    pcm: Vec<f32>,
+    blocks: VecDeque<(usize, bool)>,
+    ready: usize,
+}
+
+impl CaptureBlocks {
+    pub(crate) fn push<E>(
+        &mut self,
+        echo: &mut Echo,
+        position: usize,
+        pcm: &mut Vec<f32>,
+        meter: bool,
+        closed: bool,
+        mut emit: impl FnMut(Vec<f32>, bool) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if echo.processor.is_none() && self.blocks.is_empty() {
+            echo.raw_samples += pcm.len();
+            if !pcm.is_empty() {
+                emit(std::mem::take(pcm), meter)?;
+            }
+            return Ok(());
+        }
+        if !pcm.is_empty() {
+            self.blocks.push_back((pcm.len(), meter));
+            self.pcm.append(pcm);
+        }
+        while echo.processor.is_some() && self.pcm.len() - self.ready >= FRAME {
+            let end = self.ready + FRAME;
+            echo.frame(position + self.ready, &mut self.pcm[self.ready..end]);
+            if echo.processor.is_some() {
+                self.ready = end;
+            }
+        }
+        if closed || echo.processor.is_none() {
+            // No next frame on stop, or after a processor error: keep the raw tail.
+            echo.raw_samples += self.pcm.len() - self.ready;
+            self.ready = self.pcm.len();
+        }
+        let mut consumed = 0;
+        while let Some(&(len, meter)) = self.blocks.front() {
+            if consumed + len > self.ready {
+                break;
+            }
+            self.blocks.pop_front();
+            let end = consumed + len;
+            emit(self.pcm[consumed..end].to_vec(), meter)?;
+            consumed = end;
+        }
+        self.pcm.drain(..consumed);
+        self.ready -= consumed;
+        Ok(())
+    }
+}

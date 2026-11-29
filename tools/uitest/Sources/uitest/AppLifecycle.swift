@@ -63,6 +63,7 @@ final class AppLifecycle {
                 if let skip = ProcessInfo.processInfo.environment["SCRIBULAR_SKIP_LICENSE"], !skip.isEmpty {
                     configuration.environment["SCRIBULAR_SKIP_LICENSE"] = skip
                 }
+                configuration.environment.merge(aecLaunchEnvironment(ProcessInfo.processInfo.environment)) { _, new in new }
                 if unavailableHotkey {
                     configuration.environment["SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY"] = "1"
                 }
