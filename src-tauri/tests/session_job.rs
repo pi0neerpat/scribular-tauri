@@ -291,17 +291,21 @@ impl Harness {
         id
     }
 
-    /// Feeds `seconds` of a 440 Hz tone to every open source.
+    /// Feeds distinct tones so the fake mic isn't just an echo of app audio.
     fn feed(&self, seconds: usize) {
-        let tone: Vec<f32> = (0..SECOND / 2)
-            .flat_map(|i| {
-                let s = (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5;
-                [s, s]
-            })
-            .collect();
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..SECOND / 2)
+                .flat_map(|i| {
+                    let s = (i as f32 * hz * std::f32::consts::TAU / 48_000.0).sin() * 0.5;
+                    [s, s]
+                })
+                .collect()
+        };
+        let mic = tone(440.0);
+        let system = tone(880.0);
         for _ in 0..seconds {
-            self.mic.feed(&tone);
-            self.system.feed(&tone);
+            self.mic.feed(&mic);
+            self.system.feed(&system);
         }
     }
 

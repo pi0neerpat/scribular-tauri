@@ -89,8 +89,8 @@ Paths are under `src-tauri/src/`.
 | sonora | `=0.3.0` | BSD-3-Clause | Pure-Rust WebRTC AEC3 port; writing AEC is out of scope. Spike-measured. |
 
 - [x] **License:** BSD-3-Clause, compatible with a closed-source app.
-- [ ] **Known vulnerabilities:** builder runs OSV / `cargo audit` on `sonora` and its new transitive crates and records findings in the PR.
-- [x] **Install-time code:** no `build.rs` in `sonora-0.3.0`. Builder checks new transitive crates.
+- [x] **Known vulnerabilities:** OSV returned no advisories for the 11 newly locked registry package versions, including `sonora` and its transitive additions.
+- [x] **Install-time code:** none of those 11 versions declares or ships a Cargo build script.
 - [x] **Downloaded artifacts:** none.
 - [x] **Exact version pin:** `=0.3.0`. MSRV 1.91; toolchain is 1.99.1.
 
