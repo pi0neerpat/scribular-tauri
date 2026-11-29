@@ -41,6 +41,7 @@
   import type { SummaryAvailability } from '../types/SummaryAvailability';
   import { updateStatus } from './update-status';
   import { navigationLockedBy } from '../navigation';
+  import { Button, Callout, Card, FormRow, Gear, Keyboard, LicenseCard, Mic, Paintbrush, SectionLabel, Switch } from '../ui';
 
   let { navigationLocked: lockedProp = false }: { navigationLocked?: boolean } = $props();
   onMount(() => {
@@ -63,7 +64,9 @@
   let update = $state<UpdateState>({ state: 'idle', installable: false });
   let persistedAppSettings = $state<AppSettings | null>(null);
   let appSettingsSaving = $state(false);
-  type Category = 'General' | 'Appearance' | 'Recording' | 'Keyboard Shortcuts' | 'License';
+  const tabs = { General: Gear, Appearance: Paintbrush, Recording: Mic, 'Keyboard Shortcuts': Keyboard, License: LicenseCard };
+  type Category = keyof typeof tabs;
+  const categories = Object.keys(tabs) as Category[];
   let category = $state<Category>((new URLSearchParams(location.search).get('pane') as Category) || 'General');
   let telemetryOn = $state(false);
   let telemetryKnown = $state(false);
@@ -228,19 +231,28 @@
   }
 </script>
 
-<section class="theme-settings" style:--theme-accent={$effectiveAppearance.accent}>
-  <h2>Settings</h2>
-  <nav aria-label="Settings categories">
-    {#each ['General', 'Appearance', 'Recording', 'Keyboard Shortcuts', 'License'] as item}
-      <button aria-pressed={category === item} disabled={navigationLocked && item !== 'Appearance'} onclick={() => chooseCategory(item as typeof category)}>{item}</button>
-    {/each}
-  </nav>
+<section class="theme-settings" style:--theme-accent={$effectiveAppearance.accent} style:--theme-on-accent={$effectiveAppearance.onAccent}>
+  <header>
+    <!-- The pressed tab already announces the pane. Keep the visual title out of tab-name lookups. -->
+    <div class="pane-title" data-tauri-drag-region aria-hidden="true">{category}</div>
+    <nav aria-label="Settings categories">
+      {#each categories as item}
+        {@const Icon = tabs[item]}
+        <button aria-pressed={category === item} disabled={navigationLocked && item !== 'Appearance'} onclick={() => chooseCategory(item)}><Icon />{item}</button>
+      {/each}
+    </nav>
+  </header>
+  <div class="pane" role="region" aria-label={`${category} preferences`}>
   {#if summaryAvailability === 'unsupported' || summaryAvailability === 'loadFailed'}
-    <SummaryUnavailable loadFailed={summaryAvailability === 'loadFailed'} onRetry={retrySummary} />
+    <Callout tone="warning">
+      <SummaryUnavailable loadFailed={summaryAvailability === 'loadFailed'} onRetry={retrySummary} />
+    </Callout>
   {/if}
   {#if summaryAvailabilityError}
-    <p role="alert">Couldn't check summary availability.</p>
-    <button disabled={summaryAvailabilityRetrying} onclick={() => retrySummaryAvailability?.()}>Check again</button>
+    <Callout tone="error">
+      <span role="alert">Couldn't check summary availability.</span>
+      <Button disabled={summaryAvailabilityRetrying} onclick={() => retrySummaryAvailability?.()}>Check again</Button>
+    </Callout>
   {/if}
   {#if settings}
   {#if category === 'Recording'}
@@ -262,38 +274,6 @@
 
   {/if}
 
-  {#if category === 'General'}
-    <fieldset>
-      <legend>Updates</legend>
-      <label><input type="checkbox" checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} /> Check for updates automatically</label>
-      <p>Current version: {version || 'Loading…'}</p>
-      <p role="status">{updateStatus(update)}</p>
-      <button
-        onclick={() => checkForUpdates().catch((e) => (error = String(e)))}
-        disabled={update.state === 'checking' || update.state === 'downloading'}
-      >Check for updates</button>
-      {#if update.state === 'ready'}
-        <button
-          onclick={() => installUpdate().catch((e) => (error = String(e)))}
-          disabled={!update.installable}
-          title={!update.installable ? 'Finish your recording or summary first' : undefined}
-        >Restart to update</button>
-        {#if !update.installable}<p>Finish your recording or summary first</p>{/if}
-      {/if}
-    </fieldset>
-  {/if}
-
-  {#if category === 'General'}
-    <fieldset>
-      <legend>General</legend>
-      <label><input type="checkbox" checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} /> Show summarization complete alert</label>
-      {#if denied === 'notifications'}
-        <p role="status">Notifications are disabled. Allow Scribular in System Settings to show summary alerts.
-          <button onclick={() => openPrivacySettings('notifications')}>Open System Settings</button>
-        </p>
-      {/if}
-    </fieldset>
-  {/if}
   {#if category === 'Recording'}
     <fieldset>
       <legend>Audio recording</legend>
@@ -324,35 +304,89 @@
   {#if category === 'Keyboard Shortcuts'}<ShortcutsSettings />{/if}
 
   {#if category === 'General'}
-  <fieldset>
-    <legend>Privacy &amp; diagnostics</legend>
-    <label><input type="checkbox" bind:checked={telemetryOn} disabled={!telemetryKnown || telemetrySaving} onchange={changeTelemetry} /> Send usage and error reports</label>
-    <button onclick={copyDiagnostics}>Copy diagnostics</button>
-    <button onclick={openLogs}>View logs</button>
-    {#if diagnosticsStatus}<p role="status">{diagnosticsStatus}</p>{/if}
-  </fieldset>
-  {#if import.meta.env.DEV}
-    <fieldset>
-      <legend>Developer</legend>
-      <button onclick={() => reportTestError().catch(() => (diagnosticsStatus = 'Failed to send test error'))}>Send test error</button>
-      <button onclick={() => triggerTestPanic().catch(() => (diagnosticsStatus = 'Failed to trigger test panic'))}>Trigger test panic</button>
-    </fieldset>
-  {/if}
+    {#if settings}
+      <Card>
+        <FormRow for="notify-summary" title="Show summarization complete alert">
+          <Switch id="notify-summary" checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
+        </FormRow>
+      </Card>
+      {#if denied === 'notifications'}
+        <Callout role="status" tone="warning">
+          Notifications are disabled. Allow Scribular in System Settings to show summary alerts.
+          <Button onclick={() => openPrivacySettings('notifications')}>Open System Settings</Button>
+        </Callout>
+      {/if}
+      <div>
+        <SectionLabel label="Updates" />
+        <Card label="Updates">
+          <FormRow for="automatic-updates" title="Check for updates automatically" caption={`Current version: ${version || 'Loading…'}`}>
+            <Switch id="automatic-updates" checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
+          </FormRow>
+          <FormRow>
+            <span role="status">{updateStatus(update)}</span>
+            <Button onclick={() => checkForUpdates().catch((e) => (error = String(e)))} disabled={update.state === 'checking' || update.state === 'downloading'}>Check for updates</Button>
+            {#if update.state === 'ready'}
+              <Button variant="primary" onclick={() => installUpdate().catch((e) => (error = String(e)))} disabled={!update.installable} title={!update.installable ? 'Finish your recording or summary first' : undefined}>Restart to update</Button>
+              {#if !update.installable}<span>Finish your recording or summary first</span>{/if}
+            {/if}
+          </FormRow>
+        </Card>
+      </div>
+    {/if}
+    <div>
+      <SectionLabel label="Privacy & diagnostics" />
+      <Card label="Privacy & diagnostics">
+        <FormRow for="telemetry" title="Share anonymous usage and crash data">
+          <Switch id="telemetry" checked={telemetryOn} disabled={!telemetryKnown || telemetrySaving} onchange={(e) => { telemetryOn = e.currentTarget.checked; void changeTelemetry(); }} />
+        </FormRow>
+        <FormRow>
+          <Button onclick={copyDiagnostics}>Copy diagnostics</Button>
+          <Button onclick={openLogs}>View logs</Button>
+          {#if diagnosticsStatus}<span role="status">{diagnosticsStatus}</span>{/if}
+        </FormRow>
+      </Card>
+    </div>
+    {#if import.meta.env.DEV}
+      <div>
+        <SectionLabel label="Developer" />
+        <Card label="Developer">
+          <FormRow>
+            <Button onclick={() => reportTestError().catch(() => (diagnosticsStatus = 'Failed to send test error'))}>Send test error</Button>
+            <Button variant="destructive" onclick={() => triggerTestPanic().catch(() => (diagnosticsStatus = 'Failed to trigger test panic'))}>Trigger test panic</Button>
+          </FormRow>
+        </Card>
+      </div>
+    {/if}
   {/if}
 
   {#if denied && denied !== 'notifications'}
-    <p role="alert">
+    <Callout role="alert" tone="warning">
       Scribular needs permission to record app audio.
-      <button onclick={() => openPrivacySettings(denied!)}>Open System Settings</button>
-    </p>
+      <Button onclick={() => openPrivacySettings(denied!)}>Open System Settings</Button>
+    </Callout>
   {/if}
   {#if denied === 'notifications' && category !== 'General'}
-    <p role="status">
+    <Callout role="status" tone="warning">
       Notifications are disabled. Allow them for Scribular in System Settings.
-      <button onclick={() => openPrivacySettings('notifications').catch((e) => (error = String(e)))}>Open System Settings</button>
-    </p>
+      <Button onclick={() => openPrivacySettings('notifications').catch((e) => (error = String(e)))}>Open System Settings</Button>
+    </Callout>
   {/if}
   {#if error}
-    <p role="alert">{error}</p>
+    <Callout role="alert" tone="error">{error}</Callout>
   {/if}
+  </div>
 </section>
+
+<style>
+  .theme-settings { box-sizing: border-box; display: flex; flex-direction: column; height: 100dvh; padding: 0; background: var(--theme-surface); color: var(--theme-text); }
+  header { flex: none; background: var(--theme-card); border-bottom: 1px solid var(--theme-separator); }
+  .pane-title { display: grid; place-items: center; height: 40px; font-size: var(--font-size-title); font-weight: var(--font-weight-headline); user-select: none; }
+  nav { display: flex; justify-content: center; gap: 4px; padding: 0 10px 5px; }
+  nav button { display: grid; justify-items: center; gap: 3px; min-width: 80px; padding: 5px 9px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--theme-secondary-text); font-size: var(--font-size-caption); box-shadow: none; }
+  nav button:not(:disabled):hover { background: var(--theme-surface); }
+  nav button[aria-pressed='true'] { background: color-mix(in srgb, var(--theme-accent) 16%, var(--theme-card)); color: var(--focus-ink); }
+  nav button[aria-pressed='true'] :global(svg) { color: color-mix(in srgb, var(--theme-accent) 60%, var(--theme-text)); }
+  nav button:disabled { opacity: .55; }
+  .pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 24px; overflow: auto; }
+  .pane > :global(*) { flex-shrink: 0; }
+</style>

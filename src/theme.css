@@ -40,10 +40,19 @@
   --theme-separator: var(--system-separator);
   --theme-card: var(--system-card);
   --theme-on-accent: AccentColorText;
+  --theme-info: #007aff;
+  --theme-warning: #b25b00;
+  --theme-danger: #c42b22;
+  --theme-switch-on: #24843e;
+  --theme-switch-thumb: #ffffff;
+  --theme-scrim: color-mix(in srgb, #000 40%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --theme-warning: #ffb340;
+    --theme-danger: #ff6961;
+    --theme-switch-on: #30a852;
     --system-scheme: dark;
     --system-surface: #1c1c1e;
     --system-text: #f5f5f7;
