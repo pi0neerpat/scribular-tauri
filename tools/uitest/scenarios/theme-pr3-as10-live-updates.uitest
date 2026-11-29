@@ -1,0 +1,70 @@
+# AS10 happy path. Record this script; run the separate save-failure scenario without recording.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+click "Sage" in "Theme"
+expect "Automatic"
+screenshot "as10-sage-settings"
+close-window
+expect-not "Scribular Settings"
+screenshot "as10-sage-main"
+click "Settings"
+click "Appearance"
+click "Default" in "Theme"
+click "Customize"
+expect "or drop a picture here"
+# Give WebKit's native menus time to open before sending keys.
+click "Appearance mode" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Light"
+click "Accent" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Blue"
+click "Tint" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Warm"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "src/assets/backgrounds/dawn.jpg"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+expect "Blur"
+click "Blur" index 2
+key right
+expect-slider "Blur" above 0
+expect "Brightness"
+click "Brightness" index 2
+key left
+expect-slider "Brightness" below 100
+screenshot "as10-my-theme-settings"
+close-window
+expect-not "Scribular Settings"
+screenshot "as10-my-theme-main"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+expect "Your picture"
+expect-slider "Blur" above 0
+expect-slider "Brightness" below 100
+quit

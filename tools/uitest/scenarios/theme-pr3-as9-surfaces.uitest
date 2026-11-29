@@ -1,0 +1,70 @@
+# AS9: capture the same record surface across presets, then sample note and transcript with My Theme.
+# The AS12 recording variant also captures the live recording surface with My Theme.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+screenshot "as9-default-record"
+click "Settings"
+click "Appearance"
+click "Scribular V1"
+expect-disabled "Appearance mode" index 2
+close-window
+expect-not "Scribular Settings"
+screenshot "as9-v1-record"
+click "Settings"
+click "Appearance"
+click "Sage" in "Theme"
+expect "Automatic"
+close-window
+expect-not "Scribular Settings"
+screenshot "as9-sage-record"
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "tools/uitest/fixtures/busy-picture.png"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+# Give WebKit's native menu time to open before sending keys.
+click "Appearance mode" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Light"
+screenshot "as9-light-settings"
+close-window
+expect-not "Scribular Settings"
+screenshot "as9-light-my-theme-record"
+key cmd+option+down
+expect "Copy Note"
+screenshot "as9-light-note"
+click "Transcript"
+screenshot "as9-light-transcript"
+click "Settings"
+click "Appearance"
+click "Appearance mode" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Dark"
+screenshot "as9-dark-settings"
+close-window
+expect-not "Scribular Settings"
+screenshot "as9-dark-transcript"
+click "Note" index 1
+screenshot "as9-dark-note"
+click "New Recording"
+expect "Start recording"
+screenshot "as9-dark-my-theme-record"
+quit

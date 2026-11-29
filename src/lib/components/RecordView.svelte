@@ -450,6 +450,7 @@
 </script>
 
 <section inert={askSpeakerCount}>
+  <div class="record-plate">
   <h2>Record</h2>
   {#if coachInterrupted}
     <p role="status">The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
@@ -484,7 +485,7 @@
       {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
     </p>
     <button onclick={togglePause} disabled={busy}>{capture?.status === 'paused' ? 'Resume' : 'Pause'}</button>
-    <button bind:this={stopButton} onclick={stop} disabled={busy || askSpeakerCount}>Stop</button>
+    <button class="record-action" bind:this={stopButton} onclick={stop} disabled={busy || askSpeakerCount}>Stop</button>
     <div aria-label="Microphone level"><label>Microphone <meter min="0" max="1" value={level.mic?.level ?? 0}></meter></label></div>
     {#if labeled}
       <div aria-label="App audio level"><label>App audio <meter min="0" max="1" value={level.system?.level ?? 0}></meter></label></div>
@@ -494,7 +495,7 @@
     <LicenseGate access={$accessState} onEnter={onEnterLicense} />
     <div class="record-control">
       <div class="record-ring" class:downloading={!speechReady} style:--speech-progress={`${speechPercent}%`}>
-        <button onclick={() => void start()} aria-describedby={speechReady ? undefined : modelStatusId} disabled={busy || !sourceReady || denied === 'microphone' || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
+        <button class="record-action" onclick={() => void start()} aria-describedby={speechReady ? undefined : modelStatusId} disabled={busy || !sourceReady || denied === 'microphone' || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
           Start recording
         </button>
       </div>
@@ -521,10 +522,6 @@
   {/if}
 
   </div>
-  {#if sessionId && recording}
-    <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
-  {/if}
-
   {#if denied || appAudioPermissionRequired}
     <PermissionNotice pane={denied ?? 'systemAudio'} />
     {#if denied === 'systemAudio' || appAudioPermissionRequired}<button onclick={showCallExplainer}>Retry app audio</button>{/if}
@@ -532,10 +529,15 @@
     <p role="status">App audio is unavailable. Your microphone is still recording. <button onclick={showCallExplainer}>Retry app audio</button></p>
   {/if}
   {#if error && !denied}<p role="alert">{error}</p>{/if}
-
+  </div>
+  {#if sessionId && recording}
+    <div class="theme-paper live-transcript">
+      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
+    </div>
+  {/if}
 </section>
 {#if !onboardingReady && explainerError}
-  <p role="alert">{explainerError} <button onclick={loadOnboarding}>Retry onboarding state</button></p>
+  <p class="theme-paper" role="alert">{explainerError} <button onclick={loadOnboarding}>Retry onboarding state</button></p>
 {/if}
 {#if firstCall}
   <dialog bind:this={callDialog} aria-label="App audio access" oncancel={(event) => { event.preventDefault(); void notNow(); }}>
@@ -564,6 +566,12 @@
 {/if}
 
 <style>
+  .record-plate { background: color-mix(in srgb, var(--theme-surface, Canvas) 94%, transparent); backdrop-filter: blur(16px); }
+  .record-plate, .live-transcript { padding: 1rem; border-radius: .75rem; }
+  .live-transcript { margin-block-start: .75rem; }
+  .live-transcript:empty { display: none; }
+  .record-action { background: var(--theme-record, #e53935); color: #180000; font-weight: 600; }
+  .record-action:disabled { opacity: .65; }
   dialog[aria-label="App audio access"] { width: min(28rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid GrayText; border-radius: 1rem; background: Canvas; color: CanvasText; box-shadow: 0 1rem 3rem #0004; }
   dialog[aria-label="App audio access"]::backdrop { background: #0007; }
   .record-control { margin-block: .75rem; }

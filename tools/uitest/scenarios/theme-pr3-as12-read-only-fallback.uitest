@@ -1,0 +1,38 @@
+# AS12: missing owned picture and recovery while the license gate stays closed.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "src/assets/backgrounds/dawn.jpg"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+inspect-fixture-background
+quit
+wait-for-app-exit timeout 15s
+hide-fixture-background
+launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
+expect "The background picture is missing or damaged." timeout 30s
+expect "Licence not verified"
+expect-disabled "Start recording"
+screenshot "as12-fallback-read-only"
+click "Open Appearance"
+expect "Reset"
+click "Reset"
+expect-not "The background picture is missing or damaged."
+click "Sage" in "Theme"
+expect "Automatic"
+close-window
+expect-disabled "Start recording"
+quit

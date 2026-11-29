@@ -3,6 +3,7 @@ import App from './App.svelte';
 import Settings from './lib/components/Settings.svelte';
 import { installFrontendErrorHandlers } from './lib/frontend-errors';
 import { followAccessState } from './lib/license';
+import './theme.css';
 
 installFrontendErrorHandlers();
 
