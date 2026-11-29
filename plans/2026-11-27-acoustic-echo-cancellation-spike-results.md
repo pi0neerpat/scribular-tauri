@@ -40,23 +40,26 @@ No offline output frame went missing. That is not a ring xrun count. Dropped cap
 Run from the checkout root. The spike sources, standalone `Cargo.lock`, WAVs, Whisper JSON, and logs are outside Git under the task directory. Use a uniquely named clone and reserve `$HOME/cargo-target/<clone-name>` for it alone. The setup below rejects relative paths, other targets, and symlink redirection. On the physical host, copy the harness sources, `AS1-host.uitest`, Python scripts, and `double-talk-script.txt` from the task's `spike/` directory to the equivalent location there (no need to copy generated WAVs or any real session data).
 
 ```sh
-task="$HOME/.local/state/clauffice/workflows/pi0neerpat__scribular-tauri/20261128-spike-acoustic-echo-cancellation"
-spike="$task/spike"
-repo=$(pwd -P)
-target="$HOME/cargo-target/${repo##*/}"
-case "${CARGO_TARGET_DIR:-$target}" in
-  "$target") ;;
-  *) printf 'Use the absolute target reserved for this clone: %s\n' "$target" >&2; exit 1 ;;
-esac
-mkdir -p "$target" && [ "$(cd "$target" && pwd -P)" = "$target" ] || {
-  printf 'Target must not redirect to another directory: %s\n' "$target" >&2; exit 1;
+setup_spike() {
+  task="$HOME/.local/state/clauffice/workflows/pi0neerpat__scribular-tauri/20261128-spike-acoustic-echo-cancellation"
+  spike="$task/spike"
+  repo=$(pwd -P) || return 1
+  target="$HOME/cargo-target/${repo##*/}"
+  case "${CARGO_TARGET_DIR:-$target}" in
+    "$target") ;;
+    *) printf 'Use the absolute target reserved for this clone: %s\n' "$target" >&2; return 1 ;;
+  esac
+  mkdir -p "$target" && [ "$(cd "$target" && pwd -P)" = "$target" ] || {
+    printf 'Target must not redirect to another directory: %s\n' "$target" >&2; return 1;
+  }
+  export SCRIBULAR_REPO="$repo" CARGO_TARGET_DIR="$target"
+  model="$HOME/Library/Caches/scribular-uitest/models/ggml-base.bin"
+  cargo build --locked --release --manifest-path "$spike/aec-offline/Cargo.toml"
 }
-export SCRIBULAR_REPO="$repo" CARGO_TARGET_DIR="$target"
-model="$HOME/Library/Caches/scribular-uitest/models/ggml-base.bin"
-cargo build --locked --release --manifest-path "$spike/aec-offline/Cargo.toml"
+setup_spike
 ```
 
-Run the setup above on the host too, in each shell that needs those variables. Only the VM simulation needs the following block:
+Run the setup above on the host too, in each shell that needs those variables. If setup fails, correct the error and rerun `setup_spike` before continuing. Only the VM simulation needs the following block:
 
 ```sh
 ffmpeg -v error -y -i tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a \
@@ -92,18 +95,27 @@ This smoke checks `neighborhood` from the fixture transcript. After it passes, r
 Use a quiet room, built-in mic, normal speaker volume, and no headphones except for the AS4 control. Use a dedicated test profile or disposable macOS account; the script keeps existing data so retention settings persist. Do not export real calls. First-time signing and permissions are in `tools/uitest/README.md`. Do not use the release bundle or retry its expired trial. Run the target/harness setup above before these commands; it builds both `aec-offline` and `export-take`. The offline commands need the cached `ggml-base.bin` at `$model`; if absent, use the model setup in `tools/uitest/README.md` before running them.
 
 ```sh
-umask 077
-npm ci
-# Only for a fresh per-clone target; this builds libs, not a release app:
-TAURI_CONFIG='{"bundle":{"macOS":{"frameworks":[]}}}' cargo build --locked --release --manifest-path src-tauri/Cargo.toml --lib
-stamp="$spike/host-debug-build-start"
-touch "$stamp"
-APPLE_SIGNING_IDENTITY='Scribular Local Dev' npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json || exit 1
-app=$(find "$CARGO_TARGET_DIR/debug" -name Scribular.app -newer "$stamp" -print -quit)
-case "$app" in *.app) printf '%s\n' "$app";; *) exit 1;; esac
-export SCRIBULAR_SKIP_LICENSE=1
-swift run --package-path tools/uitest uitest doctor --no-prompt --app "$app"
+build_host_debug() {
+  unset app
+  umask 077
+  npm ci || return 1
+  # Only for a fresh per-clone target; this builds libs, not a release app:
+  TAURI_CONFIG='{"bundle":{"macOS":{"frameworks":[]}}}' cargo build --locked --release --manifest-path src-tauri/Cargo.toml --lib || return 1
+  stamp="$spike/host-debug-build-start"
+  touch "$stamp" || return 1
+  APPLE_SIGNING_IDENTITY='Scribular Local Dev' npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json || return 1
+  app=$(find "$CARGO_TARGET_DIR/debug" -name Scribular.app -newer "$stamp" -print -quit) || return 1
+  case "$app" in
+    *.app) printf '%s\n' "$app" ;;
+    *) printf 'No fresh debug Scribular.app found in %s/debug\n' "$CARGO_TARGET_DIR" >&2; return 1 ;;
+  esac
+  export SCRIBULAR_SKIP_LICENSE=1
+  swift run --package-path tools/uitest uitest doctor --no-prompt --app "$app"
+}
+build_host_debug
 ```
+
+If the build or doctor fails, correct the error and rerun `build_host_debug` before starting Scribular.
 
 For one-time profile setup, start `SCRIBULAR_SKIP_LICENSE=1 "$app/Contents/MacOS/scribular"` from a terminal. Finish onboarding, allow Microphone and Screen & System Audio Recording, and enable Settings → Recording → Audio recording → On. Play the fixture with `/usr/bin/afplay tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` in a second terminal. On the Record screen, click `On a call`, dismiss the first-use explainer with `Choose an app to try recording` if shown, and choose `afplay` while it plays. Confirm the Record screen shows `App: afplay`, stop playback, and quit Scribular. The script uses that saved button to reopen the picker, then checks that the newly started process is selectable. The signed debug *bundle* uses the regular database path and account; the `tauri dev` path/account are different. The exporter opens the existing SQLCipher database read-only, may request Keychain access on the host (approve only for this test), never prints the key, and exports per-source PCM plus timestamped source segments. Use fresh output directory names. `latest` is safe only with no other sessions being recorded on that profile; otherwise use the exact session ID.
 
