@@ -55,6 +55,17 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
+### Sonora AEC acceptance
+
+Use the signed debug bundle built above. AS5 uses the Accessibility Stop action; `sonora-aec-on-call.uitest` is the older click-stop smoke, not the acceptance run.
+
+```sh
+env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-on-call-ax-stop.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app" --expect-aec on --pace 2s
+SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app" --expect-aec off
+```
+
+After the UI steps pass, `--expect-aec on` requires `on (on_call)` followed by a stop with positive render frames fed. `--expect-aec off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from this run count; a missing log or missing evidence fails the run even if the UI steps passed. For the AS5 demo, add `--record <name> --record-dir "$CARGO_TARGET_DIR/verify/recordings"` to the same command.
+
 ### Host llama-server (VM)
 
 Summaries on the VM's CPU are slow. A `remote-llm` test build sends summary generation to a `llama-server` on the host instead; tokenizing, prompt format, context (8192) and sampling stay the same as on-device. Shipping builds never contain this path.
@@ -123,7 +134,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |
 | `<step> timeout 300s` | End a `launch`, `click`, `pick-app`, `expect`, `expect-not`, `expect-clipboard-matches`, `expect-status-item`, `expect-notification` or `close-window` step with this to retry it for that long instead of the default 10s (e.g. while a model downloads). `pick-app` reports the last failure and attempt count if it times out. |
 | `launch-with-env`, `click-child`, `expect-disabled` or `expect-playhead` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
-| `press`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled control or verified input. |
+| `press`, `press-unscoped`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled control or verified input. |
 | `drop-file`, `paste-file-path`, `type-file-path` step `timeout 30s` | Override the retry window for transient focus or Finder delays. |
 | `expect-slider "Blur" above 0 [timeout 30s]` | Assert a named Accessibility slider's numeric value is strictly `above` or `below` a threshold. Logs the actual value. |
 | `close-window` | Click the front window's close control. |

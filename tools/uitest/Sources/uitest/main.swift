@@ -56,7 +56,7 @@ private func runCLI() -> Int32 {
     let cli: UITestOptions
     do { cli = try UITestOptions.parse(args) }
     catch {
-        print("usage: uitest <script> [--app <path to .app>] [--record <name>] [--record-dir <dir>] [--pace <duration>] [--lock-timeout <duration>] [--no-trust]")
+        print("usage: uitest <script> [--app <path to .app>] [--record <name>] [--record-dir <dir>] [--pace <duration>] [--lock-timeout <duration>] [--no-trust] [--expect-aec on|off]")
         print("argument error: \(error.localizedDescription)")
         return 2
     }
@@ -197,8 +197,21 @@ private func runCLI() -> Int32 {
             llmHonoured = false
         }
     }
-    let recordingSaved = finalizeOnce(passed && llmHonoured ? "pass" : "fail", duration: duration)
-    return passed && llmHonoured && recordingSaved ? 0 : 1
+    var aecConfirmed = true
+    if let expectation = cli.aecExpectation, passed {
+        let logURL = runDir.appendingPathComponent("app.log")
+        if let failure = expectation.failure(in: try? Data(contentsOf: logURL),
+                                             fileID: HostLLM.LogMark(at: appLogSource)?.fileID,
+                                             since: appLogBefore) {
+            print("FAIL --expect-aec \(expectation.rawValue): \(failure) (\(logURL.path))")
+            aecConfirmed = false
+        } else {
+            print("PASS --expect-aec \(expectation.rawValue) (\(logURL.path))")
+        }
+    }
+    let runPassed = passed && llmHonoured && aecConfirmed
+    let recordingSaved = finalizeOnce(runPassed ? "pass" : "fail", duration: duration)
+    return runPassed && recordingSaved ? 0 : 1
 }
 
 private let appLogSource = FileManager.default.homeDirectoryForCurrentUser
