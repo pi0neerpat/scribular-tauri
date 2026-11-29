@@ -1,4 +1,5 @@
 # AS6: run with SCRIBULAR_AEC=0; app.log must show both off (in_room) and off (disabled_by_env).
+# expect-aec off
 launch
 expect "Welcome to Scribular"
 key escape

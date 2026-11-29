@@ -8,6 +8,22 @@ public func aecLaunchEnvironment(_ environment: [String: String]) -> [String: St
 public enum AECLogExpectation: String {
     case on, off
 
+    public static func required(by script: String, cli: Self?) throws -> Self? {
+        var declared: Self?
+        for line in script.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.starts(with: ["#", "expect-aec"]) else { continue }
+            guard fields.count == 3, let value = Self(rawValue: String(fields[2])), declared == nil else {
+                throw UITestOptionsError("use at most one '# expect-aec on|off' directive")
+            }
+            declared = value
+        }
+        if let declared, let cli, declared != cli {
+            throw UITestOptionsError("--expect-aec conflicts with the scenario's required AEC mode")
+        }
+        return declared ?? cli
+    }
+
     public func failure(in snapshot: Data?, fileID: Int?, since before: HostLLM.LogMark?) -> String? {
         guard let snapshot else { return "app.log missing or unreadable: cannot confirm AEC" }
         let log = HostLLM.currentRun(snapshot, fileID: fileID, since: before)

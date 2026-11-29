@@ -43,3 +43,14 @@ private func stop(fed: String) -> String {
     #expect(throws: UITestOptionsError.self) { try UITestOptions.parse(["scenario.uitest", "--expect-aec", "auto"]) }
     #expect(throws: UITestOptionsError.self) { try UITestOptions.parse(["scenario.uitest", "--expect-aec", "on", "--expect-aec", "off"]) }
 }
+
+@Test func scenarioAecRequirementCannotBeOmittedOrOverridden() throws {
+    let script = "# AS6\n# expect-aec off\nlaunch\nquit\n"
+    #expect(try AECLogExpectation.required(by: script, cli: nil) == .off)
+    #expect(try AECLogExpectation.required(by: script, cli: .off) == .off)
+    #expect(throws: UITestOptionsError.self) { try AECLogExpectation.required(by: script, cli: .on) }
+    #expect(throws: UITestOptionsError.self) { try AECLogExpectation.required(by: script + "# expect-aec off\n", cli: nil) }
+    #expect(throws: UITestOptionsError.self) { try AECLogExpectation.required(by: "# expect-aec auto\n", cli: nil) }
+    #expect(try AECLogExpectation.required(by: "launch\nquit\n", cli: .on) == .on)
+    #expect(try AECLogExpectation.required(by: "launch\nquit\n", cli: nil) == nil)
+}

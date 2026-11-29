@@ -72,9 +72,11 @@ private func runCLI() -> Int32 {
     if let value = cli.appPath { appPath = URL(fileURLWithPath: value) }
 
     let steps: [Step]
+    let aecExpectation: AECLogExpectation?
     do {
         let source = try String(contentsOf: URL(fileURLWithPath: cli.scriptPath), encoding: .utf8)
         steps = try parseScript(source)
+        aecExpectation = try AECLogExpectation.required(by: source, cli: cli.aecExpectation)
     } catch let error as ScriptError {
         print("parse error line \(error.line): \(error.message)")
         return 2
@@ -198,7 +200,7 @@ private func runCLI() -> Int32 {
         }
     }
     var aecConfirmed = true
-    if let expectation = cli.aecExpectation, passed {
+    if let expectation = aecExpectation, passed {
         let logURL = runDir.appendingPathComponent("app.log")
         if let failure = expectation.failure(in: try? Data(contentsOf: logURL),
                                              fileID: HostLLM.LogMark(at: appLogSource)?.fileID,

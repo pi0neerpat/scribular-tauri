@@ -57,14 +57,14 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-aft
 
 ### Sonora AEC acceptance
 
-Use the signed debug bundle built above. AS5 uses the Accessibility Stop action; `sonora-aec-on-call.uitest` is the older click-stop smoke, not the acceptance run.
+Use the signed debug bundle built above. Both AS5 scripts use the Accessibility Stop action.
 
 ```sh
-env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-on-call-ax-stop.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app" --expect-aec on --pace 2s
-SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app" --expect-aec off
+env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-on-call-ax-stop.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app" --pace 2s
+SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$CARGO_TARGET_DIR/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$CARGO_TARGET_DIR/debug/bundle/macos/Scribular.app"
 ```
 
-After the UI steps pass, `--expect-aec on` requires `on (on_call)` followed by a stop with positive render frames fed. `--expect-aec off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from this run count; a missing log or missing evidence fails the run even if the UI steps passed. For the AS5 demo, add `--record <name> --record-dir "$CARGO_TARGET_DIR/verify/recordings"` to the same command.
+The scripts declare `# expect-aec on` or `# expect-aec off`, so they check the log even without the `--expect-aec` flag. `on` requires `on (on_call)` followed by a stop with positive render frames fed. `off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from this run count; a missing log or missing evidence fails the run even if the UI steps passed. For the AS5 demo, add `--record <name> --record-dir "$CARGO_TARGET_DIR/verify/recordings"` to the same command.
 
 ### Host llama-server (VM)
 

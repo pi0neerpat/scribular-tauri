@@ -1,4 +1,5 @@
 # AS5: run with default AEC, then check app.log for on (on_call) and positive render frames fed.
+# expect-aec on
 launch
 expect "Welcome to Scribular"
 key escape
@@ -22,7 +23,7 @@ play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
 click "Start recording"
 expect "Stop"
 wait 35s
-click "Stop"
+press-unscoped "Stop"
 expect-not "Microphone level"
 stop-audio
 expect "Ask Coach to change the note" timeout 400s
