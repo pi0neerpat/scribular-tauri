@@ -67,6 +67,9 @@
   const tabs = { General: Gear, Appearance: Paintbrush, Recording: Mic, 'Keyboard Shortcuts': Keyboard, License: LicenseCard };
   type Category = keyof typeof tabs;
   const categories = Object.keys(tabs) as Category[];
+  const notifyLabel = 'Show summarization complete alert';
+  const updatesLabel = 'Check for updates automatically';
+  const telemetryLabel = 'Share anonymous usage and crash data';
   let category = $state<Category>((new URLSearchParams(location.search).get('pane') as Category) || 'General');
   let telemetryOn = $state(false);
   let telemetryKnown = $state(false);
@@ -306,8 +309,9 @@
   {#if category === 'General'}
     {#if settings}
       <Card>
-        <FormRow for="notify-summary" title="Show summarization complete alert">
-          <Switch id="notify-summary" checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
+        <!-- WebKit exposes the separate label as another AX target unless only the checkbox announces it. -->
+        <FormRow for="notify-summary" title={notifyLabel} controlNamesTitle>
+          <Switch id="notify-summary" aria-label={notifyLabel} checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
         </FormRow>
       </Card>
       {#if denied === 'notifications'}
@@ -319,8 +323,8 @@
       <div>
         <SectionLabel label="Updates" />
         <Card label="Updates">
-          <FormRow for="automatic-updates" title="Check for updates automatically" caption={`Current version: ${version || 'Loading…'}`}>
-            <Switch id="automatic-updates" checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
+          <FormRow for="automatic-updates" title={updatesLabel} caption={`Current version: ${version || 'Loading…'}`} controlNamesTitle>
+            <Switch id="automatic-updates" aria-label={updatesLabel} checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
           </FormRow>
           <FormRow>
             <span role="status">{updateStatus(update)}</span>
@@ -336,8 +340,8 @@
     <div>
       <SectionLabel label="Privacy & diagnostics" />
       <Card label="Privacy & diagnostics">
-        <FormRow for="telemetry" title="Share anonymous usage and crash data">
-          <Switch id="telemetry" checked={telemetryOn} disabled={!telemetryKnown || telemetrySaving} onchange={(e) => { telemetryOn = e.currentTarget.checked; void changeTelemetry(); }} />
+        <FormRow for="telemetry" title={telemetryLabel} controlNamesTitle>
+          <Switch id="telemetry" aria-label={telemetryLabel} checked={telemetryOn} disabled={!telemetryKnown || telemetrySaving} onchange={(e) => { telemetryOn = e.currentTarget.checked; void changeTelemetry(); }} />
         </FormRow>
         <FormRow>
           <Button onclick={copyDiagnostics}>Copy diagnostics</Button>

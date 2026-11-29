@@ -80,6 +80,16 @@ it('FormRow associates its title with the trailing control and renders the capti
   expect(target.textContent).toContain('Required');
 });
 
+it('FormRow can avoid a duplicate accessible title without breaking label clicks', () => {
+  const target = render(FormRow, { title: 'Updates', for: 'updates', controlNamesTitle: true,
+    children: snippet('<input id="updates" type="checkbox" aria-label="Updates" />') });
+  const label = target.querySelector<HTMLLabelElement>('label[aria-hidden="true"]')!;
+  const checkbox = target.querySelector<HTMLInputElement>('input[aria-label="Updates"]')!;
+  expect(checkbox.checked).toBe(false);
+  label.click();
+  expect(checkbox.checked).toBe(true);
+});
+
 it('SectionLabel renders a heading with optional trailing detail', () => {
   expect(render(SectionLabel, { label: 'Storage', detail: 'Local' }).querySelector('h3 span')?.textContent).toBe('Local');
   expect(render(SectionLabel, { label: 'Storage' }).querySelector('h3')?.textContent).toBe('Storage');

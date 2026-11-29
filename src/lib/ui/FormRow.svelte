@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { title, caption, for: control, children }: {
-    title?: string; caption?: string; for?: string; children?: Snippet;
+  let { title, caption, for: control, controlNamesTitle = false, children }: {
+    title?: string; caption?: string; for?: string; controlNamesTitle?: boolean; children?: Snippet;
   } = $props();
 </script>
 
 <div class="row">
   {#if title || caption}
     <div>
-      {#if control}<label for={control}>{title}</label>{:else if title}<div>{title}</div>{/if}
+      {#if control}<label for={control} aria-hidden={controlNamesTitle || undefined}>{title}</label>{:else if title}<div>{title}</div>{/if}
       {#if caption}<div class="caption">{caption}</div>{/if}
     </div>
   {/if}
