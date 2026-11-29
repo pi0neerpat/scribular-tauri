@@ -2,8 +2,11 @@
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-        Arc,
+        atomic::{
+            AtomicBool, AtomicUsize,
+            Ordering::{Acquire, Relaxed, Release},
+        },
+        Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
@@ -20,31 +23,44 @@ const RENDER_CAPACITY: usize = 200;
 mod tests;
 
 struct Frame {
+    span: usize,
     position: usize,
     pcm: [f32; FRAME],
 }
 
 pub(crate) struct RenderQueue {
     frames: ArrayQueue<Frame>,
+    span: AtomicUsize,
+    final_drain: Mutex<()>,
     dropped: AtomicUsize,
     active: AtomicBool,
 }
 
 impl RenderQueue {
-    /// Called after both writers join: render queued for the old span is stale.
-    pub(crate) fn clear(&self) {
+    /// Call after joining the old render writer and before starting its replacement.
+    pub(crate) fn invalidate_span(&self) {
+        self.span.fetch_add(1, Release);
         while self.frames.pop().is_some() {}
+    }
+
+    /// Only taken at shutdown, never during live processing.
+    pub(crate) fn final_drain(&self) -> MutexGuard<'_, ()> {
+        self.final_drain
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
     }
 }
 
 pub(crate) struct Render {
     queue: Arc<RenderQueue>,
+    span: usize,
     pending: Vec<f32>,
 }
 
 impl Render {
     pub(crate) fn new(queue: Arc<RenderQueue>) -> Self {
         Self {
+            span: queue.span.load(Acquire),
             queue,
             pending: Vec::with_capacity(FRAME),
         }
@@ -61,6 +77,7 @@ impl Render {
             pcm = &pcm[n..];
             if self.pending.len() == FRAME {
                 let frame = Frame {
+                    span: self.span,
                     position,
                     pcm: self.pending.as_slice().try_into().unwrap(),
                 };
@@ -134,6 +151,8 @@ impl Echo {
         echo.processor = Some(Box::new(processor));
         echo.queue = Some(Arc::new(RenderQueue {
             frames: ArrayQueue::new(RENDER_CAPACITY),
+            span: AtomicUsize::new(0),
+            final_drain: Mutex::new(()),
             dropped: AtomicUsize::new(0),
             active: AtomicBool::new(true),
         }));
@@ -164,18 +183,33 @@ impl Echo {
         }
     }
 
-    fn process(&mut self, position: usize, pcm: &mut [f32]) -> Result<(), sonora::Error> {
-        let processor = self.processor.as_mut().unwrap();
+    fn take_render(&mut self, position: usize) -> Option<Frame> {
         let queue = self.queue.as_ref().unwrap();
-        let mut output = [0.; FRAME];
+        let mut current = None;
         while let Some(render) = self.future.take().or_else(|| queue.frames.pop()) {
+            if render.span != queue.span.load(Acquire) {
+                continue;
+            }
             if render.position > position {
                 self.future = Some(render);
                 break;
             }
-            processor.process_render_f32(&[&render.pcm], &mut [&mut output])?;
-            self.fed += 1;
+            // A late frame whose slot already passed must not shift the render clock.
+            if position - render.position < FRAME {
+                current = Some(render);
+            }
         }
+        current.filter(|render| render.span == queue.span.load(Acquire))
+    }
+
+    fn process(&mut self, position: usize, pcm: &mut [f32]) -> Result<(), sonora::Error> {
+        let render = self.take_render(position);
+        let processor = self.processor.as_mut().unwrap();
+        let mut output = [0.; FRAME];
+        // Advance the render clock once per capture frame, even across gaps.
+        let input = render.as_ref().map_or(&[0.; FRAME], |frame| &frame.pcm);
+        processor.process_render_f32(&[input], &mut [&mut output])?;
+        self.fed += usize::from(render.is_some());
         processor.set_stream_delay_ms(0)?;
         #[cfg(test)]
         if self.fail_capture {
@@ -189,10 +223,6 @@ impl Echo {
         processor.process_capture_f32(&[pcm], &mut [&mut output])?;
         pcm.copy_from_slice(&output);
         Ok(())
-    }
-
-    pub(crate) fn end_span(&mut self) {
-        self.future = None;
     }
 }
 

@@ -112,11 +112,134 @@ fn as3_preserves_blocks_with_early_late_and_missing_render() {
 }
 
 #[test]
+fn ending_render_span_invalidates_queued_and_cached_frames() {
+    let mut echo = Echo::new().unwrap();
+    let queue = echo.render_queue().unwrap();
+    let mut old = Render::new(queue.clone());
+    old.push(FRAME, &[0.25; 2 * FRAME]);
+    echo.frame(0, &mut [0.0; FRAME]);
+    assert!(echo.future.is_some());
+    assert_eq!(queue.frames.len(), 1);
+
+    queue.invalidate_span();
+    assert!(queue.frames.is_empty());
+    let mut new = Render::new(queue.clone());
+    new.push(2 * FRAME, &[0.5; FRAME]);
+    echo.frame(FRAME, &mut [0.0; FRAME]);
+    assert_eq!(echo.fed, 0);
+    echo.frame(2 * FRAME, &mut [0.0; FRAME]);
+    assert_eq!((echo.processed, echo.fed), (3, 1));
+}
+
+#[test]
+fn render_overflow_and_late_frames_match_explicit_silence() {
+    let mut echo = Echo::new().unwrap();
+    let queue = echo.render_queue().unwrap();
+    let mut render = Render::new(queue.clone());
+    let mut reference = Echo::new().unwrap();
+    let mut reference_render = Render::new(reference.render_queue().unwrap());
+    let speech = speech();
+    let start = 10;
+    let lost = 3;
+    let end = start + lost + RENDER_CAPACITY;
+    for i in 0..speech.len() / FRAME {
+        if i == start {
+            // The slot has already passed when this old frame arrives.
+            render.push(0, &[0.75; FRAME]);
+        }
+        if i == start + lost {
+            render.push(start * FRAME, &speech[start * FRAME..end * FRAME]);
+            assert_eq!(queue.dropped.load(Relaxed), lost);
+        }
+        let frame = &speech[i * FRAME..(i + 1) * FRAME];
+        let expected = if i < start + lost {
+            &[0.0; FRAME]
+        } else {
+            frame
+        };
+        if i >= end {
+            render.push(i * FRAME, frame);
+        }
+        reference_render.push(i * FRAME, expected);
+        let mut mic = [0.0; FRAME];
+        if i >= start + lost + 8 {
+            let delayed = &speech[(i - 8) * FRAME..(i - 7) * FRAME];
+            for (mic, &render) in mic.iter_mut().zip(delayed) {
+                *mic = 0.4 * render;
+            }
+        }
+        let mut explicit = mic;
+        echo.frame(i * FRAME, &mut mic);
+        reference.frame(i * FRAME, &mut explicit);
+        assert_eq!(mic, explicit, "capture frame {i}");
+    }
+    assert_eq!(reference.fed - echo.fed, start + lost);
+}
+
+#[test]
+fn closed_mic_drain_uses_render_published_during_shutdown() {
+    let echo = Echo::new().unwrap();
+    let queue = echo.render_queue().unwrap();
+    let store = Arc::new(
+        Store::open(
+            std::path::Path::new(":memory:"),
+            &MemoryKeyStore::with_key([9; 32]),
+        )
+        .unwrap(),
+    );
+    let id = store
+        .create_session(&NewSession {
+            title: "Final drain".into(),
+            input_mode: InputMode::MicAndSystem,
+            prompt_id: None,
+            model_id: None,
+        })
+        .unwrap()
+        .id;
+    let (mut mic, consumer) = chunk_writer::channel_with_capacity(FRAME);
+    let (live, recv) = mpsc::channel();
+    let gate = queue.final_drain();
+    mic.push(&[0.125; FRAME]);
+    drop(mic);
+    let writer = chunk_writer::spawn(
+        store,
+        id,
+        AudioSource::Mic,
+        chunk_writer::Input {
+            format: Format {
+                sample_rate: SAMPLE_RATE,
+                channels: 1,
+            },
+            consumer,
+            timeline: Default::default(),
+            level: Default::default(),
+            align: None,
+            echo: Some(echo),
+            render: None,
+        },
+        live,
+    )
+    .unwrap();
+    assert_eq!(
+        recv.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    );
+    Render::new(queue.clone()).push(0, &[0.25; FRAME]);
+    drop(gate);
+    let (timeline, echo) = writer.join().unwrap().unwrap();
+    assert_eq!(timeline.samples, FRAME);
+    assert_eq!(echo.unwrap().fed, 1);
+}
+
+#[test]
 fn as4_in_room_and_failed_aec_save_raw_mic() {
     use crate::diag::log::{init, reset_for_tests, TEST_LOG_LOCK};
     let _guard = TEST_LOG_LOCK.lock().unwrap();
     let dir = std::env::temp_dir().join(format!("scribular-aec-test-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    if let Err(error) = fs::remove_dir_all(&dir) {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+    fs::create_dir(&dir).unwrap();
     init(&dir).unwrap();
     let store =
         Arc::new(Store::open(&dir.join("test.db"), &MemoryKeyStore::with_key([9; 32])).unwrap());

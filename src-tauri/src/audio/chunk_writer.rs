@@ -84,6 +84,7 @@ pub(crate) fn spawn(
                 render,
             } = input;
             let mut render = render.map(Render::new);
+            let capture_render = echo.as_ref().and_then(Echo::render_queue);
             let mut capture = CaptureBlocks::default();
             let mut resampler = Resampler::new(format);
             let mut seq = (timeline.samples / CHUNK_SAMPLES) as u32;
@@ -104,6 +105,11 @@ pub(crate) fn spawn(
             loop {
                 data.clear();
                 let drained = consumer.drain(&mut data);
+                if drained.closed {
+                    if let Some(render) = &capture_render {
+                        drop(render.final_drain());
+                    }
+                }
                 let has_data = !data.is_empty() || drained.dropped > 0;
                 if has_data || drained.closed {
                     if let Some(align) = if has_data { align.take() } else { None } {
@@ -199,9 +205,6 @@ pub(crate) fn spawn(
             }
             if timeline.tail.len() > saved {
                 write(&timeline.tail, &mut saved)?;
-            }
-            if let Some(echo) = &mut echo {
-                echo.end_span();
             }
             Ok((timeline, echo))
         })
