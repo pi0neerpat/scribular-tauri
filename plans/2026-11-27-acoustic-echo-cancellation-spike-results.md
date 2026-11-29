@@ -54,6 +54,18 @@ python3 "$spike/sweep.py" "$CARGO_TARGET_DIR/release/aec-offline" "$model" \
 
 The aggregate is in `spike/as2-simulated-final.log`; per-take cells are in `spike/simulated-final/metrics.csv`. The standalone harness release profile is for meaningful CPU timing; **the Scribular app bundle is always debug**.
 
+## VM recording controls and demo follow-up
+
+On November 28, 2026, the signed debug bundle launched with `SCRIBULAR_SKIP_LICENSE=1` and the `On a call` control was reachable. App source enumeration was intermittent: one probe showed “Listing app audio sources timed out” with an empty dynamic list; a second probe selected `afplay` and observed `App: afplay` using `pick-call-app`, which retries via Refresh on a source-list timeout. The retained test profile opened the picker directly without the first-use explainer. The earlier Keychain search error did not recur; automatic trust succeeded without a prompt.
+
+To reproduce the reachability check after setting `spike` as above and `app` as below, run:
+
+```sh
+SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest "$spike/build-call-picker.uitest" --app "$app"
+```
+
+The probe plays a loop so `afplay` appears in the picker but never presses Start. This is not a capture, transcript, or AEC verification. For a clean-profile demo, start from `tools/uitest/scenarios/system-audio-smoke-57s.uitest`: use the first-use explainer step only if that dialog is present, select `afplay` while the short clip loops, then start the single 57-second fixture before pressing Start. Assert `neighborhood` from the fixture transcript before recording a happy-path demo. Keep the demo and its screenshot separate from the simulated AS2 measurements.
+
 ## Producer verification still needed on host Mac
 
 Use a quiet room, built-in mic, normal speaker volume, and no headphones except for the AS4 control. Use a dedicated test profile or disposable macOS account; the script keeps existing data so retention settings persist. Do not export real calls. First-time signing and permissions are in `tools/uitest/README.md`. Do not use the release bundle or retry its expired trial.
