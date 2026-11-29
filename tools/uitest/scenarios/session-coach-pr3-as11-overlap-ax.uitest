@@ -30,7 +30,8 @@ wait 2s
 click "Send" in "Session Coach"
 key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s
 expect-status-item "Scribular — Recording"
-wait 45s
+# Let the 57.309s fixture finish before stopping the recording.
+wait 60s
 key ctrl+option+cmd+r
 expect-status-item "Scribular"
 stop-audio

@@ -98,8 +98,17 @@ final class AXDriver: Driver {
             return nil
         case .press(let label, let within):
             try answerKeychainPrompt()
-            let element = try resolve(label, index: nil, within: within)
-            if attribute(element, kAXEnabledAttribute) as? Bool == false { throw .retryable("disabled") }
+            let matches = try scopedMatches(label, within: within)
+            let element: AXUIElement
+            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
+                var actions: CFArray?
+                return AXUIElementCopyActionNames($0, &actions) == .success
+                    && (actions as? [String])?.contains(kAXPressAction) == true
+            }) {
+            case .found(let value): element = value
+            case .none: throw .retryable("no enabled AXPress match for \"\(label)\"")
+            case .ambiguous(let count): throw .fatal("ambiguous: \(count) enabled AXPress matches for \"\(label)\"")
+            }
             guard AXUIElementPerformAction(element, kAXPressAction as CFString) == .success else {
                 throw .retryable("could not press \"\(label)\" via Accessibility")
             }
@@ -635,7 +644,7 @@ final class AXDriver: Driver {
         frame(of: element) != nil && labelValues(element).contains { $0.localizedCaseInsensitiveContains(label) }
     }
 
-    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
+    private func scopedMatches(_ label: String, within: String?) throws(DriverError) -> [AXUIElement] {
         var elements = allElements()
         if let within {
             let labelled = elements.filter { matches($0, exact: within) }
@@ -651,8 +660,11 @@ final class AXDriver: Driver {
             }
             elements = Array(allElements(from: scope).dropFirst())
         }
-        let candidates = elements.filter { matches($0, exact: label) }
-        switch pick(candidates, index: index) {
+        return elements.filter { matches($0, exact: label) }
+    }
+
+    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
+        switch pick(try scopedMatches(label, within: within), index: index) {
         case .found(let value): return value
         case .none: throw .retryable("not found")
         case .ambiguous(let count): throw .fatal("ambiguous: \(count) matches for \"\(label)\" — add index N or in \"…\"")
