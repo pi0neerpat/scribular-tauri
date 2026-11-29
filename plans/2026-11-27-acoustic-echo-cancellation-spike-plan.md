@@ -1,13 +1,13 @@
 # Spike plan: acoustic echo cancellation for "On a call" mode
 
-Date: 2026-11-27. Type: test spike. No product code is merged, nothing is committed from the spike branch.
+Date: 2026-11-27. Type: test spike. Only plans/docs are committed. See the [decision note](2026-11-27-acoustic-echo-cancellation-spike-results.md) for findings and host steps.
 
 ## Problem
 
 Without headphones the mic ("You") picks up the selected app's audio ("Client") from the Mac speakers. Each
 source is transcribed on its own, so the transcript shows near-duplicate lines at the same timestamp (for
-example 1:55 "You" and 1:55 "Client"). The saved mixed WAV does not sound doubled, so the damage is in the
-transcript, not the recording.
+example 1:55 "You" and 1:55 "Client"). Patrick's November 28, 2026 physical-Mac baseline also heard the client
+doubled in the saved mixed WAV. Transcription-only AEC would not fix that recording symptom.
 
 Question: can we remove speaker bleed from the mic stream before transcription, reliably, in real time, on
 macOS, without new risk to capture?
