@@ -2,8 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 const listen = vi.fn();
+const onDragDropEvent = vi.fn();
+const outerSize = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
+vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent }) }));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ outerSize }),
+}));
 
 const {
   accessDenied,
@@ -20,6 +26,7 @@ const {
   installUpdate,
   deniedPrivacy,
   onHeartbeat,
+  onFileDrop,
   onSessionSegments,
   onUpdateState,
   requestSessionAudio,
@@ -32,6 +39,8 @@ describe('api', () => {
   beforeEach(() => {
     invoke.mockReset();
     listen.mockReset();
+    onDragDropEvent.mockReset();
+    outerSize.mockReset().mockResolvedValue({ width: 1360, height: 1120 });
   });
 
   it('appVersion invokes app_version', async () => {
@@ -71,6 +80,27 @@ describe('api', () => {
     expect(name).toBe('app://heartbeat');
     cb({ payload: { seq: 3 } });
     expect(seen).toEqual([3]);
+  });
+
+  it.each([
+    ['Macintosh', { x: 323, y: 329 }, false],
+    ['Windows', { x: 646, y: 594 }, false],
+    ['Macintosh', { x: 323, y: 297 }, true],
+  ])('maps a %s drop at %j (failed measurement: %s)', async (userAgent, position, failed) => {
+    vi.stubGlobal('navigator', { userAgent });
+    vi.stubGlobal('window', { devicePixelRatio: 2, innerHeight: 528 });
+    try {
+      if (failed) outerSize.mockRejectedValueOnce(new Error('measurement unavailable'));
+      const unlisten = vi.fn();
+      onDragDropEvent.mockResolvedValue(unlisten);
+      const seen = vi.fn();
+      expect(await onFileDrop(seen)).toBe(unlisten);
+      const [[emit]] = onDragDropEvent.mock.calls;
+      emit({ payload: { type: 'drop', position, paths: ['fixture.png'] } });
+      expect(seen).toHaveBeenCalledWith({ type: 'drop', x: 323, y: 297, paths: ['fixture.png'] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('subscribes to session coach results before invoking start', async () => {

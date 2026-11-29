@@ -38,6 +38,20 @@ pub trait SystemAudio: Send + Sync {
 
 pub struct AudioCapCli {
     path: PathBuf,
+    source_list_timeout: Duration,
+}
+
+const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(debug_assertions)]
+const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(12);
+
+#[cfg(debug_assertions)]
+fn source_list_timeout(slow_audio_list: Option<&str>) -> Duration {
+    if slow_audio_list == Some("1") {
+        UITEST_SOURCE_LIST_TIMEOUT
+    } else {
+        SOURCE_LIST_TIMEOUT
+    }
 }
 
 /// How long `open` waits for the CLI to fail on a TCC refusal before
@@ -53,6 +67,15 @@ impl AudioCapCli {
             .ok_or_else(|| std::io::Error::other("executable has no parent directory"))?;
         Ok(Self {
             path: dir.join("AudioCapCLI"),
+            // Slow VM starts can exceed the normal budget; keep shipping behavior unchanged.
+            #[cfg(debug_assertions)]
+            source_list_timeout: source_list_timeout(
+                std::env::var("SCRIBULAR_UITEST_SLOW_AUDIO_LIST")
+                    .ok()
+                    .as_deref(),
+            ),
+            #[cfg(not(debug_assertions))]
+            source_list_timeout: SOURCE_LIST_TIMEOUT,
         })
     }
 
@@ -80,7 +103,7 @@ impl AudioCapCli {
                 let mut text = Vec::new();
                 stderr.read_to_end(&mut text).map(|_| text)
             });
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + self.source_list_timeout;
             let status = (|| loop {
                 check_cancel(cancel)?;
                 if let Some(status) = child.try_wait()? {
@@ -333,6 +356,7 @@ mod tests {
             fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700)).unwrap();
             AudioCapCli {
                 path: self.0.clone(),
+                source_list_timeout: SOURCE_LIST_TIMEOUT,
             }
         }
     }
@@ -426,6 +450,7 @@ mod tests {
         let fixture = FakeHelper::new("list");
         let cli = AudioCapCli {
             path: fixture.0.clone(),
+            source_list_timeout: SOURCE_LIST_TIMEOUT,
         };
         assert!(cli
             .list_apps()
@@ -472,6 +497,17 @@ mod tests {
         }
     }
 
+    #[cfg(all(unix, debug_assertions))]
+    #[test]
+    fn uitest_budget_allows_slow_source_discovery() {
+        let fixture = FakeHelper::new("slow-list");
+        let mut cli = fixture.cli("#!/bin/sh\nsleep 4\nprintf 'Fixture|16000 Hz, 1 ch|\\n'\n");
+        assert_eq!(source_list_timeout(None), SOURCE_LIST_TIMEOUT);
+        assert_eq!(source_list_timeout(Some("0")), SOURCE_LIST_TIMEOUT);
+        cli.source_list_timeout = source_list_timeout(Some("1"));
+        assert_eq!(cli.list_apps().unwrap()[0].name, "Fixture");
+    }
+
     /// Opt-in native check: needs audio-capture permission and an output device.
     #[cfg(target_os = "macos")]
     #[test]
@@ -494,6 +530,7 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         let cli = AudioCapCli {
             path: root.join("binaries/AudioCapCLI-aarch64-apple-darwin"),
+            source_list_timeout: SOURCE_LIST_TIMEOUT,
         };
         let (sink, mut consumer) = super::super::ring::ring(1 << 20);
         let capture = cli.open("afplay", sink, &AtomicBool::new(false)).unwrap();

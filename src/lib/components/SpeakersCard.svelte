@@ -127,10 +127,10 @@
 <style>
   .speaker { border-left: 4px solid; padding: .5rem; margin: .5rem 0; }
   .speaker label { display: flex; gap: .5rem; }
-  .color-0 { border-color: #5973d9; color: #263d9d; }
-  .color-1 { border-color: #bc5e6f; color: #8b2f40; }
-  .color-2 { border-color: #4b9971; color: #286b49; }
-  .color-3 { border-color: #c28c31; color: #805916; }
-  .color-4 { border-color: #8964bc; color: #60418c; }
-  .transcript p { border-left: 3px solid; padding-left: .5rem; }
+  .color-0 { border-color: #5973d9; }
+  .color-1 { border-color: #bc5e6f; }
+  .color-2 { border-color: #4b9971; }
+  .color-3 { border-color: #c28c31; }
+  .color-4 { border-color: #8964bc; }
+  .transcript p { border-left-width: 3px; border-left-style: solid; padding-left: .5rem; }
 </style>

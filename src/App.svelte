@@ -9,7 +9,7 @@
   import ThemeBackground from './lib/components/ThemeBackground.svelte';
   import QuitConfirm from './lib/components/QuitConfirm.svelte';
   import { appSettings } from './lib/app-settings';
-  import { effectiveAppearance, startAppearance } from './lib/appearance-store';
+  import { effectiveAppearance, pictureUnavailable, PICTURE_UNAVAILABLE, startAppearance } from './lib/appearance-store';
   import { navigation, navigationDisabled, navigationLockedBy, type AppView } from './lib/navigation';
   import { downloadModels, modelsStatus, onModelsProgress, setMainWindowVisible } from './lib/api';
   import { mergeSnapshot } from './lib/models';
@@ -373,13 +373,25 @@
   });
 </script>
 
+<div class="theme-window" style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
+  style:--theme-text={$effectiveAppearance.text} style:--theme-surface={$effectiveAppearance.tint}
+  style:--theme-accent={$effectiveAppearance.accent} style:--theme-record={$effectiveAppearance.record}>
+  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
+  {#if $pictureUnavailable}
+    <p class="theme-paper" role="alert">{PICTURE_UNAVAILABLE}
+      <button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</button>
+    </p>
+  {/if}
 {#if typeof gate === 'object'}
+  <div class="theme-paper">
   <LockedScreen reason={gate.locked} />
+  {#if error}<p role="alert">{error}</p>{/if}
+  </div>
 {:else if gate === 'open'}
 <main>
-  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
   <header data-tauri-drag-region><span data-tauri-drag-region>Scribular</span></header>
   {#if quitIntent}<QuitConfirm restart={quitIntent === 'restart'} close={() => (quitIntent = null)} />{/if}
+  <div class="theme-paper">
   <UpdateAlert recording={recording || !recordingKnown} />
   {#if notice}
     <p role="status">
@@ -395,6 +407,7 @@
   {:else}
     <p>Loading…</p>
   {/if}
+  </div>
   <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onLicense={openLicense} onSessionsChanged={sessionsChanged}>
     <!-- Keep the recorder mounted so its progress survives navigation. -->
     <div hidden={view !== 'record'}><RecordView bind:this={recordView}
@@ -413,11 +426,13 @@
     {#if view === 'styles'}<NoteStyles bind:this={noteStyles} />{/if}
   </SessionHistory>
   <WelcomeSheet bind:this={welcome} bind:open={welcomeOpen} suspended={!!quitIntent} />
+  <footer class="theme-paper">
   {#if tipLoadFailed}
     <p role="alert">Couldn’t check whether to show the first-note tip. <button onclick={loadFirstNoteTip}>Retry</button></p>
   {/if}
   <p>Heartbeat: {beats}</p>
   {#if error && version}<p role="alert">{error}</p>{/if}
+  </footer>
 </main>
 {#if coach}
   <NoteStyleCoach target={coach} availability={coachAvailability} onClose={() => closeCoach()}
@@ -431,8 +446,11 @@
   />
 {/if}
 {:else if error}
-  <p role="alert">{error}</p>
+  <p class="theme-paper" role="alert">{error}</p>
 {/if}
+</div>
 <style>
-  header { height: 30px; line-height: 30px; padding-left: 70px; user-select: none; }
+  header { height: 30px; line-height: 30px; padding-left: 70px; user-select: none; background: var(--theme-surface); }
+  main > .theme-paper, footer, .theme-window > .theme-paper { padding: .5rem 1rem; }
+  main > .theme-paper, footer { margin-block: .75rem; }
 </style>

@@ -1,0 +1,27 @@
+# AS10: the failed save leaves the saved appearance unchanged; retrying saves Sage.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+click "Settings"
+click "Appearance"
+expect "Appearance mode"
+click "Scribular V1"
+# WebKit exposes the static label first and the actual pop-up button second.
+expect-disabled "Appearance mode" index 2
+screenshot "v1-settings"
+hold-fixture-database-writer
+click "Sage" in "Theme"
+expect "Could not save Appearance. Try again." timeout 30s
+expect-disabled "Appearance mode" index 2
+screenshot "failed-save-settings"
+release-fixture-database-writer
+click "Sage" in "Theme"
+expect-not "Could not save Appearance. Try again."
+expect "Automatic"
+screenshot "sage-settings"
+close-window
+expect "Start recording"
+screenshot "sage-record"
+quit

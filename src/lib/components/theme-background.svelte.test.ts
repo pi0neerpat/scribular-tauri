@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { get } from 'svelte/store';
 import ThemeBackground from './ThemeBackground.svelte';
-import { appearanceError, PICTURE_UNAVAILABLE } from '../appearance-store';
+import { pictureUnavailable } from '../appearance-store';
 import type { Background } from '../types/Background';
 
 let frames = 0;
@@ -77,7 +77,7 @@ it('never starts the frame loop without a 2D context', () => {
 });
 
 it('tells the user when the owned picture cannot be shown, but not for a stale picture', () => {
-  appearanceError.set(null);
+  pictureUnavailable.set(false);
   // Keep the first picture's error handler: {#key} removes it with the old <img>.
   const handlers = new Map<EventTarget, EventListener>();
   const add = HTMLImageElement.prototype.addEventListener;
@@ -96,11 +96,11 @@ it('tells the user when the owned picture cannot be shown, but not for a stale p
   old.dispatchEvent(new Event('error'));
   flushSync();
   expect(target.querySelector('img')?.getAttribute('src')).toBe('scribular-bg://localhost/def456');
-  expect(get(appearanceError)).toBeNull();
+  expect(get(pictureUnavailable)).toBe(false);
   target.querySelector('img')!.dispatchEvent(new Event('error'));
   flushSync();
   expect(target.querySelector('img')).toBeNull();
-  expect(get(appearanceError)).toBe(PICTURE_UNAVAILABLE);
+  expect(get(pictureUnavailable)).toBe(true);
   unmount(app);
 });
 
@@ -115,6 +115,11 @@ it('shows bundled and owned pictures from allowed sources and falls back to soli
   props.background = 'linen';
   flushSync();
   expect(target.querySelector('img')?.getAttribute('src')).toMatch(/linen.*\.jpg$/);
+  pictureUnavailable.set(false);
+  target.querySelector('img')!.dispatchEvent(new Event('error'));
+  flushSync();
+  expect(target.querySelector('img')).toBeNull();
+  expect(get(pictureUnavailable)).toBe(false);
   props.background = 'none';
   flushSync();
   expect(target.querySelector('img, canvas')).toBeNull();

@@ -21,10 +21,14 @@ public enum Command: Equatable {
     case clickChild(index: Int, within: String)
     case expectPlayhead(slider: String, within: String)
     case expectDisabled(label: String, index: Int?)
+    case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
+    case typeFilePath(String)
+    case pasteFilePath(String)
+    case dropFile(path: String, on: String)
     case key(KeyCombo)
     case claimHotkey(KeyCombo)
     case expect(String)
@@ -50,11 +54,21 @@ public enum Command: Equatable {
     case observeNoNotification(String, seconds: Double)
     case holdFixtureDatabaseWriter
     case releaseFixtureDatabaseWriter
+    case fixtureBackground(hide: Bool)
     case dockClick(String)
     case play(path: String, loop: Bool)
     case stopAudio
     case quit
     case forceQuit
+    case waitForAppExit
+}
+
+public enum SliderComparison: String {
+    case above, below
+
+    public func matches(_ actual: Double, _ expected: Double) -> Bool {
+        self == .above ? actual > expected : actual < expected
+    }
 }
 
 public struct Step: Equatable {
@@ -180,6 +194,18 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "type":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: type \"text\"") }
             command = .type(value)
+        case "type-file-path":
+            guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: type-file-path \"path\"") }
+            command = .typeFilePath(path)
+        case "paste-file-path":
+            guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: paste-file-path \"path\"") }
+            command = .pasteFilePath(path)
+        case "drop-file":
+            guard args.count == 3, let path = quoted(args[0]), !path.isEmpty,
+                  !args[1].quoted, args[1].text == "on", let label = quoted(args[2]), !label.isEmpty else {
+                throw fail("usage: drop-file \"path\" on \"label\"")
+            }
+            command = .dropFile(path: path, on: label)
         case "key", "claim-hotkey":
             guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) cmd+shift+s") }
             let parts = args[0].text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
@@ -194,6 +220,13 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
+        case "expect-slider":
+            guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
+                  !args[1].quoted, let comparison = SliderComparison(rawValue: args[1].text),
+                  !args[2].quoted, let value = Double(args[2].text), value.isFinite else {
+                throw fail("usage: expect-slider \"label\" above|below number")
+            }
+            command = .expectSlider(label: label, comparison: comparison, value: value)
         case "expect-clipboard-matches":
             guard args.count == 1, let prefix = quoted(args.first), !prefix.isEmpty else {
                 throw fail("usage: expect-clipboard-matches \"text prefix\"")
@@ -217,6 +250,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "hold-fixture-database-writer", "release-fixture-database-writer":
             guard args.isEmpty else { throw fail("usage: \(first.text)") }
             command = first.text == "hold-fixture-database-writer" ? .holdFixtureDatabaseWriter : .releaseFixtureDatabaseWriter
+        case "inspect-fixture-background", "hide-fixture-background":
+            guard args.isEmpty else { throw fail("usage: \(first.text)") }
+            command = .fixtureBackground(hide: first.text == "hide-fixture-background")
         case "observe-no-notification":
             guard args.count == 2, let text = quoted(args[0]), !text.isEmpty, !args[1].quoted else {
                 throw fail("usage: observe-no-notification \"text\" 3s")
@@ -270,6 +306,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "force-quit":
             guard args.isEmpty else { throw fail("usage: force-quit") }
             command = .forceQuit
+        case "wait-for-app-exit":
+            guard args.isEmpty else { throw fail("usage: wait-for-app-exit") }
+            command = .waitForAppExit
         case "close-window", "handle-keychain", "quit":
             guard args.isEmpty else { throw fail("unexpected argument: \(args[0].text)") }
             command = first.text == "close-window" ? .closeWindow : first.text == "handle-keychain" ? .handleKeychain : .quit
@@ -282,7 +321,8 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
-                "launch-with-env", "click-child", "expect-playhead", "expect-disabled",
+                "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
+                "drop-file", "paste-file-path", "type-file-path", "expect-slider",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

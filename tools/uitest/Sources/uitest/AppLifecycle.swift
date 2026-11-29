@@ -30,7 +30,8 @@ final class AppLifecycle {
     private var launched = false
     private var launching: LaunchResult?
     private var dataMoved = false
-    private(set) var usesFreshProfile = false
+    // A quit/relaunch keeps the profile created by this run.
+    var usesFreshProfile: Bool { dataMoved }
     private var detail: String?
 
     private let llmURL: String?
@@ -50,7 +51,6 @@ final class AppLifecycle {
                 do { _ = try moveDataDir(from: source, intoRunDir: runDir) }
                 catch { throw .fatal("could not move app data: \(error.localizedDescription)") }
                 dataMoved = true
-                usesFreshProfile = true
             }
             try linkCache(source, cache)
             do {
@@ -150,7 +150,6 @@ final class AppLifecycle {
         app = nil
         launching = nil
         launched = false
-        usesFreshProfile = false
     }
 
     /// Kills the app with no chance to clean up, like a crash, so a recording in progress is left interrupted.
@@ -163,7 +162,6 @@ final class AppLifecycle {
         app = nil
         launching = nil
         launched = false
-        usesFreshProfile = false
     }
 
     private func linkCache(_ appDataDir: URL, _ cache: URL) throws(DriverError) {

@@ -1,0 +1,65 @@
+# AS9/AS12: real App audio on a slow VM; keep model availability forced off, not audio or transcription.
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported" "SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1"
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+click "Settings"
+click "Appearance"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "tools/uitest/fixtures/busy-picture.png"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+click "Appearance mode" index 2
+wait 1s
+key down
+wait 1s
+key enter
+expect "Light"
+close-window
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Stop" timeout 30s
+screenshot "as9-light-my-theme-live-recording"
+click "Settings"
+click "Appearance"
+click "Sage" in "Theme"
+expect "Automatic"
+close-window
+expect "Stop"
+screenshot "as12-sage-recording-continues"
+wait 57s
+click "Stop"
+stop-audio
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 120s
+expect-not "Ask Coach to change the note"
+screenshot "as9-sage-saved-note-surface"
+click "Transcript"
+# Observed on this VM in the AS9/AS12 run launched at 12:43 on 2026-11-28;
+# the captured transcript began after the fixture's earlier "neighborhood" line.
+expect "seed packets" timeout 60s
+screenshot "as9-sage-saved-transcript"
+quit
+wait-for-app-exit timeout 15s
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 30s
+click "Transcript"
+expect "seed packets" timeout 60s
+quit
