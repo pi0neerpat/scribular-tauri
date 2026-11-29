@@ -71,8 +71,7 @@ it('opens on General and keeps recording and appearance controls in their panes'
   expect(target.textContent).toContain('Background picture');
   expect(target.textContent).not.toContain('Show background animation');
   [...target.querySelectorAll('button')].find((button) => button.textContent === 'Recording')!.click();
-  flushSync();
-  expect(target.textContent).toContain('Multi-speaker');
+  await vi.waitFor(() => expect(target.querySelector('legend')?.textContent).toBe('Multi-speaker'));
   unmount(app);
 });
 

@@ -24,8 +24,8 @@
   --system-card: #f5f5f7;
 }
 
-/* Dialogs inside the main window use the system palette, not the app preset. */
-:root, .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+/* Shared sheets and existing main-window dialogs use the system palette. */
+:root, [data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
   --theme-surface: var(--system-surface);
   --theme-text: var(--system-text);
   --theme-accent: AccentColor;
@@ -50,9 +50,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --theme-warning: #ffb340;
-    --theme-danger: #ff6961;
-    --theme-switch-on: #30a852;
     --system-scheme: dark;
     --system-surface: #1c1c1e;
     --system-text: #f5f5f7;
@@ -61,6 +58,11 @@
     --system-secondary-text: #98989d;
     --system-separator: #424245;
     --system-card: #2c2c2e;
+  }
+  :root, [data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+    --theme-warning: #ffb340;
+    --theme-danger: #ff6961;
+    --theme-switch-on: #30a852;
   }
 }
 
@@ -84,7 +86,7 @@ body { margin: 0; background: Canvas; color: CanvasText; }
 :where(:is(.theme-window, .theme-settings) button:is([aria-pressed='true'], [aria-current='page'], [aria-selected='true'])) {
   box-shadow: inset 0 -2px var(--focus-ink);
 }
-.theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+[data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
   color-scheme: var(--system-scheme);
   background: Canvas;
   color: CanvasText;

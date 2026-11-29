@@ -8,7 +8,7 @@
 
 <style>
   button { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--radius-control); text-align: start; background: transparent; color: var(--theme-text); box-shadow: none; }
-  button:not(:disabled):hover { background: var(--theme-card); }
+  button:not(:disabled):not(.selected):hover { background: var(--theme-card); }
   button.selected { background: var(--theme-selected-bg); border-color: var(--theme-selected-border); }
   button:disabled { opacity: .55; }
 </style>

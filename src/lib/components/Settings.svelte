@@ -236,8 +236,8 @@
 
 <section class="theme-settings" style:--theme-accent={$effectiveAppearance.accent} style:--theme-on-accent={$effectiveAppearance.onAccent}>
   <header>
-    <!-- The pressed tab already announces the pane. Keep the visual title out of tab-name lookups. -->
-    <div class="pane-title" data-tauri-drag-region aria-hidden="true">{category}</div>
+    <!-- Name the heading separately so the exact pane name still identifies the toolbar button. -->
+    <h1 class="pane-title" data-tauri-drag-region aria-label={`${category} settings`}><span aria-hidden="true">{category}</span></h1>
     <nav aria-label="Settings categories">
       {#each categories as item}
         {@const Icon = tabs[item]}
@@ -307,36 +307,34 @@
   {#if category === 'Keyboard Shortcuts'}<ShortcutsSettings />{/if}
 
   {#if category === 'General'}
-    {#if settings}
-      <Card>
-        <!-- WebKit exposes the separate label as another AX target unless only the checkbox announces it. -->
-        <FormRow for="notify-summary" title={notifyLabel} controlNamesTitle>
-          <Switch id="notify-summary" aria-label={notifyLabel} checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
+    <Card>
+      <!-- WebKit exposes the separate label as another AX target unless only the checkbox announces it. -->
+      <FormRow for="notify-summary" title={notifyLabel} controlNamesTitle>
+        <Switch id="notify-summary" aria-label={notifyLabel} checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
+      </FormRow>
+    </Card>
+    {#if denied === 'notifications'}
+      <Callout role="status" tone="warning">
+        Notifications are disabled. Allow Scribular in System Settings to show summary alerts.
+        <Button onclick={() => openPrivacySettings('notifications')}>Open System Settings</Button>
+      </Callout>
+    {/if}
+    <div>
+      <SectionLabel label="Updates" />
+      <Card label="Updates">
+        <FormRow for="automatic-updates" title={updatesLabel} caption={`Current version: ${version || 'Loading…'}`} controlNamesTitle>
+          <Switch id="automatic-updates" aria-label={updatesLabel} checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
+        </FormRow>
+        <FormRow>
+          <span role="status">{updateStatus(update)}</span>
+          <Button onclick={() => checkForUpdates().catch((e) => (error = String(e)))} disabled={update.state === 'checking' || update.state === 'downloading'}>Check for updates</Button>
+          {#if update.state === 'ready'}
+            <Button variant="primary" onclick={() => installUpdate().catch((e) => (error = String(e)))} disabled={!update.installable} title={!update.installable ? 'Finish your recording or summary first' : undefined}>Restart to update</Button>
+            {#if !update.installable}<span>Finish your recording or summary first</span>{/if}
+          {/if}
         </FormRow>
       </Card>
-      {#if denied === 'notifications'}
-        <Callout role="status" tone="warning">
-          Notifications are disabled. Allow Scribular in System Settings to show summary alerts.
-          <Button onclick={() => openPrivacySettings('notifications')}>Open System Settings</Button>
-        </Callout>
-      {/if}
-      <div>
-        <SectionLabel label="Updates" />
-        <Card label="Updates">
-          <FormRow for="automatic-updates" title={updatesLabel} caption={`Current version: ${version || 'Loading…'}`} controlNamesTitle>
-            <Switch id="automatic-updates" aria-label={updatesLabel} checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
-          </FormRow>
-          <FormRow>
-            <span role="status">{updateStatus(update)}</span>
-            <Button onclick={() => checkForUpdates().catch((e) => (error = String(e)))} disabled={update.state === 'checking' || update.state === 'downloading'}>Check for updates</Button>
-            {#if update.state === 'ready'}
-              <Button variant="primary" onclick={() => installUpdate().catch((e) => (error = String(e)))} disabled={!update.installable} title={!update.installable ? 'Finish your recording or summary first' : undefined}>Restart to update</Button>
-              {#if !update.installable}<span>Finish your recording or summary first</span>{/if}
-            {/if}
-          </FormRow>
-        </Card>
-      </div>
-    {/if}
+    </div>
     <div>
       <SectionLabel label="Privacy & diagnostics" />
       <Card label="Privacy & diagnostics">
@@ -384,7 +382,8 @@
 <style>
   .theme-settings { box-sizing: border-box; display: flex; flex-direction: column; height: 100dvh; padding: 0; background: var(--theme-surface); color: var(--theme-text); }
   header { flex: none; background: var(--theme-card); border-bottom: 1px solid var(--theme-separator); }
-  .pane-title { display: grid; place-items: center; height: 40px; font-size: var(--font-size-title); font-weight: var(--font-weight-headline); user-select: none; }
+  .pane-title { display: grid; place-items: center; height: 40px; margin: 0; font-size: var(--font-size-title); font-weight: var(--font-weight-headline); user-select: none; }
+  .pane-title span { pointer-events: none; }
   nav { display: flex; justify-content: center; gap: 4px; padding: 0 10px 5px; }
   nav button { display: grid; justify-items: center; gap: 3px; min-width: 80px; padding: 5px 9px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--theme-secondary-text); font-size: var(--font-size-caption); box-shadow: none; }
   nav button:not(:disabled):hover { background: var(--theme-surface); }

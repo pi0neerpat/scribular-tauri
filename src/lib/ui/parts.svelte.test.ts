@@ -91,8 +91,8 @@ it('FormRow can avoid a duplicate accessible title without breaking label clicks
 });
 
 it('SectionLabel renders a heading with optional trailing detail', () => {
-  expect(render(SectionLabel, { label: 'Storage', detail: 'Local' }).querySelector('h3 span')?.textContent).toBe('Local');
-  expect(render(SectionLabel, { label: 'Storage' }).querySelector('h3')?.textContent).toBe('Storage');
+  expect(render(SectionLabel, { label: 'Storage', detail: 'Local' }).querySelector('h2 span')?.textContent).toBe('Local');
+  expect(render(SectionLabel, { label: 'Storage' }).querySelector('h2')?.textContent).toBe('Storage');
 });
 
 it('Badge exposes text and its blue state', () => {
@@ -125,7 +125,7 @@ it('Sheet requests a modal when open and routes native Escape/cancel to its owne
   const children = text('Draft');
   expect(render(Sheet, { label: 'Note', open: false, children, onCancel }).querySelector('dialog[open]')).toBeNull();
   const dialog = render(Sheet, { label: 'Note', open: true, children, onCancel })
-    .querySelector('dialog[open][role="dialog"][aria-label="Note"][aria-modal="true"]')!;
+    .querySelector('dialog[open][data-system-dialog][role="dialog"][aria-label="Note"][aria-modal="true"]')!;
   expect(dialog.textContent).toBe('Draft');
   expect(show).toHaveBeenCalledOnce();
   expect(dialog.dispatchEvent(new Event('cancel', { cancelable: true }))).toBe(false);
@@ -188,6 +188,7 @@ it('SectionHeader renders its heading and optional actions', () => {
 it('SearchField exposes the native search field, name and value', () => {
   const input = render(SearchField, { 'aria-label': 'Find notes', value: 'Meeting' }).querySelector<HTMLInputElement>('input[type="search"][aria-label="Find notes"]');
   expect(input?.value).toBe('Meeting');
+  expect(input?.closest('label')?.control).toBe(input);
 });
 
 it('Toolbar is a named drag region without making its controls draggable', () => {
@@ -196,7 +197,8 @@ it('Toolbar is a named drag region without making its controls draggable', () =>
 });
 
 it('KeyCap displays the key and provides an optional readable label', () => {
-  expect(render(KeyCap, { key: '⌘', label: 'Command' }).querySelector('kbd[aria-label="Command"]')?.textContent).toBe('⌘');
+  expect(render(KeyCap, { key: '⌘', label: 'Command' }).querySelector('kbd[role="img"][aria-label="Command"]')?.textContent).toBe('⌘');
+  expect(render(KeyCap, { key: 'A' }).querySelector('kbd:not([role])')?.textContent).toBe('A');
 });
 
 it('RecorderField exposes its pressed state without owning recording', () => {
@@ -215,12 +217,13 @@ it('ProgressBar preserves its native label and determinate value', () => {
 });
 
 it('Spinner announces its active state', () => {
-  expect(render(Spinner, { label: 'Loading' }).querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+  expect(render(Spinner, { label: 'Loading' }).querySelector('[role="status"][aria-label="Loading"]')?.textContent).toBe('Loading');
 });
 
-it('Ring is a named progressbar with a bounded value', () => {
-  const ring = render(Ring, { label: 'Working', value: 120 }).querySelector('[role="progressbar"][aria-label="Working"]');
-  expect(ring?.getAttribute('aria-valuenow')).toBe('100');
+it.each([[120, 100], [-1, 0], [NaN, 0], [Infinity, 0]])('Ring bounds progress value %s to %s', (value, bounded) => {
+  const ring = render(Ring, { label: 'Working', value }).querySelector('[role="progressbar"][aria-label="Working"]');
+  expect(ring?.getAttribute('aria-valuenow')).toBe(String(bounded));
+  expect(ring?.querySelector('circle[pathLength]')?.getAttribute('stroke-dasharray')).toBe(`${bounded} 100`);
 });
 
 it.each(Object.entries({ Gear, Paintbrush, Mic, Keyboard, LicenseCard, RecordDot, Doc, Search, ChevronDown, Ellipsis, Plus, Trash, Sparkles }))('%s is decorative by default and named when requested', (name, icon) => {

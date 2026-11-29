@@ -1,6 +1,6 @@
 <script lang="ts">
   let { label, value }: { label: string; value: number } = $props();
-  let percent = $derived(Math.min(100, Math.max(0, value)));
+  let percent = $derived(Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0);
 </script>
 
 <svg viewBox="0 0 24 24" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}>

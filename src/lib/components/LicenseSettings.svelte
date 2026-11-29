@@ -59,7 +59,7 @@
   }
 </script>
 
-<Card>
+<Card label="License">
   {#if s?.kind === 'trial' || s?.kind === 'trialWarning'}
     <FormRow title={`Free trial: ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} remaining`} />
   {:else if s?.kind === 'trialEnded'}
