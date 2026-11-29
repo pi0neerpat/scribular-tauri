@@ -68,21 +68,21 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
     ? palette === 'scribularV1' && dark ? '#000000' : (dark ? '#1c1c1e' : '#ffffff')
     : tints[values.tint][dark ? 'dark' : 'light'];
   const text = palette === 'scribularV1' && dark ? '#e8eef1' : dark ? '#f5f5f7' : '#1c1c1e';
-  const v1 = palette === 'scribularV1' && dark && values.tint === 'none';
-  const sage = values.tint === 'sage';
+  const v1 = preset === 'scribularV1';
+  const tintSurfaces = !preset || values.tint !== 'none';
   const separator = v1 ? '#2a2a2a' : dark ? '#424245' : '#d1d1d6';
   const mixTint = (amount: number) => `color-mix(in srgb, ${tint}, ${dark ? '#fff' : '#000'} ${amount}%)`;
   return {
     dark, modeEditable: preset !== 'scribularV1', accent, tint, text, record: '#e53935',
-    sidebar: v1 ? '#1a1a1a' : sage && !dark ? '#f1efe9' : values.tint !== 'none' ? mixTint(5) : dark ? '#29292b' : '#f0f0f0',
-    page: v1 ? '#0d0d0d' : values.tint !== 'none' || !dark ? tint : '#242426',
+    sidebar: v1 ? '#1a1a1a' : preset === 'sage' && !dark ? '#f1efe9' : tintSurfaces ? mixTint(5) : dark ? '#29292b' : '#f0f0f0',
+    page: v1 ? '#0d0d0d' : tintSurfaces || !dark ? tint : '#242426',
     pageBorder: separator,
     secondaryText: v1 ? '#999' : dark ? '#98989d' : '#6e6e73',
     heading: v1 ? '#bfdff1' : text,
-    selectedBg: preset === 'scribularV1' ? 'rgba(5,125,205,.25)' : `color-mix(in srgb, ${accent} 25%, transparent)`,
+    selectedBg: v1 ? 'rgba(5,125,205,.25)' : `color-mix(in srgb, ${accent} 25%, transparent)`,
     selectedBorder: accent,
     separator,
-    card: v1 ? '#1a1a1a' : values.tint !== 'none' ? mixTint(3) : dark ? '#2c2c2e' : '#f5f5f7',
+    card: v1 ? '#1a1a1a' : tintSurfaces ? mixTint(3) : dark ? '#2c2c2e' : '#f5f5f7',
     onAccent: values.accent === 'system' ? 'AccentColorText' : accentText(accent),
     background: values.background,
     blur: values.blur, brightness: values.brightness, starsMotion: values.starsMotion,

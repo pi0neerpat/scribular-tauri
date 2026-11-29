@@ -54,6 +54,15 @@ describe('appearance state', () => {
     expect(resolveAppearance({ ...copied, myTheme: { ...myTheme, values: { ...myTheme.values, accent: { custom: '#000033' } } } }, true, '#007aff').onAccent).toBe('#fff');
   });
 
+  it('derives My Theme surfaces from its base tint even without a tint override', () => {
+    for (const preset of ['default', 'scribularV1'] as const) {
+      const resolved = resolveAppearance(customize(defaultAppearance, preset), true, '#007aff');
+      expect(resolved.page).toBe(resolved.tint);
+      expect(resolved.sidebar).toContain(resolved.tint);
+      expect(resolved.card).toContain(resolved.tint);
+    }
+  });
+
   it('preserves My Theme, canceling replacement, and resets to its origin', () => {
     const copied = customize(defaultAppearance, 'sage');
     const edited: Appearance = { ...copied, myTheme: { ...copied.myTheme!, values: { ...copied.myTheme!.values, tint: 'rose' } } };
@@ -120,6 +129,8 @@ it('defines system fallbacks, the type scale and a zero-specificity selection un
   const tokens = [...app.matchAll(/style:(--theme-[\w-]+)=/g)].map(([, name]) => name);
   expect(new Set(tokens).size).toBe(14);
   const root = [...theme.split('@media')[0].matchAll(/:root[^{]*\{([^}]+)\}/g)].map(([, rules]) => rules).join('\n');
+  expect(root).toContain('font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;');
+  expect(root).toContain('font-size: var(--font-size-body);');
   const darkRoot = theme.match(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]+)\}/)?.[1];
   for (const token of tokens) expect(root).toMatch(new RegExp(`${token}:\\s*[^;]+;`));
   for (const token of ['surface', 'text', 'sidebar', 'page', 'secondary-text', 'separator', 'card']) {
