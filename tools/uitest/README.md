@@ -57,7 +57,7 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-aft
 
 ### Sonora AEC acceptance
 
-Use the signed debug bundle built above. Both AS5 scripts use the Accessibility Stop action.
+Use the signed debug bundle built above. The first command runs AS5 (AEC on) and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.
 
 ```sh
 target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"
