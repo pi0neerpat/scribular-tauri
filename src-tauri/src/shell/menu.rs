@@ -170,7 +170,11 @@ pub fn open_settings(app: &AppHandle, pane: &str) -> Result<(), String> {
     super::restore_dock_icon(app);
     WebviewWindowBuilder::new(app, "settings", url)
         .title("Scribular Settings")
-        .inner_size(680.0, 560.0)
+        .inner_size(640.0, 480.0)
+        .resizable(false)
+        .maximizable(false)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
         .build()
         .inspect_err(|_| {
             if let Err(e) = super::hide_dock_if_no_windows(app) {

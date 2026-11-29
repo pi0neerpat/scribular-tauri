@@ -71,8 +71,7 @@ it('opens on General and keeps recording and appearance controls in their panes'
   expect(target.textContent).toContain('Background picture');
   expect(target.textContent).not.toContain('Show background animation');
   [...target.querySelectorAll('button')].find((button) => button.textContent === 'Recording')!.click();
-  flushSync();
-  expect(target.textContent).toContain('Multi-speaker');
+  await vi.waitFor(() => expect(target.querySelector('legend')?.textContent).toBe('Multi-speaker'));
   unmount(app);
 });
 
@@ -241,7 +240,7 @@ it('restores the persisted automatic-update switch after a failed save', async (
   modelsStatus.mockResolvedValue([]);
   const target = document.createElement('div');
   const app = mount(Settings, { target });
-  const automatic = () => [...target.querySelectorAll('input')].find((input) => input.parentElement?.textContent?.includes('Check for updates automatically')) as HTMLInputElement;
+  const automatic = () => [...target.querySelectorAll('label')].find((label) => label.textContent === 'Check for updates automatically')!.control as HTMLInputElement;
   await vi.waitFor(() => expect(automatic()?.disabled).toBe(false));
   expect(automatic().checked).toBe(true);
   automatic().checked = false;
@@ -277,12 +276,12 @@ it('keeps notification permission guidance through unrelated saves and shows it 
   [...target.querySelectorAll('button')].find((button) => button.textContent === 'General')!.click();
   await vi.waitFor(() => expect(target.textContent).toContain('Show summarization complete alert'));
   const alerts = () => [...target.querySelectorAll('[role="status"]')];
-  const notification = [...target.querySelectorAll('input')].find((input) => input.parentElement?.textContent?.includes('Show summarization complete alert'))!;
+  const notification = [...target.querySelectorAll('label')].find((label) => label.textContent === 'Show summarization complete alert')!.control as HTMLInputElement;
   notification.checked = true;
   notification.dispatchEvent(new Event('change', { bubbles: true }));
   await vi.waitFor(() => expect(requestNotificationPermission).toHaveBeenCalledOnce());
   await vi.waitFor(() => expect(alerts()).toHaveLength(1));
-  const updates = [...target.querySelectorAll('input')].find((input) => input.parentElement?.textContent?.includes('Check for updates automatically'))!;
+  const updates = [...target.querySelectorAll('label')].find((label) => label.textContent === 'Check for updates automatically')!.control as HTMLInputElement;
   await vi.waitFor(() => expect(updates.disabled).toBe(false));
   setAppSettings.mockClear();
   updates.checked = false;

@@ -2,7 +2,8 @@
   // Spec 04 R11/R13/R15: the License section of Settings.
   import { onMount } from 'svelte';
   import { activateLicense, deactivateLicense, getMaskedLicenseKey } from '../api';
-  import { accessState, activationText } from '../license';
+  import { accessState, activationText, PRICING_URL } from '../license';
+  import { Badge, Button, Callout, Card, FormRow } from '../ui';
 
   let masked = $state<string | null>(null);
   let key = $state('');
@@ -58,38 +59,43 @@
   }
 </script>
 
-<fieldset>
-  <legend>License</legend>
+<Card label="License">
   {#if s?.kind === 'trial' || s?.kind === 'trialWarning'}
-    <p>Free trial: {s.daysLeft} {s.daysLeft === 1 ? 'day' : 'days'} remaining</p>
+    <FormRow title={`Free trial: ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} remaining`} />
   {:else if s?.kind === 'trialEnded'}
-    <p>Your free trial has ended. Please purchase a license to continue.</p>
+    <FormRow title="Your free trial has ended. Please purchase a license to continue." />
   {/if}
 
   {#if masked}
-    <p>
-      <span data-testid="license-validity">{validity}</span>
+    <FormRow>
+      <Badge data-testid="license-validity" tone={validity === 'Valid' ? 'blue' : 'gray'}>{validity}</Badge>
       <code>{masked}</code>
       {#if confirming}
-        Remove the licence from this Mac?
-        <button onclick={remove}>Remove</button>
-        <button onclick={() => (confirming = false)}>Cancel</button>
+        <span>Remove the licence from this Mac?</span>
+        <Button variant="destructive" onclick={remove}>Remove</Button>
+        <Button onclick={() => (confirming = false)}>Cancel</Button>
       {:else}
-        <button onclick={() => (confirming = true)}>Remove</button>
+        <Button variant="destructive" onclick={() => (confirming = true)}>Remove</Button>
       {/if}
-    </p>
+    </FormRow>
   {:else}
     <form onsubmit={save}>
-      <label>
-        Licence key
-        <input bind:value={key} autocomplete="off" spellcheck="false" />
-      </label>
-      <button type="submit" disabled={busy || !key.trim()}>Save</button>
+      <FormRow for="licence-key" title="Licence key">
+        <input id="licence-key" bind:value={key} autocomplete="off" spellcheck="false" />
+        <Button type="submit" variant="primary" disabled={busy || !key.trim()}>Save</Button>
+      </FormRow>
     </form>
   {/if}
-  <p>
-    Your licence key and a random device ID are sent to scribular.com to confirm your licence.
-    Your recordings and notes never leave this Mac.
-  </p>
-  {#if message}<p role="status">{message}</p>{/if}
-</fieldset>
+  <FormRow caption="Your licence key and a random device ID are sent to scribular.com to confirm your licence. Your recordings and notes never leave this Mac.">
+    <a href={PRICING_URL}>Buy</a>
+  </FormRow>
+</Card>
+{#if message}<Callout role="status">{message}</Callout>{/if}
+
+<style>
+  input { box-sizing: border-box; min-height: var(--control-height); padding: 2px 6px; border: 1px solid var(--theme-separator); border-radius: var(--radius-control); background: var(--theme-surface); color: var(--theme-text); }
+  form { border-block-start: 1px solid var(--theme-separator); }
+  form:first-child { border-block-start: 0; }
+  form + :global(div) { border-block-start: 1px solid var(--theme-separator); }
+  a { color: LinkText; padding-inline: 4px; }
+</style>
