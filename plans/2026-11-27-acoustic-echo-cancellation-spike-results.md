@@ -37,7 +37,7 @@ No offline output frame went missing. That is not a ring xrun count. Dropped cap
 
 ## Reproduce AS2 on the VM
 
-Run from the checkout root. The spike sources, standalone `Cargo.lock`, WAVs, Whisper JSON, and logs are outside Git under the task directory. To run on the host, copy the task's `spike/` sources and `scenarios/` to the equivalent location there (no need to copy generated WAVs or any real session data).
+Run from the checkout root. The spike sources, standalone `Cargo.lock`, WAVs, Whisper JSON, and logs are outside Git under the task directory. To run on the host, copy the harness sources, `AS1-host.uitest`, Python scripts, and `double-talk-script.txt` from the task's `spike/` directory to the equivalent location there (no need to copy generated WAVs or any real session data).
 
 ```sh
 task="$HOME/.local/state/clauffice/workflows/pi0neerpat__scribular-tauri/20261128-spike-acoustic-echo-cancellation"
@@ -52,19 +52,27 @@ python3 "$spike/sweep.py" "$CARGO_TARGET_DIR/release/aec-offline" "$model" \
   "$spike/simulated-final" --simulate "$spike/fixture.wav"
 ```
 
-The aggregate is in `spike/as2-simulated-final.log`; per-take cells are in `spike/simulated-final/metrics.csv`. The standalone harness release profile is for meaningful CPU timing; **the Scribular app bundle is always debug**.
+The table's aggregate is in `spike/as2-simulated-final.log`; per-take cells are in `spike/simulated-final/metrics.csv`. The picker-fix build reran the sweep (`spike/as2-simulated-picker-recovery.log`, `spike/simulated-picker-recovery/metrics.csv`) and reproduced the duplicate and ERLE gates in all 30 cleaned takes. Offline CPU timing varies with VM load. The standalone harness release profile is for meaningful CPU timing; **the Scribular app bundle is always debug**.
 
 ## VM recording controls and demo follow-up
 
 On November 28, 2026, the signed debug bundle launched with `SCRIBULAR_SKIP_LICENSE=1` and the `On a call` control was reachable. App source enumeration was intermittent: one probe showed “Listing app audio sources timed out” with an empty dynamic list; a second probe selected `afplay` and observed `App: afplay` using `pick-call-app`, which retries via Refresh on a source-list timeout. The retained test profile opened the picker directly without the first-use explainer. The earlier Keychain search error did not recur; automatic trust succeeded without a prompt.
 
-To reproduce the reachability check after setting `spike` as above and `app` as below, run:
+The picker-fix build passed a 23-step VM probe on a signed debug bundle: it selected `afplay`, quit, relaunched with the retained profile, reopened the picker from `App: afplay`, and selected a new `afplay` process. Neither half pressed Start. The probe assumes onboarding is complete, the first-use app-audio explainer has been acknowledged, and the profile has no saved call app at the start. To rerun it with those preconditions, set `spike` as above and `app` as below:
 
 ```sh
-SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest "$spike/build-call-picker.uitest" --app "$app"
+SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest "$spike/AS1-picker-relaunch.uitest" --app "$app"
 ```
 
-The probe plays a loop so `afplay` appears in the picker but never presses Start. This is not a capture, transcript, or AEC verification. For a clean-profile demo, start from `tools/uitest/scenarios/system-audio-smoke-57s.uitest`: use the first-use explainer step only if that dialog is present, select `afplay` while the short clip loops, then start the single 57-second fixture before pressing Start. Assert `neighborhood` from the fixture transcript before recording a happy-path demo. Keep the demo and its screenshot separate from the simulated AS2 measurements.
+The probe plays a loop so `afplay` appears in the picker but never presses Start. This is not a capture, transcript, or AEC verification. The previous AS1 draft asserted `App: afplay` before starting any playback and failed at that assertion on the VM. The replacement host scenario (`spike/AS1-host.uitest`) selects a live `afplay` source on every run instead of relying on a saved selection. It uses the short loop for discovery, waits for selection, then replaces the loop with the single 57-second fixture just before Start so capture does not detach at a loop restart.
+
+For verify's app-audio demo, use the existing clean-profile smoke separately from the physical AS1 takes:
+
+```sh
+SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest tools/uitest/scenarios/system-audio-smoke-57s.uitest --app "$app"
+```
+
+This smoke checks `neighborhood` from the fixture transcript. After it passes, rerun with `--record 20261128-acoustic-echo-cancellation-happy-path` for the demo. Neither run measures physical bleed or verifies AEC.
 
 ## Producer verification still needed on host Mac
 
@@ -84,7 +92,7 @@ export SCRIBULAR_SKIP_LICENSE=1
 swift run --package-path tools/uitest uitest doctor --no-prompt --app "$app"
 ```
 
-For one-time profile setup, start `SCRIBULAR_SKIP_LICENSE=1 "$app/Contents/MacOS/scribular"` from a terminal. Finish onboarding, allow Microphone and Screen & System Audio Recording, and enable Settings → Recording → Audio recording → On. On the Record screen, select `On a call` and `afplay` while `/usr/bin/afplay tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` runs in another terminal; stop that playback and quit Scribular before the scripted runs. Start with the Record screen active. The signed debug *bundle* uses the regular database path and account; the `tauri dev` path/account are different. The exporter opens the existing SQLCipher database read-only, may request Keychain access on the host (approve only for this test), never prints the key, and exports per-source PCM plus timestamped source segments. Use fresh output directory names. `latest` is safe only with no other sessions being recorded on that profile; otherwise use the exact session ID.
+For one-time profile setup, start `SCRIBULAR_SKIP_LICENSE=1 "$app/Contents/MacOS/scribular"` from a terminal. Finish onboarding, allow Microphone and Screen & System Audio Recording, and enable Settings → Recording → Audio recording → On. Play the fixture with `/usr/bin/afplay tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` in a second terminal. On the Record screen, click `On a call`, dismiss the first-use explainer with `Choose an app to try recording` if shown, and choose `afplay` while it plays. Confirm the Record screen shows `App: afplay`, stop playback, and quit Scribular. The script uses that saved button to reopen the picker, then checks that the newly started process is selectable. The signed debug *bundle* uses the regular database path and account; the `tauri dev` path/account are different. The exporter opens the existing SQLCipher database read-only, may request Keychain access on the host (approve only for this test), never prints the key, and exports per-source PCM plus timestamped source segments. Use fresh output directory names. `latest` is safe only with no other sessions being recorded on that profile; otherwise use the exact session ID.
 
 ```sh
 host="$spike/host"
@@ -92,7 +100,7 @@ mkdir -p "$host"
 db="$HOME/Library/Application Support/com.app.scribular.tauri/scribular.db"
 bin="$CARGO_TARGET_DIR/release/aec-offline"
 run_take() {
-  SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest "$task/scenarios/AS1.uitest" --app "$app" &&
+  SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest "$spike/AS1-host.uitest" --app "$app" &&
   "$CARGO_TARGET_DIR/release/export-take" "$db" database-key latest "$host/$1"
 }
 ```
@@ -143,4 +151,4 @@ for n in 1 2 3; do run_take "A-BT-$n" || break; done
 python3 "$spike/sweep.py" "$bin" "$model" "$host/A-BT-sweep" --takes "$host"/A-BT-[123]
 ```
 
-**AS6 — automated.** The branch diff from `origin/main` must contain only `plans/` documents; no product code, tool changes, lockfiles, WAVs, or spike executables belong in the commit.
+**AS6 — automated.** Use `git diff --stat origin/main...HEAD` to check the PR diff from the merge base; comparing branch tips directly also counts unrelated changes on main. Only `plans/` documents belong in the PR, not product code, tool changes, lockfiles, WAVs, or spike executables.
