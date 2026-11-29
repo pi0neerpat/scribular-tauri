@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, setContext, tick } from 'svelte';
-  import { appVersion, cancelTrayStart, checkForUpdates, currentRecording, lockedState, onHeartbeat, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
+  import { cancelTrayStart, checkForUpdates, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
   import RecordView from './lib/components/RecordView.svelte';
   import LockedScreen from './lib/components/LockedScreen.svelte';
   import NoteStyles from './lib/components/NoteStyles.svelte';
@@ -15,7 +15,6 @@
   import { mergeSnapshot } from './lib/models';
   import WelcomeSheet from './lib/components/WelcomeSheet.svelte';
   import type { ModelProgress } from './lib/types/ModelProgress';
-  import type { AppVersion } from './lib/types/AppVersion';
   import type { LockReason } from './lib/types/LockReason';
   import { accessState, allows } from './lib/license';
 
@@ -37,9 +36,7 @@
   let gate = $state<'loading' | 'open' | { locked: LockReason }>('loading');
   let notice = $state(false);
 
-  let version = $state<AppVersion | null>(null);
   let error = $state<string | null>(null);
-  let beats = $state(0);
   let interrupted = $state(0);
   let modelProgress = $state<ModelProgress[]>([]);
   let speech = $derived(modelProgress.find((m) => m.modelId === 'whisper-base'));
@@ -320,16 +317,11 @@
         }
       })
       .catch((e) => (error = String(e)));
-    appVersion()
-      .then((v) => (version = v))
-      .catch((e) => (error = String(e)));
     refreshInterrupted().catch(() => {});
-    const unlisten = onHeartbeat((beat) => (beats = beat.seq));
     return () => {
       window.removeEventListener('tray-start-failed', showRecord);
       window.removeEventListener('keydown', find);
       menuRequest.then((fn) => fn());
-      unlisten.then((fn) => fn());
       progress.then((fn) => fn());
       quitRequest.then((fn) => fn());
       trayStart.then((fn) => fn());
@@ -375,82 +367,80 @@
 
 <div class="theme-window" style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
   style:--theme-text={$effectiveAppearance.text} style:--theme-surface={$effectiveAppearance.tint}
-  style:--theme-accent={$effectiveAppearance.accent} style:--theme-record={$effectiveAppearance.record}>
+  style:--theme-accent={$effectiveAppearance.accent} style:--theme-record={$effectiveAppearance.record}
+  style:--theme-sidebar={$effectiveAppearance.sidebar} style:--theme-page={$effectiveAppearance.page}
+  style:--theme-page-border={$effectiveAppearance.pageBorder} style:--theme-secondary-text={$effectiveAppearance.secondaryText}
+  style:--theme-heading={$effectiveAppearance.heading} style:--theme-selected-bg={$effectiveAppearance.selectedBg}
+  style:--theme-selected-border={$effectiveAppearance.selectedBorder} style:--theme-separator={$effectiveAppearance.separator}
+  style:--theme-card={$effectiveAppearance.card} style:--theme-on-accent={$effectiveAppearance.onAccent}>
   <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
-  {#if $pictureUnavailable}
-    <p class="theme-paper" role="alert">{PICTURE_UNAVAILABLE}
-      <button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</button>
-    </p>
-  {/if}
-{#if typeof gate === 'object'}
-  <div class="theme-paper">
-  <LockedScreen reason={gate.locked} />
-  {#if error}<p role="alert">{error}</p>{/if}
-  </div>
-{:else if gate === 'open'}
-<main>
-  <header data-tauri-drag-region><span data-tauri-drag-region>Scribular</span></header>
-  {#if quitIntent}<QuitConfirm restart={quitIntent === 'restart'} close={() => (quitIntent = null)} />{/if}
-  <div class="theme-paper">
-  <UpdateAlert recording={recording || !recordingKnown} />
-  {#if notice}
-    <p role="status">
-      Your earlier test sessions were encrypted. Turn on FileVault to protect copies of the old file
-      that macOS may still hold.
-      <button onclick={() => (notice = false)}>Dismiss</button>
-    </p>
-  {/if}
-  {#if version}
-    <h1>{version.name} <span data-testid="version">{version.version}</span></h1>
-  {:else if error}
-    <p role="alert">{error}</p>
-  {:else}
-    <p>Loading…</p>
-  {/if}
-  </div>
-  <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onLicense={openLicense} onSessionsChanged={sessionsChanged}>
-    <!-- Keep the recorder mounted so its progress survives navigation. -->
-    <div hidden={view !== 'record'}><RecordView bind:this={recordView}
-        {speech}
-        {modelError}
-        {preparingModels}
-        onRetryModels={retryModels}
-        {coachInterrupted}
-        onDismissCoachInterruption={() => (coachInterrupted = false)}
-        onStartFailed={() => (pendingCoachInterruption = false)}
-        active={view === 'record'}
-        onEnterLicense={openLicense}
-        onStopped={(id) => go('history', undefined, () => history?.openSession(id))}
-      />
+  <svelte:element this={typeof gate === 'object' ? 'div' : 'main'} class="frame">
+    <div class="titlebar" data-tauri-drag-region></div>
+    <div class="frame-content">
+      <div class="alerts">
+        {#if $pictureUnavailable}
+          <p role="alert">{PICTURE_UNAVAILABLE}
+            <button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</button>
+          </p>
+        {/if}
+        {#if gate === 'open'}
+          <UpdateAlert recording={recording || !recordingKnown} />
+          {#if notice}
+            <p role="status">
+              Your earlier test sessions were encrypted. Turn on FileVault to protect copies of the old file
+              that macOS may still hold.
+              <button onclick={() => (notice = false)}>Dismiss</button>
+            </p>
+          {/if}
+          {#if tipLoadFailed}
+            <p role="alert">Couldn’t check whether to show the first-note tip. <button onclick={loadFirstNoteTip}>Retry</button></p>
+          {/if}
+        {/if}
+        {#if error}<p role="alert">{error}</p>{/if}
+      </div>
+      {#if typeof gate === 'object'}
+        <div class="theme-paper"><LockedScreen reason={gate.locked} /></div>
+      {:else if gate === 'open'}
+        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onLicense={openLicense} onSessionsChanged={sessionsChanged}>
+          <!-- Keep the recorder mounted so its progress survives navigation. -->
+          <div hidden={view !== 'record'}><RecordView bind:this={recordView}
+              {speech}
+              {modelError}
+              {preparingModels}
+              onRetryModels={retryModels}
+              {coachInterrupted}
+              onDismissCoachInterruption={() => (coachInterrupted = false)}
+              onStartFailed={() => (pendingCoachInterruption = false)}
+              active={view === 'record'}
+              onEnterLicense={openLicense}
+              onStopped={(id) => go('history', undefined, () => history?.openSession(id))}
+            />
+          </div>
+          {#if view === 'styles'}<NoteStyles bind:this={noteStyles} />{/if}
+        </SessionHistory>
+      {/if}
     </div>
-    {#if view === 'styles'}<NoteStyles bind:this={noteStyles} />{/if}
-  </SessionHistory>
-  <WelcomeSheet bind:this={welcome} bind:open={welcomeOpen} suspended={!!quitIntent} />
-  <footer class="theme-paper">
-  {#if tipLoadFailed}
-    <p role="alert">Couldn’t check whether to show the first-note tip. <button onclick={loadFirstNoteTip}>Retry</button></p>
+    {#if gate === 'open'}
+      {#if quitIntent}<QuitConfirm restart={quitIntent === 'restart'} close={() => (quitIntent = null)} />{/if}
+      <WelcomeSheet bind:this={welcome} bind:open={welcomeOpen} suspended={!!quitIntent} />
+    {/if}
+  </svelte:element>
+  {#if gate === 'open' && coach}
+    <NoteStyleCoach target={coach} availability={coachAvailability} onClose={() => closeCoach()}
+      onDraft={(id) => {
+        if (!coach || cancelledDraftId === id) { closeCoach(false); return false; }
+        coachDraftId = id;
+        coachOpened?.();
+        return true;
+      }}
+      onSaved={(styles) => { sharedStyles = styles; closeCoach(); }}
+    />
   {/if}
-  <p>Heartbeat: {beats}</p>
-  {#if error && version}<p role="alert">{error}</p>{/if}
-  </footer>
-</main>
-{#if coach}
-  <NoteStyleCoach target={coach} availability={coachAvailability} onClose={() => closeCoach()}
-    onDraft={(id) => {
-      if (!coach || cancelledDraftId === id) { closeCoach(false); return false; }
-      coachDraftId = id;
-      coachOpened?.();
-      return true;
-    }}
-    onSaved={(styles) => { sharedStyles = styles; closeCoach(); }}
-  />
-{/if}
-{:else if error}
-  <p class="theme-paper" role="alert">{error}</p>
-{/if}
 </div>
 <style>
-  header { height: 30px; line-height: 30px; padding-left: 70px; user-select: none; background: var(--theme-surface); }
-  main > .theme-paper, footer, .theme-window > .theme-paper { padding: .5rem 1rem; }
-  main > .theme-paper, footer { margin-block: .75rem; }
+  .frame { display: flex; flex-direction: column; height: 100%; }
+  .titlebar { flex: 0 0 52px; user-select: none; }
+  .frame-content { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }
+  .alerts { display: flow-root; background: var(--theme-card); color: var(--theme-text); }
+  .alerts > :global(p), .frame-content > .theme-paper { padding: .5rem 1rem; }
 </style>

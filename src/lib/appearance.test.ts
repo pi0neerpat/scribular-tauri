@@ -1,3 +1,5 @@
+// @ts-expect-error Vitest runs in Node; the app's tsconfig only exposes browser types.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { backgroundSource, customize, defaultAppearance, presetValues, resetMyTheme, resolveAppearance, selectPreset } from './appearance';
 import type { Appearance } from './types/Appearance';
@@ -18,6 +20,38 @@ describe('appearance state', () => {
     expect(resolveAppearance({ ...defaultAppearance, selected: 'scribularV1' }, false, '#123456')).toMatchObject({ accent: '#057dcd', tint: '#000000', text: '#e8eef1' });
     expect(resolveAppearance({ ...defaultAppearance, selected: 'sage' }, false, '#123456')).toMatchObject({ accent: '#467c63', tint: '#fcfbf8' });
     expect(resolveAppearance({ ...defaultAppearance, selected: 'sage' }, true, '#123456')).toMatchObject({ accent: '#59a682', tint: '#110f0d' });
+  });
+
+  it('provides surface colors for every preset and mode', () => {
+    const keys = ['sidebar', 'page', 'pageBorder', 'secondaryText', 'heading', 'selectedBg', 'selectedBorder', 'separator', 'card', 'onAccent'] as const;
+    for (const [state, dark] of [
+      [defaultAppearance, false], [defaultAppearance, true],
+      [{ ...defaultAppearance, selected: 'scribularV1' }, true],
+      [{ ...defaultAppearance, selected: 'sage' }, false], [{ ...defaultAppearance, selected: 'sage' }, true],
+      [customize(defaultAppearance, 'default'), false], [customize(defaultAppearance, 'default'), true],
+    ] as const) {
+      const resolved = resolveAppearance(state, dark, '#007aff');
+      expect(resolved.dark).toBe(dark);
+      for (const key of keys) expect(resolved[key]).toMatch(/^(?:#[\da-f]{3,6}$|rgba?\(.+\)$|color-mix\(.+\)$|AccentColorText$)/i);
+    }
+    expect(resolveAppearance({ ...defaultAppearance, selected: 'scribularV1' }, false, '#007aff')).toMatchObject({
+      sidebar: '#1a1a1a', page: '#0d0d0d', pageBorder: '#2a2a2a', secondaryText: '#999', heading: '#bfdff1',
+      selectedBg: 'rgba(5,125,205,.25)', selectedBorder: '#057dcd',
+    });
+    expect(resolveAppearance({ ...defaultAppearance, selected: 'sage' }, false, '#007aff').sidebar).toBe('#f1efe9');
+  });
+
+  it('derives custom surfaces and selection from the chosen tint and accent', () => {
+    const copied = customize(defaultAppearance, 'scribularV1');
+    const myTheme = { ...copied.myTheme!, values: { ...copied.myTheme!.values, tint: 'rose', accent: { custom: '#ffff00' } } } as const;
+    const resolved = resolveAppearance({ ...copied, myTheme }, true, '#007aff');
+    expect(resolved.page).toBe(resolved.tint);
+    expect(resolved.sidebar).toContain(resolved.tint);
+    expect(resolved.card).toContain(resolved.tint);
+    expect(resolved.selectedBg).toContain('#ffff00');
+    expect(resolved.selectedBorder).toBe('#ffff00');
+    expect(resolved.onAccent).toBe('#000');
+    expect(resolveAppearance({ ...copied, myTheme: { ...myTheme, values: { ...myTheme.values, accent: { custom: '#000033' } } } }, true, '#007aff').onAccent).toBe('#fff');
   });
 
   it('preserves My Theme, canceling replacement, and resets to its origin', () => {
@@ -78,6 +112,27 @@ describe('appearance state', () => {
       expect(resolveAppearance(edited, true, '#123456')).toMatchObject({ dark: false, modeEditable: true, accent: '#af52de', tint: '#fff0f3' });
     }
   });
+});
+
+it('defines system fallbacks, the type scale and a zero-specificity selection underline', () => {
+  const app = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
+  const theme = readFileSync(new URL('../theme.css', import.meta.url), 'utf8');
+  const tokens = [...app.matchAll(/style:(--theme-[\w-]+)=/g)].map(([, name]) => name);
+  expect(new Set(tokens).size).toBe(14);
+  const root = [...theme.split('@media')[0].matchAll(/:root[^{]*\{([^}]+)\}/g)].map(([, rules]) => rules).join('\n');
+  const darkRoot = theme.match(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]+)\}/)?.[1];
+  for (const token of tokens) expect(root).toMatch(new RegExp(`${token}:\\s*[^;]+;`));
+  for (const token of ['surface', 'text', 'sidebar', 'page', 'secondary-text', 'separator', 'card']) {
+    expect(root).toContain(`--system-${token}:`);
+    expect(darkRoot).toMatch(new RegExp(`--system-${token}:\\s*[^;]+;`));
+  }
+  for (const [name, size] of Object.entries({ caption: 11, body: 13, headline: 13, title: 17, 'page-title': 22 })) {
+    expect(root).toContain(`--font-size-${name}: ${size}px;`);
+  }
+  for (const token of ['font-weight-headline', 'radius-control', 'radius-card', 'radius-sheet', 'control-height', 'shadow-popover', 'shadow-sheet']) {
+    expect(root).toMatch(new RegExp(`--${token}:\\s*[^;]+;`));
+  }
+  expect(theme).toMatch(/:where\([^{}]*\[aria-pressed[^{}]*\[aria-current[^{}]*\[aria-selected[^{}]*\)\s*\{\s*box-shadow: inset/);
 });
 
 describe('background sources', () => {
