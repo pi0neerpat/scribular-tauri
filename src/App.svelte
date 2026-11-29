@@ -441,6 +441,13 @@
   .frame { display: flex; flex-direction: column; height: 100%; }
   .titlebar { flex: 0 0 52px; user-select: none; }
   .frame-content { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }
-  .alerts { display: flow-root; background: var(--theme-card); color: var(--theme-text); }
+  .alerts {
+    display: flow-root;
+    color-scheme: var(--system-scheme);
+    background: var(--system-card);
+    color: var(--system-text);
+    accent-color: auto;
+    --focus-ink: Highlight;
+  }
   .alerts > :global(p), .frame-content > .theme-paper { padding: .5rem 1rem; }
 </style>

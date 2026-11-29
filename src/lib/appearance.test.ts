@@ -146,6 +146,16 @@ it('defines system fallbacks, the type scale and a zero-specificity selection un
   expect(theme).toMatch(/:where\([^{}]*\[aria-pressed[^{}]*\[aria-current[^{}]*\[aria-selected[^{}]*\)\s*\{\s*box-shadow: inset/);
 });
 
+it('keeps the alert region on the system palette even under a preset', () => {
+  const app = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
+  const alerts = app.match(/^\s*\.alerts\s*\{([^}]+)\}/m)?.[1];
+  expect(alerts).toMatch(/color-scheme:\s*var\(--system-scheme\);/);
+  expect(alerts).toMatch(/background:\s*var\(--system-card\);/);
+  expect(alerts).toMatch(/(?:^|[;\s])color:\s*var\(--system-text\);/);
+  expect(alerts).toMatch(/accent-color:\s*auto;/);
+  expect(alerts).toMatch(/--focus-ink:\s*Highlight;/);
+});
+
 describe('background sources', () => {
   it('uses bundled assets, the scoped owned-picture scheme, and nothing for None or Stars', () => {
     expect(backgroundSource('none')).toBeNull();
