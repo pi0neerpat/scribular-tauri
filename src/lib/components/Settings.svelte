@@ -307,12 +307,14 @@
   {#if category === 'Keyboard Shortcuts'}<ShortcutsSettings />{/if}
 
   {#if category === 'General'}
-    <Card>
-      <!-- WebKit exposes the separate label as another AX target unless only the checkbox announces it. -->
-      <FormRow for="notify-summary" title={notifyLabel} controlNamesTitle>
-        <Switch id="notify-summary" aria-label={notifyLabel} checked={$appSettings.notifySummaryComplete} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
-      </FormRow>
-    </Card>
+    {#if persistedAppSettings}
+      <Card>
+        <!-- WebKit exposes the separate label as another AX target unless only the checkbox announces it. -->
+        <FormRow for="notify-summary" title={notifyLabel} controlNamesTitle>
+          <Switch id="notify-summary" aria-label={notifyLabel} checked={$appSettings.notifySummaryComplete} disabled={appSettingsSaving} onchange={(e) => saveAppSettings('notifySummaryComplete', e.currentTarget.checked)} />
+        </FormRow>
+      </Card>
+    {/if}
     {#if denied === 'notifications'}
       <Callout role="status" tone="warning">
         Notifications are disabled. Allow Scribular in System Settings to show summary alerts.
@@ -322,9 +324,11 @@
     <div>
       <SectionLabel label="Updates" />
       <Card label="Updates">
-        <FormRow for="automatic-updates" title={updatesLabel} caption={`Current version: ${version || 'Loading…'}`} controlNamesTitle>
-          <Switch id="automatic-updates" aria-label={updatesLabel} checked={$appSettings.checkForUpdatesAutomatically} disabled={!persistedAppSettings || appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
-        </FormRow>
+        {#if persistedAppSettings}
+          <FormRow for="automatic-updates" title={updatesLabel} caption={`Current version: ${version || 'Loading…'}`} controlNamesTitle>
+            <Switch id="automatic-updates" aria-label={updatesLabel} checked={$appSettings.checkForUpdatesAutomatically} disabled={appSettingsSaving} onchange={(e) => saveAppSettings('checkForUpdatesAutomatically', e.currentTarget.checked)} />
+          </FormRow>
+        {/if}
         <FormRow>
           <span role="status">{updateStatus(update)}</span>
           <Button onclick={() => checkForUpdates().catch((e) => (error = String(e)))} disabled={update.state === 'checking' || update.state === 'downloading'}>Check for updates</Button>
