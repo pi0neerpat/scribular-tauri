@@ -312,6 +312,13 @@ final class AXDriver: Driver {
         case .expectNot(let label):
             guard !allElements().contains(where: { matches($0, substring: label) }) else { throw .retryable("still visible") }
             return nil
+        case .expectAlert(let text):
+            let found = allElements().contains { element in
+                attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&
+                    allElements(from: element).contains(where: { matches($0, substring: text) })
+            }
+            guard found else { throw .retryable("text not found in an AXApplicationAlert") }
+            return "AXApplicationAlert"
         case .expectClipboardMatches(let prefix):
             let texts = allElements().compactMap { element -> String? in
                 guard attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole,
