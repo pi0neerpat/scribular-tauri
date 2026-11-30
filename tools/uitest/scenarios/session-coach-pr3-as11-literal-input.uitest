@@ -9,7 +9,7 @@ expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
 
 # Configure the App-audio source and background shortcut before opening the note.
-click "Settings"
+key cmd+,
 click "Keyboard Shortcuts"
 click "Enable background shortcut" index 1
 expect "Active: ⌃⌥⌘R"

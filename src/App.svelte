@@ -8,6 +8,8 @@
   import SessionHistory from './lib/components/SessionHistory.svelte';
   import ThemeBackground from './lib/components/ThemeBackground.svelte';
   import QuitConfirm from './lib/components/QuitConfirm.svelte';
+  import TrialBadge from './lib/components/TrialBadge.svelte';
+  import { Button, Callout, Toolbar } from './lib/ui';
   import { appSettings } from './lib/app-settings';
   import { effectiveAppearance, pictureUnavailable, PICTURE_UNAVAILABLE, startAppearance } from './lib/appearance-store';
   import { navigation, navigationDisabled, navigationLockedBy, type AppView } from './lib/navigation';
@@ -379,29 +381,39 @@
     <div class="frame-content">
       <div class="alerts">
         {#if $pictureUnavailable}
-          <p role="alert">{PICTURE_UNAVAILABLE}
-            <button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</button>
-          </p>
+          <Callout tone="warning" role="alert">{PICTURE_UNAVAILABLE}
+            <Button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</Button>
+          </Callout>
         {/if}
         {#if gate === 'open'}
           <UpdateAlert recording={recording || !recordingKnown} />
           {#if notice}
-            <p role="status">
+            <Callout role="status">
               Your earlier test sessions were encrypted. Turn on FileVault to protect copies of the old file
               that macOS may still hold.
-              <button onclick={() => (notice = false)}>Dismiss</button>
-            </p>
+              <Button onclick={() => (notice = false)}>Dismiss</Button>
+            </Callout>
           {/if}
           {#if tipLoadFailed}
-            <p role="alert">Couldn’t check whether to show the first-note tip. <button onclick={loadFirstNoteTip}>Retry</button></p>
+            <Callout tone="error" role="alert">Couldn’t check whether to show the first-note tip. <Button onclick={loadFirstNoteTip}>Retry</Button></Callout>
           {/if}
         {/if}
-        {#if error}<p role="alert">{error}</p>{/if}
+        {#if error}<Callout tone="error" role="alert">{error}</Callout>{/if}
       </div>
       {#if typeof gate === 'object'}
         <div class="theme-paper"><LockedScreen reason={gate.locked} /></div>
       {:else if gate === 'open'}
-        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onLicense={openLicense} onSessionsChanged={sessionsChanged}>
+        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
+          {#snippet toolbar()}
+            <div class="main-toolbar">
+              <Toolbar label="Main window">
+                <div class="toolbar-title" data-tauri-drag-region>
+                  {#if view === 'styles'}<h1 data-tauri-drag-region>Note Styles</h1>{/if}
+                </div>
+                <TrialBadge onclick={openLicense} />
+              </Toolbar>
+            </div>
+          {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
           <div hidden={view !== 'record'}><RecordView bind:this={recordView}
               {speech}
@@ -441,13 +453,21 @@
   .frame { display: flex; flex-direction: column; height: 100%; }
   .titlebar { flex: 0 0 52px; user-select: none; }
   .frame-content { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }
+  .frame-content:has(.main-toolbar) { display: flex; flex-direction: column; }
   .alerts {
-    display: flow-root;
+    display: grid;
+    gap: 4px;
     color-scheme: var(--system-scheme);
     background: var(--system-card);
     color: var(--system-text);
     accent-color: auto;
     --focus-ink: Highlight;
+    --theme-surface: var(--system-surface);
+    --theme-card: var(--system-card);
+    --theme-text: var(--system-text);
+    --theme-separator: var(--system-separator);
   }
-  .alerts > :global(p), .frame-content > .theme-paper { padding: .5rem 1rem; }
+  .frame-content > .theme-paper { padding: .5rem 1rem; }
+  .toolbar-title { flex: 1; align-self: stretch; display: flex; align-items: center; }
+  .toolbar-title h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
 </style>

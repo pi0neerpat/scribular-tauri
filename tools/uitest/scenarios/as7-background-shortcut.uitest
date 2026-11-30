@@ -10,7 +10,7 @@ wait 2s
 click "On a call" index 1
 click "Choose an app"
 pick-call-app "afplay" timeout 60s
-click "Settings"
+key cmd+,
 expect "Keyboard Shortcuts" timeout 60s
 click "Keyboard Shortcuts"
 expect "When enabled, this shortcut works in every app. Start recording only with client consent."
@@ -51,7 +51,7 @@ expect "Show Scribular"
 expect-not "Stop Recording" timeout 30s
 expect "Start Recording" timeout 30s
 key escape
-click "Settings"
+key cmd+,
 expect "Keyboard Shortcuts" timeout 60s
 click "Keyboard Shortcuts"
 click "Start/stop recording" index 3

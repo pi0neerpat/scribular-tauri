@@ -1,18 +1,22 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
-  import { cancelJob, clearAllSessions, countSessions, deleteSession, getPromptList, getSession, listSessions, listSummaryModels, onSessionProgress, openSettings, recoverSession, searchSessions, setShellMenuState } from '../api';
+  import { cancelJob, clearAllSessions, countSessions, deleteSession, getPromptList, getSession, listSessions, listSummaryModels, onRecordingState, onSessionLevels, onSessionProgress, recordingState, recoverSession, searchSessions, setShellMenuState } from '../api';
   import { navigationDisabled, type AppView } from '../navigation';
   import type { Session } from '../types/Session';
   import type { SessionListItem } from '../types/SessionListItem';
   import type { SessionProgress } from '../types/SessionProgress';
+  import type { RecordingState } from '../types/RecordingState';
+  import type { SessionLevel } from '../types/SessionLevel';
   import type { NoteTab } from './note-tabs';
   import SummaryPanel from './SummaryPanel.svelte';
-  import TrialBadge from './TrialBadge.svelte';
+  import SampleBadge from './SampleBadge.svelte';
   import { accessState, allows } from '../license';
+  import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Trash } from '../ui';
+  import Warning from '../ui/icons/Warning.svelte';
 
-  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, onNavigate = () => {}, onLicense = () => {}, onSessionsChanged, children }: {
+  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
     view?: AppView; navigationLocked?: boolean; recording?: boolean; recoverable?: boolean; onNavigate?: (view: AppView, opener?: HTMLElement, action?: () => void) => void;
-    onLicense?: () => void; onSessionsChanged?: () => void; children?: Snippet;
+    onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
   } = $props();
   let sessions = $state<SessionListItem[]>([]);
   let hasSessions = $state(false);
@@ -22,7 +26,7 @@
   let clearResult = $state('');
   let clearing = $state(false);
   let query = $state('');
-  let searchField: HTMLInputElement;
+  let searchField = $state<HTMLInputElement>();
   let sidebar: HTMLElement;
   let sidebarVisible = $state(true);
   let request = 0;
@@ -30,12 +34,20 @@
   let summaryPanel = $state<{ copy: () => Promise<void>; showTab: (tab: NoteTab) => void; undo: () => Promise<boolean>; redo: () => Promise<boolean> } | undefined>();
   let confirmingDelete = $state<string | null>(null);
   let recovering = $state(false);
+  let capture = $state<RecordingState | null>(null);
+  let micLevel = $state<SessionLevel | null>(null);
+  let elapsed = $derived(Math.floor((capture && micLevel?.sessionId === capture.sessionId && capture.status !== 'paused'
+    ? Math.max(micLevel.activeElapsedMs, capture.activeElapsedMs) : capture?.activeElapsedMs ?? 0) / 1000));
+  let elapsedText = $derived(`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`);
+  let context = $state<{ id: string; x: number; y: number } | null>(null);
+  let contextItem = $derived(sessions.find((item) => item.id === context?.id));
   let deleteTimer: ReturnType<typeof setTimeout> | undefined;
   let prompts = $state<Awaited<ReturnType<typeof getPromptList>> | null>(null);
   let models = $state<Awaited<ReturnType<typeof listSummaryModels>>>([]);
   const working = (status: string) => ['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(status);
   // R16: an interrupted recording whose saved chunks can still be processed.
   const needsRecovery = (s: Session) => s.status === 'failed' && s.error === 'interrupted' && s.hasAudio;
+  const canRecover = (item: SessionListItem) => item.interrupted && item.hasAudio && item.status === 'failed';
   $effect(() => {
     // Refresh native availability after a list change, even when search hides every row.
     sessions; $accessState;
@@ -70,7 +82,26 @@
   }
 
   function open(item: SessionListItem, opener: HTMLElement) {
-    onNavigate('history', opener, () => openSession(item.id));
+    if (!navigationLocked) onNavigate('history', opener, () => openSession(item.id));
+  }
+
+  function openMenu(event: MouseEvent | KeyboardEvent, id: string) {
+    event.preventDefault();
+    const row = event.currentTarget as HTMLButtonElement;
+    const bounds = row.getBoundingClientRect();
+    row.focus();
+    const pointer = event instanceof MouseEvent && (event.clientX || event.clientY);
+    context = { id, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom };
+  }
+
+  function menuItems(item: SessionListItem) {
+    const items: { label: string; action: () => void; disabled?: boolean }[] = [];
+    if (canRecover(item)) items.push({ label: 'Recover', action: () => recover(item.id), disabled: !allows($accessState) });
+    if (item.status === 'awaitingModel') items.push({ label: 'Cancel', action: () => cancel(item.id) });
+    if (item.status === 'finalizing' || item.status === 'summarizing') items.push({ label: 'Stop', action: () => cancel(item.id) });
+    if (item.interrupted && !item.hasAudio) items.push({ label: 'Audio no longer available', action: () => {}, disabled: true });
+    items.push({ label: deleteConfirmId === item.id ? 'Confirm Delete' : 'Delete', action: () => confirmRemove(item.id) });
+    return items;
   }
 
   /** Shows a session's page, such as the one Stop just returned (R10). */
@@ -85,7 +116,7 @@
     searchField?.focus();
     searchField?.select();
   }
-  export function toggleSidebar() { sidebarVisible = !sidebarVisible; }
+  export function toggleSidebar() { context = null; sidebarVisible = !sidebarVisible; }
   export function moveSession(direction: -1 | 1) {
     if (navigationLocked || !sessions.length) return;
     const index = sessions.findIndex((item) => item.id === selected?.id);
@@ -94,7 +125,8 @@
     if (button) open(next, button);
   }
   function sidebarKeydown(event: KeyboardEvent) {
-    const rows = [...sidebar.querySelectorAll<HTMLButtonElement>('button.session:not(:disabled)')];
+    if (navigationLocked) return;
+    const rows = [...sidebar.querySelectorAll<HTMLButtonElement>('button.session')];
     const index = rows.indexOf(event.target as HTMLButtonElement);
     if (index < 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
     event.preventDefault();
@@ -135,7 +167,15 @@
     getPromptList().then((p) => (prompts = p)).catch(() => {});
     listSummaryModels().then((m) => (models = m)).catch(() => {});
     const unlisten = onSessionProgress((p) => { void applyProgress(p).catch((e) => (error = String(e))); });
-    return () => { window.removeEventListener('keydown', sidebarKeydown); unlisten.then((fn) => fn()); clearTimeout(deleteTimer); };
+    let heardCapture = false;
+    const unlistenCapture = onRecordingState((state) => { heardCapture = true; capture = state; });
+    const unlistenLevels = onSessionLevels((level) => { if (level.source === 'mic') micLevel = level; });
+    void recordingState().then((state) => { if (!heardCapture) capture = state; }).catch(() => {});
+    return () => {
+      window.removeEventListener('keydown', sidebarKeydown);
+      for (const remove of [unlisten, unlistenCapture, unlistenLevels]) void remove.then((fn) => fn(), () => {});
+      clearTimeout(deleteTimer);
+    };
   });
 
   async function recover(id: string) {
@@ -206,103 +246,162 @@
 <div class="shell" class:sidebar-hidden={!sidebarVisible}>
   <aside bind:this={sidebar} aria-label="Sidebar" data-tour="sessions" hidden={!sidebarVisible}>
     <div class="sidebar">
-      <input bind:this={searchField} type="search" aria-label="Search sessions" placeholder="Search sessions" bind:value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
-      {#if error}<p role="alert">Could not update sidebar: {error} <button onclick={() => { void refresh(); }}>Retry</button></p>{/if}
-      {#if clearResult}<p role="status">{clearResult}</p>{/if}
+      <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
-        <button onclick={(e) => onNavigate('record', e.currentTarget)} aria-current={view === 'record' ? 'page' : undefined} disabled={navigationDisabled(navigationLocked, 'record', view)}>New Recording</button>
-        <button onclick={(e) => onNavigate('styles', e.currentTarget)} aria-current={view === 'styles' ? 'page' : undefined}>Note Styles</button>
+        <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
+          selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
+          <span class="record-dot"><RecordDot size={18} /></span>
+          <span class="row-copy">
+            <strong>New Recording</strong>
+            {#if recording}<span class="recording-status">Recording · {elapsedText}</span>{/if}
+          </span>
+        </SidebarRow>
+        <SidebarRow onclick={(e) => onNavigate('styles', e.currentTarget)} selected={view === 'styles'}>
+          <Doc size={16} /> <strong>Note Styles</strong>
+        </SidebarRow>
       </nav>
       <div class="sessions">
         {#each groups as group (group.label)}
           {#if group.rows.length}
-            <h2>{group.label}</h2>
+            <SectionHeader label={group.label} />
             <ul>
               {#each group.rows as item (item.id)}
                 {@const event = progress[item.id]}
+                {@const title = item.title || new Date(item.createdAt).toLocaleString()}
+                {@const date = new Date(item.createdAt).toLocaleDateString('en-US')}
+                {@const recoverable = canRecover(item)}
+                {@const writing = working(item.status) && item.status !== 'recording'}
+                {@const name = [title, date, item.status, item.isSample && 'Sample', recoverable && 'Recover', writing && 'Writing…', item.copiedAt !== null && 'Copied'].filter(Boolean).join(' ')}
                 <li>
-                  <button class="session" data-session-id={item.id} onclick={(e) => open(item, e.currentTarget)} oncontextmenu={(e) => { e.preventDefault(); const menu = e.currentTarget.nextElementSibling; if (menu instanceof HTMLDetailsElement) menu.open = true; }} aria-current={view === 'history' && selected?.id === item.id ? 'page' : undefined} disabled={navigationLocked}>
-                    <strong>{item.title || new Date(item.createdAt).toLocaleString()}</strong>
-                    <time>{new Date(item.createdAt).toLocaleDateString('en-US')}</time>
-                    <span>{event?.message ?? item.status} {item.isSample ? 'Sample' : ''}</span>
-                    {#if item.interrupted && item.hasAudio && item.status === 'failed'}<span>Recover</span>{/if}
-                    {#if ['finalizing', 'awaitingModel', 'summarizing'].includes(item.status)}<span>Writing…</span>{/if}
-                    {#if item.copiedAt !== null}<span aria-label="Copied">✓</span>{/if}
-                  </button>
-                  <details class="actions">
-                    <summary aria-label="Actions for {item.title || 'session'}">•••</summary>
-                    {#if item.interrupted && item.hasAudio && item.status === 'failed'}<button disabled={!allows($accessState)} onclick={() => recover(item.id)}>Recover</button>{/if}
-                    {#if item.status === 'awaitingModel'}<button onclick={() => cancel(item.id)}>Cancel</button>{/if}
-                    {#if item.status === 'finalizing' || item.status === 'summarizing'}<button onclick={() => cancel(item.id)}>Stop</button>{/if}
-                    {#if item.interrupted && !item.hasAudio}<span>Audio no longer available</span>{/if}
-                    {#if !['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(item.status)}
-                      <button onclick={() => confirmRemove(item.id)}>{deleteConfirmId === item.id ? 'Confirm Delete' : 'Delete'}</button>
+                  <SidebarRow class="session" data-session-id={item.id} aria-label={name}
+                    aria-expanded={context?.id === item.id} aria-disabled={navigationLocked || undefined}
+                    selected={view === 'history' && selected?.id === item.id}
+                    onclick={(e) => e.ctrlKey ? openMenu(e, item.id) : open(item, e.currentTarget)}
+                    oncontextmenu={(e) => openMenu(e, item.id)}
+                    onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) openMenu(e, item.id); }}>
+                    <span class="row-copy">
+                      <span class="row-title"><strong>{title}</strong>{#if item.isSample}<SampleBadge />{/if}</span>
+                      <time>{date}</time>
+                      {#if recoverable || writing || item.status === 'failed' || event?.message}
+                        <span class="row-status">
+                          {#if writing}
+                            <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
+                          {:else if item.status === 'failed' || event?.message}
+                            <span>{event?.message ?? item.status}</span>
+                          {/if}
+                          {#if recoverable}<Badge tone="blue">Recover</Badge>{/if}
+                        </span>
+                      {/if}
+                    </span>
+                    {#if item.copiedAt !== null}
+                      <svg class="copied" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Copied">
+                        <path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
                     {/if}
-                  </details>
+                  </SidebarRow>
                 </li>
               {/each}
             </ul>
           {/if}
         {/each}
       </div>
-      <nav aria-label="More">
-        <button onclick={() => openSettings().catch((e) => (error = String(e)))}>Settings</button>
-        <TrialBadge onclick={onLicense} />
-      </nav>
-      <button class="delete-all" disabled={!hasSessions || recording || clearing} onclick={confirmDeleteAll}>Delete All…</button>
+      {#if error}
+        <Callout tone="error" role="alert">Could not update sidebar: {error} <Button onclick={() => { void refresh(); }}>Retry</Button></Callout>
+      {/if}
+      {#if clearResult}<Callout role="status">{clearResult}</Callout>{/if}
+      <div class="sidebar-footer">
+        <Button class="delete-all" variant="destructive" disabled={!hasSessions || recording || clearing} onclick={confirmDeleteAll}>
+          <Trash size={15} /> Delete All…
+        </Button>
+      </div>
     </div>
   </aside>
-  <div class="content" class:theme-paper={view !== 'record'}>
-    <div hidden={view !== 'history'}>
-      {#if selected && confirmingDelete === selected.id}
-        {@const id = selected.id}
-        <div role="alertdialog" aria-label="Delete session">
-          <p>Delete “{selected.title}”? Its note, transcript and audio are removed from this Mac.</p>
-          <button onclick={() => remove(id)}>Delete Session</button>
-          <button onclick={() => (confirmingDelete = null)}>Cancel</button>
-        </div>
-      {/if}
-      {#if selected}
-        <!-- Hidden, not unmounted, behind the dialog so Undo line, tab and unsaved note survive Cancel (R12). -->
-        <div hidden={confirmingDelete === selected.id}>
-          {#if needsRecovery(selected)}
-            {@const id = selected.id}
-            <article aria-label="Recover recording">
-              <h3>{selected.title}</h3>
-              <p>This recording stopped before it finished. Its audio is saved on this Mac, so Scribular can recover it and write the transcript and note.</p>
-              <button disabled={recovering || !allows($accessState)} onclick={() => recover(id)}>Recover Recording</button>
-              <button disabled={recovering} onclick={confirmDeleteSelected}>Delete</button>
-            </article>
-          {:else}
-            <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts} models={models}
-              progress={progress[selected.id]}
-              onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
-          {/if}
-        </div>
-      {:else}<p>Select a session or start a new recording.</p>{/if}
+  <div class="content">
+    {@render toolbar?.()}
+    <div class="content-body" class:theme-paper={view !== 'record'}>
+      <div hidden={view !== 'history'}>
+        {#if selected && confirmingDelete === selected.id}
+          {@const id = selected.id}
+          <Alert open label="Delete session" message={`Delete “${selected.title}”? Its note, transcript and audio are removed from this Mac.`}
+            confirmLabel="Delete Session" destructive onCancel={() => (confirmingDelete = null)} onConfirm={() => remove(id)}>
+            {#snippet icon()}<span class="warning"><Warning /></span>{/snippet}
+          </Alert>
+        {/if}
+        {#if selected}
+          <!-- Hidden, not unmounted, behind the dialog so Undo line, tab and unsaved note survive Cancel (R12). -->
+          <div hidden={confirmingDelete === selected.id}>
+            {#if needsRecovery(selected)}
+              {@const id = selected.id}
+              <header class="recovery-heading">
+                <h1>{selected.title}</h1>
+                <p>{new Date(selected.createdAt).toLocaleDateString('en-US')} · Stopped unexpectedly</p>
+              </header>
+              <article aria-label="Recover recording">
+                <span class="warning"><Warning size={40} /></span>
+                <h2>This recording stopped unexpectedly.</h2>
+                <p>Scribular quit or your Mac restarted while you were recording. The audio is saved on this Mac. Recover it to get the transcript and note.</p>
+                <div class="recovery-actions">
+                  <Button disabled={recovering} onclick={confirmDeleteSelected}>Delete</Button>
+                  <Button variant="primary" disabled={recovering || !allows($accessState)} onclick={() => recover(id)}>Recover Recording</Button>
+                </div>
+              </article>
+            {:else}
+              <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts} models={models}
+                progress={progress[selected.id]}
+                onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
+            {/if}
+          </div>
+        {:else}<p>Select a session or start a new recording.</p>{/if}
+      </div>
+      {@render children?.()}
     </div>
-    {@render children?.()}
   </div>
+  {#if context && contextItem}
+    {#key context}
+      <div class="context-menu" style:left={`clamp(4px, ${context.x}px, 100vw - 12rem)`} style:top={`clamp(4px, ${context.y}px, 100vh - 7rem)`}>
+        <Menu label={`Actions for ${contextItem.title || 'session'}`} items={menuItems(contextItem)} onDismiss={() => (context = null)} />
+      </div>
+    {/key}
+  {/if}
 </div>
 
 <style>
-  .shell { display: grid; grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr); gap: 1rem; }
+  .shell { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1; min-height: 0; }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
-  aside { background: color-mix(in srgb, var(--theme-surface, Canvas) 94%, transparent); backdrop-filter: blur(16px); border-right: 1px solid #8884; padding: 1rem; }
-  .content { min-width: 0; }
-  .content.theme-paper { padding: 1rem; border-radius: .75rem; }
-  .sidebar { display: flex; flex-direction: column; height: 70vh; }
-  .sessions { flex: 1; overflow-y: auto; }
-  .delete-all { align-self: start; margin-top: .75rem; }
-  aside input, aside nav button { width: 100%; }
-  aside nav button { text-align: left; }
-  aside h2 { font-size: .85rem; margin: 1.5rem 0 .3rem; }
-  ul { padding: 0; margin: 0; list-style: none; }
-  li { border-bottom: 1px solid #8884; padding: .4rem 0; }
-  .session { display: grid; text-align: left; width: 100%; gap: .2rem; }
-  time { font-size: .85em; }
-  .actions { position: relative; }
-  .actions summary { cursor: pointer; }
-  .actions button { display: block; }
+  aside {
+    min-height: 0;
+    background: color-mix(in srgb, var(--theme-sidebar) 96%, transparent);
+    backdrop-filter: blur(16px);
+    border-inline-end: 1px solid var(--theme-separator);
+  }
+  .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .content-body { flex: 1; overflow: auto; }
+  .content-body.theme-paper { padding: 1rem; }
+  .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 8px; }
+  nav { display: grid; gap: 2px; }
+  .sessions { flex: 1; overflow-y: auto; min-height: 0; }
+  .sidebar-footer { border-top: 1px solid var(--theme-separator); padding-top: 8px; }
+  .sidebar-footer :global(.delete-all) { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border-radius: var(--radius-control); }
+  ul { padding: 0; margin: 0 0 10px; list-style: none; }
+  li + li { margin-top: 2px; }
+  .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+  .row-title { display: flex; align-items: center; gap: 4px; }
+  .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-copy time, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .row-status, .writing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .record-dot { display: flex; color: var(--theme-record); }
+  .writing :global(svg) { width: 13px; height: 13px; }
+  .copied { flex: none; color: var(--theme-text); }
+  .context-menu { position: fixed; z-index: 2; min-width: 11rem; padding: 4px; border: 1px solid var(--theme-separator); border-radius: var(--radius-card); background: var(--theme-surface); box-shadow: var(--shadow-popover); }
+  article {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 18rem; text-align: center; margin: auto; max-width: 36rem; padding: 1rem;
+  }
+  article h2 { margin: 12px 0 0; font-size: var(--font-size-page-title); }
+  article p, .recovery-heading p { color: var(--theme-secondary-text); line-height: 1.5; }
+  .recovery-heading h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
+  .recovery-heading p { margin: 4px 0 0; }
+  .warning { color: var(--theme-warning); }
+  .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   @media (max-width: 700px) { .shell { grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr); } }
 </style>

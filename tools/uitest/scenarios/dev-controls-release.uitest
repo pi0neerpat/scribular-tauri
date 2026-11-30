@@ -1,5 +1,5 @@
 launch
-click "Settings"
+key cmd+,
 click "General"
 expect "Privacy & diagnostics"
 expect-not "Developer"

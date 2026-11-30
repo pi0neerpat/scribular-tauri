@@ -6,7 +6,7 @@ click "Continue"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Customize"
 expect "or drop a picture here"
@@ -36,7 +36,7 @@ play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
 click "Start recording"
 expect "Stop" timeout 30s
 screenshot "as9-light-my-theme-live-recording"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Sage" in "Theme"
 expect "Automatic"

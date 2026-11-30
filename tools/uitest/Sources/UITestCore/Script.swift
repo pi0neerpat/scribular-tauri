@@ -37,6 +37,7 @@ public enum Command: Equatable {
     case claimHotkey(KeyCombo)
     case expect(String)
     case expectNot(String)
+    case expectWithin(String, within: String, present: Bool)
     case expectAlert(String)
     case expectClipboardMatches(String)
     case wait(seconds: Double)
@@ -248,8 +249,17 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
             }
         case "expect", "expect-not":
-            guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
-            command = first.text == "expect" ? .expect(value) : .expectNot(value)
+            guard let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\" [in \"Scope\"]") }
+            let present = first.text == "expect"
+            if args.count == 1 {
+                command = present ? .expect(value) : .expectNot(value)
+            } else {
+                guard args.count == 3, !args[1].quoted, args[1].text == "in",
+                      let scope = quoted(args[2]), !scope.isEmpty else {
+                    throw fail("usage: \(first.text) \"label\" [in \"Scope\"]")
+                }
+                command = .expectWithin(value, within: scope, present: present)
+            }
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)

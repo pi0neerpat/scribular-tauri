@@ -6,21 +6,21 @@ key escape
 click "Continue"
 expect "Start recording" timeout 60s
 screenshot "as9-default-record"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Scribular V1"
 expect-disabled "Appearance mode" index 2
 close-window
 expect-not "Scribular Settings"
 screenshot "as9-v1-record"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Sage" in "Theme"
 expect "Automatic"
 close-window
 expect-not "Scribular Settings"
 screenshot "as9-sage-record"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Customize"
 expect "or drop a picture here"
@@ -50,7 +50,7 @@ expect "Copy Note"
 screenshot "as9-light-note"
 click "Transcript"
 screenshot "as9-light-transcript"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Appearance mode" index 2
 wait 1s

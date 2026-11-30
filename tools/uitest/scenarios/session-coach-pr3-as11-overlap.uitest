@@ -7,7 +7,7 @@ click "Continue"
 expect "Start recording" timeout 120s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-click "Settings"
+key cmd+,
 click "Keyboard Shortcuts"
 click "Enable background shortcut" index 1
 expect "Active: ⌃⌥⌘R"
