@@ -883,7 +883,20 @@
   .settings-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-control); background: var(--theme-surface); }
   .settings-row :global(input) { margin-inline-start: auto; }
   .settings-preview :global(input:disabled) { opacity: 1; }
-  :global(dialog[aria-label='App audio access']) h3 { margin-block: 12px 4px; font-size: var(--font-size-title); }
+  :global(dialog[data-system-dialog]):has(> .permission-status) {
+    color-scheme: inherit;
+    --focus-ink: inherit;
+    --theme-surface: inherit;
+    --theme-text: inherit;
+    --theme-card: inherit;
+    --theme-accent: inherit;
+    --theme-on-accent: inherit;
+    --theme-separator: inherit;
+    --theme-secondary-text: inherit;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+  }
+  :global(dialog[data-system-dialog]) h3 { margin-block: 12px 4px; font-size: var(--font-size-title); }
   .permission-status { display: flex; align-items: center; gap: 6px; margin-block: 10px; color: var(--theme-secondary-text); }
   .permission-status > :first-child { display: inline-flex; }
   .permission-tick { color: var(--theme-switch-on); }
