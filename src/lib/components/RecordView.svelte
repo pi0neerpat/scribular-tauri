@@ -699,14 +699,14 @@
         <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
       </Callout>
     {/if}
+    {#if selectedApp}
+      <Button variant="link" disabled={!explainerShown} onclick={async () => { await chooseLocation('onCall'); if (source.location === 'onCall') { firstCall = false; if (!recording && callPermissionStatus !== 'granted') await start(); } }}>
+        {callPermissionStatus === 'granted' ? 'Continue with selected app' : 'Try recording'}
+      </Button>
+    {:else}
+      <Button variant="link" disabled={!explainerShown} onclick={() => { firstCall = false; void openPicker(); }}>Choose an app to try recording</Button>
+    {/if}
     <div class="sheet-actions">
-      {#if selectedApp}
-        <Button variant="link" disabled={!explainerShown} onclick={async () => { await chooseLocation('onCall'); if (source.location === 'onCall') { firstCall = false; if (!recording && callPermissionStatus !== 'granted') await start(); } }}>
-          {callPermissionStatus === 'granted' ? 'Continue with selected app' : 'Try recording'}
-        </Button>
-      {:else}
-        <Button variant="link" disabled={!explainerShown} onclick={() => { firstCall = false; void openPicker(); }}>Choose an app to try recording</Button>
-      {/if}
       <Button onclick={notNow}>Not Now</Button>
       <Button variant="primary" disabled={!explainerShown} onclick={openCallSettings}>Open System Settings</Button>
     </div>
