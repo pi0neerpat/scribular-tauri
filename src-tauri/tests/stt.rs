@@ -152,7 +152,10 @@ mod whisper {
 
     use scribular_lib::models::{self, ModelManager, ModelState, WHISPER_BASE};
     use scribular_lib::stt::whisper::WhisperLoader;
-    use scribular_lib::stt::{SttError, TranscriberLoader};
+    use scribular_lib::stt::{
+        stream::{rms, SILENCE_RMS},
+        SttError, TranscriberLoader,
+    };
 
     fn models() -> Arc<ModelManager> {
         let dir = std::env::var_os("SCRIBULAR_MODELS")
@@ -180,6 +183,29 @@ mod whisper {
         assert_eq!(
             WhisperLoader::new(models).load().err(),
             Some(SttError::NotReady)
+        );
+    }
+
+    #[test]
+    #[ignore = "needs the whisper-base model"]
+    fn silence_and_noise_produce_no_transcript() {
+        let stt = WhisperLoader::new(models()).load().unwrap();
+        let cancel = AtomicBool::new(false);
+        let silence = vec![0.0; 15 * super::SAMPLE_RATE as usize];
+        let mut seed = 1_u32;
+        let noise: Vec<f32> = (0..silence.len())
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (f32::from((seed >> 16) as i16) / 32768.0) * 0.01
+            })
+            .collect();
+        assert!(rms(&noise) > SILENCE_RMS);
+
+        let silent_segments = stt.transcribe(&silence, &cancel).unwrap();
+        let noise_segments = stt.transcribe(&noise, &cancel).unwrap();
+        assert!(
+            silent_segments.is_empty() && noise_segments.is_empty(),
+            "silence: {silent_segments:?}; noise: {noise_segments:?}"
         );
     }
 

@@ -3805,6 +3805,8 @@ dependencies = [
  "sherpa-onnx",
  "sherpa-onnx-sys",
  "sonora",
+ "sonora-agc2",
+ "sonora-simd",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",

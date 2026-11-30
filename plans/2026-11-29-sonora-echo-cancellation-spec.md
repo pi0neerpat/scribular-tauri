@@ -48,7 +48,7 @@ Paths are under `src-tauri/src/`.
 ## Goals / Non-goals / Anti-goals
 **Goals**: clean the mic stream in On a call mode before it is stored, metered or transcribed. Never lose or stop a recording because of AEC. Allow an A/B comparison on a debug build.
 **Non-goals**: transcript-level dedup of mic and client lines; noise suppression, AGC or high-pass; In-room mode; a user-facing setting; Bluetooth-specific tuning; Voice Processing I/O.
-**Anti-goals**: blocking or slowing the cpal callback or the system writer; storing both raw and cleaned mic audio; gating or deleting mic lines by heuristics; logging audio or transcript content.
+**Anti-goals**: blocking or slowing the cpal callback or the system writer; storing both raw and cleaned mic audio; filtering transcript lines by phrase; logging audio or transcript content.
 
 ## Requirements (numbered R1..)
 - **R1** Add `sonora = "=0.3.0"` and an `audio/echo.rs` module wrapping one `sonora` `AudioProcessing` with echo canceller on and NS/AGC/HPF off, 16 kHz mono both directions, in 10 ms (160-sample) frames, stream delay hint 0 ms.
@@ -58,6 +58,7 @@ Paths are under `src-tauri/src/`.
 - **R5** If Sonora construction or any process call returns an error, log it once and pass raw mic audio through for the rest of the session. The recording continues.
 - **R6** A debug-build-only env var `SCRIBULAR_AEC=0` disables the canceller (same `cfg(debug_assertions)` pattern as `license::dev_skip`, `license/mod.rs:278-284`). Release builds ignore it.
 - **R7** At recording start, log one line `echo cancellation: on|off (<reason>)` (reasons: `on_call`, `in_room`, `disabled_by_env`, `init_failed`). At stop, log counts: frames processed, render frames fed, render frames dropped, render frames late (arrived after their slot was processed), passthrough frames, and average processing time per 10 ms frame. For enabled AEC, also log the first five seconds of render-fed and late frame counts and the sample time of the first matched render frame. No audio or transcript content.
+- **R8** Use voice activity detection in the shared transcription engine for both audio sources. Skip windows without speech and omit segments with no speech near their timestamps before publishing the live or saved transcript. Keep recognized speech and its timestamps.
 
 ## Acceptance scenarios (numbered AS1..; Given/When/Then; tagged automated or manual with evidence method)
 - **AS1** (automated, `log/db/state`: cargo test) Given a speech-like far-end signal (seeded noise shaped into syllables) and a mic signal = far-end delayed 80 ms, attenuated, low-pass filtered, plus noise, when both run through `audio/echo.rs` in 10 ms frames, then mic output energy 3 s after onset is at least 20 dB below the input. The first second from onset also meets 20 dB suppression when matching render blocks arrive 60 ms behind capture. Covers R1.
@@ -68,6 +69,7 @@ Paths are under `src-tauri/src/`.
 - **AS6** (automated, `ui-script`) Given the same debug bundle launched with `SCRIBULAR_AEC=0`, and separately an In room recording, then the log shows `off (disabled_by_env)` and `off (in_room)`. Covers R4, R6, R7.
 - **AS7** (manual, `manual-only (why: needs physical speakers and mic; this Mac is a VM)`) On Patrick's laptop, no headphones, normal volume: build the branch debug app (`git fetch && git switch feat/sonora-aec && npm install && npm run tauri dev`). Start playing a YouTube talk video before starting On a call, then record 60 s while staying silent. Expect zero or near-zero "You" lines and playback without doubling. Check the first five seconds separately for client speech attributed to "You". Repeat with `SCRIBULAR_AEC=0 npm run tauri dev` as the control (expect false "You" lines). Record both transcripts and the AEC stop counters from the log.
 - **AS8** (manual, `manual-only (why: needs a person talking over playback)`) Same setup: talk over the video for 30 s of the 60 s. Expect Patrick's words in "You" lines and his voice clear in playback (not chopped or muffled). Note any word loss.
+- **AS9** (automated, `log/db/state`: real-engine cargo test) Given fixtures of 16 kHz mono silence and seeded noise above the streaming silence threshold, when transcribed with the app's Whisper base model, then neither fixture produces transcript segments. The speech fixture still produces recognized words with ordered timestamps. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --test stt -- --ignored silence_and_noise_produce_no_transcript fixture_transcribes_with_ordered_timestamps --test-threads=1` with `SCRIBULAR_MODELS` pointing to the cached models if needed. Covers R8.
 
 ## Design notes (modules, commands/events, data model + migration, UI components)
 - **Where it runs / data flow:** mic writer thread: resample → `EchoCanceller::process(position, &mut pcm)` → meter → chunk write → `live.send`. System writer thread: resample → `render_tx.push(position, pcm)` → its own meter/chunk/live path, unchanged.
@@ -108,7 +110,7 @@ Paths are under `src-tauri/src/`.
 2. User-facing toggle? **Default:** none; debug `SCRIBULAR_AEC=0` only (approved).
 
 ## Size (S/M/L, rough days) and suggested PR split if > ~1 PR
-**M, about 1 day.** One PR covering AS1–AS6, plus AS7–AS8 as Patrick's laptop checks.
+**M, about 1 day.** One PR covering automated AS1–AS6 and AS9, plus AS7–AS8 as Patrick's laptop checks.
 
 ## Execution notes (optional)
 - 2026-11-29: reviewer Cubic. Harness Hermes (codex home `~/.codex`): build gpt-6.2-sol, verify gpt-6-luna, review gpt-6.2-sol.
