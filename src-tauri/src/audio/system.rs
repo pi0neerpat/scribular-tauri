@@ -4,10 +4,10 @@
 use std::{
     io::Read,
     path::PathBuf,
-    process::{Child, ChildStderr, Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, OnceLock,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -54,9 +54,7 @@ fn source_list_timeout(slow_audio_list: Option<&str>) -> Duration {
     }
 }
 
-/// How long `open` waits for the CLI to fail on a TCC refusal before
-/// treating the capture as started.
-const STARTUP_GRACE: Duration = Duration::from_millis(500);
+const TAP_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl AudioCapCli {
     /// The sidecar Tauri's `externalBin` places next to the app executable.
@@ -177,48 +175,40 @@ impl SystemAudio for AudioCapCli {
     }
 
     fn open(&self, app: &str, mut sink: Sink, cancel: &AtomicBool) -> Result<Box<dyn Capture>> {
-        let found = self
-            .sources(cancel)?
-            .into_iter()
-            .find(|a| a.name == app)
-            .ok_or_else(|| AudioError::AppNotFound(app.to_owned()))?;
-        let format = Format {
-            sample_rate: found.sample_rate,
-            channels: found.channels,
-        };
         check_cancel(cancel)?;
         let child = Command::new(&self.path)
-            .args(["--source", app])
-            // Match Electron's spawn default: AudioCapCLI delivers no PCM
-            // with null/closed stdin. Child owns this unused pipe until drop.
+            .args(["--capture", app])
+            // The CLI keeps streaming until stdin closes.
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()?;
-        // From here, any early return drops `capture`, which kills the CLI.
         let mut capture = CliCapture {
-            format,
+            format: Format {
+                sample_rate: 0,
+                channels: 0,
+            },
             child,
             threads: Vec::new(),
         };
         let mut stdout = capture.child.stdout.take().expect("stdout is piped");
-        let stderr = capture.child.stderr.take().expect("stderr is piped");
-
-        let flowing = Arc::new(AtomicBool::new(false));
+        let format = Arc::new(OnceLock::new());
         let reader = {
-            let flowing = Arc::clone(&flowing);
+            let format = Arc::clone(&format);
             thread::Builder::new()
                 .name("system-audio".into())
                 .spawn(move || {
-                    let mut buf = vec![0u8; 16 * 1024];
-                    // Bytes of a sample split across two reads.
+                    let _ = format.set(read_capture_format(&mut stdout));
+                    if !matches!(format.get(), Some(Ok(_))) {
+                        return;
+                    }
+                    let mut buf = [0; 16 * 1024];
                     let mut carry = Vec::with_capacity(4);
                     let mut samples = Vec::new();
                     while let Ok(n) = stdout.read(&mut buf) {
                         if n == 0 {
                             break;
                         }
-                        flowing.store(true, Ordering::Relaxed);
                         carry.extend_from_slice(&buf[..n]);
                         let (whole, _) = carry.as_chunks::<4>();
                         let used = whole.len() * 4;
@@ -232,41 +222,51 @@ impl SystemAudio for AudioCapCli {
                 })?
         };
         capture.threads.push(reader);
-        let errors = Arc::new(Mutex::new(String::new()));
-        capture
-            .threads
-            .push(spawn_collector(stderr, Arc::clone(&errors))?);
-
-        let deadline = Instant::now() + STARTUP_GRACE;
-        while Instant::now() < deadline && !flowing.load(Ordering::Relaxed) {
+        let deadline = Instant::now() + TAP_STARTUP_TIMEOUT;
+        loop {
             check_cancel(cancel)?;
-            if capture.child.try_wait()?.is_some() {
-                drop(capture);
-                let errors = errors.lock().unwrap_or_else(|e| e.into_inner());
-                return Err(if is_permission_denied(&errors) {
-                    AudioError::PermissionDenied(Privacy::SystemAudio)
-                } else {
-                    AudioError::Device("app audio capture ended during startup".into())
+            if let Some(status) = capture.child.try_wait()? {
+                return Err(match status.code() {
+                    Some(2) => AudioError::AppNotFound(app.to_owned()),
+                    Some(3) => AudioError::PermissionDenied(Privacy::SystemAudio),
+                    _ => AudioError::Device("app audio capture ended during startup".into()),
                 });
             }
-            thread::sleep(Duration::from_millis(20));
+            if let Some(Ok(format)) = format.get() {
+                capture.format = *format;
+                return Ok(Box::new(capture));
+            }
+            // EOF can arrive just before the exit status. Give the child time to
+            // exit so a permission refusal or missing source stays distinguishable.
+            if matches!(format.get(), Some(Err(error)) if error.kind() != std::io::ErrorKind::UnexpectedEof)
+            {
+                return Err(AudioError::Device(
+                    "invalid app audio capture format".into(),
+                ));
+            }
+            if Instant::now() >= deadline {
+                return Err(AudioError::Device(
+                    "app audio capture startup timed out".into(),
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
         }
-        check_cancel(cancel)?;
-        Ok(Box::new(capture))
     }
 }
 
-fn spawn_collector(
-    mut stderr: ChildStderr,
-    into: Arc<Mutex<String>>,
-) -> std::io::Result<JoinHandle<()>> {
-    thread::Builder::new()
-        .name("system-audio-stderr".into())
-        .spawn(move || {
-            let mut text = String::new();
-            let _ = stderr.read_to_string(&mut text);
-            *into.lock().unwrap_or_else(|e| e.into_inner()) = text;
-        })
+fn read_capture_format(stdout: &mut impl Read) -> std::io::Result<Format> {
+    let mut header = [0; 8];
+    stdout.read_exact(&mut header)?;
+    let (rate, channels) = header.split_at(4);
+    let sample_rate = u32::from_le_bytes(rate.try_into().unwrap());
+    let channels = u16::try_from(u32::from_le_bytes(channels.try_into().unwrap()));
+    match channels {
+        Ok(channels) if (8_000..=384_000).contains(&sample_rate) && channels > 0 => Ok(Format {
+            sample_rate,
+            channels,
+        }),
+        _ => Err(std::io::ErrorKind::InvalidData.into()),
+    }
 }
 
 struct CliCapture {
@@ -416,11 +416,9 @@ mod tests {
         let fixture = FakeHelper::new("stdin");
         let cli = fixture.cli(
             "#!/bin/sh\n\
-              if [ \"$1\" = --list-sources ]; then\n\
-                printf 'Fixture|16000 Hz, 1 ch|\\n'\n\
-                exit 0\n\
-              fi\n\
+              [ \"$1\" = --capture ] && [ \"$2\" = Fixture ] || exit 1\n\
               [ -p /dev/stdin ] || { echo 'stdin must stay piped' >&2; exit 1; }\n\
+              printf '\\200\\076\\000\\000\\001\\000\\000\\000'\n\
               printf '\\000\\000\\000\\077\\000\\000\\000\\277'\n\
               exec sleep 30\n",
         );
@@ -442,6 +440,28 @@ mod tests {
         assert_eq!(samples, [0.5, -0.5]);
         drop(capture);
         assert!(consumer.drain(&mut Vec::new()).closed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn capture_preserves_source_and_permission_failures() {
+        let fixture = FakeHelper::new("capture-failure");
+        for code in [2, 3] {
+            let cli = fixture.cli(&format!("#!/bin/sh\nexit {code}\n"));
+            let (sink, _) = super::super::ring::ring(64);
+            let result = cli.open("Fixture", sink, &AtomicBool::new(false));
+            match code {
+                2 => assert!(
+                    matches!(result, Err(AudioError::AppNotFound(name)) if name == "Fixture")
+                ),
+                3 => assert!(matches!(
+                    result,
+                    Err(AudioError::PermissionDenied(Privacy::SystemAudio))
+                )),
+                _ => unreachable!(),
+            }
+        }
+        assert!(read_capture_format(&mut &[0; 8][..]).is_err());
     }
 
     #[cfg(unix)]

@@ -19,6 +19,7 @@ use crate::{diag::log::log, stt::SAMPLE_RATE};
 const FRAME: usize = SAMPLE_RATE as usize / 100;
 const RENDER_CAPACITY: usize = 200;
 const RENDER_LOOKAHEAD: usize = 10 * FRAME;
+const STARTUP_FRAMES: usize = 500;
 
 #[cfg(test)]
 mod tests;
@@ -39,11 +40,15 @@ pub(crate) struct RenderQueue {
 }
 
 impl RenderQueue {
+    pub(crate) fn set_live(&self, live: bool) {
+        self.live.store(live, Release);
+    }
+
     /// Call after joining the old render writer and before starting its replacement.
     pub(crate) fn invalidate_span(&self) {
         self.span.fetch_add(1, Release);
         while self.frames.pop().is_some() {}
-        self.live.store(false, Release);
+        self.set_live(false);
     }
 
     /// Only taken at shutdown, never during live processing.
@@ -62,7 +67,7 @@ pub(crate) struct Render {
 
 impl Render {
     pub(crate) fn new(queue: Arc<RenderQueue>) -> Self {
-        queue.live.store(true, Release);
+        queue.set_live(true);
         Self {
             span: queue.span.load(Acquire),
             queue,
@@ -103,6 +108,9 @@ pub(crate) struct Echo {
     processed: usize,
     fed: usize,
     late: usize,
+    first_render_frame: Option<usize>,
+    startup_fed: usize,
+    startup_late: usize,
     raw_samples: usize,
     elapsed: Duration,
     #[cfg(test)]
@@ -205,6 +213,7 @@ impl Echo {
                 current = Some(render);
             } else {
                 self.late += 1;
+                self.startup_late += usize::from(render.position < STARTUP_FRAMES * FRAME);
             }
         }
         current.filter(|render| render.span == queue.span.load(Acquire))
@@ -227,7 +236,11 @@ impl Echo {
             );
         }
         processor.process_capture_f32(&[pcm], &mut [&mut output])?;
-        self.fed += usize::from(render.is_some());
+        if render.is_some() {
+            self.first_render_frame.get_or_insert(self.processed);
+            self.fed += 1;
+            self.startup_fed += usize::from(self.processed < STARTUP_FRAMES);
+        }
         pcm.copy_from_slice(&output);
         Ok(())
     }
@@ -235,6 +248,15 @@ impl Echo {
 
 impl Drop for Echo {
     fn drop(&mut self) {
+        if self.queue.is_some() {
+            let first_render_ms = self
+                .first_render_frame
+                .map_or_else(|| "none".into(), |frame| (frame * 10).to_string());
+            log("INFO", "audio", &format!(
+                "echo cancellation startup: frames processed={}, render frames fed={}, render frames late={}, first matched render={} ms",
+                self.processed.min(STARTUP_FRAMES), self.startup_fed, self.startup_late, first_render_ms
+            ));
+        }
         let dropped = self.queue.as_ref().map_or(0, |q| q.dropped.load(Relaxed));
         let average = self.elapsed.as_micros() / (self.processed as u128).max(1);
         log("INFO", "audio", &format!(

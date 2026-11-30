@@ -80,17 +80,30 @@ fn process_frame(echo: &mut Echo, position: usize, pcm: &mut [f32]) {
     echo.frame(render, pcm);
 }
 
-#[test]
-fn as1_removes_delayed_far_end_echo() {
-    let render = speech();
+fn delayed_echo(render: &[f32]) -> Vec<f32> {
     let (mut lowpass, mut seed) = (0.0, 73);
-    let capture: Vec<_> = (0..render.len())
+    (0..render.len())
         .map(|i| {
             let delayed = i.checked_sub(8 * FRAME).map_or(0.0, |j| render[j]);
             lowpass += 0.45 * (delayed - lowpass);
             0.4 * lowpass + 0.00005 * noise(&mut seed)
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn suppresses_echo_in_the_first_second_with_delayed_render() {
+    let render = speech();
+    let render = &render[..SAMPLE_RATE as usize];
+    let capture = delayed_echo(render);
+    let gain = gain_db(render, &capture, 0, 6 * FRAME);
+    assert!(gain <= -20.0, "first-second echo gain: {gain:.2} dB");
+}
+
+#[test]
+fn as1_removes_delayed_far_end_echo() {
+    let render = speech();
+    let capture = delayed_echo(&render);
     for lag_ms in [0, 1, 60] {
         let gain = gain_db(&render, &capture, 300, lag_ms * FRAME / 10);
         assert!(

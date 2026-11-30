@@ -1,0 +1,138 @@
+--- a/AudioCapCLI/main.swift
++++ b/AudioCapCLI/main.swift
+@@ -37 +37 @@
+-@MainActor func getAvailableProcesses() -> [AudioProcess] {
++@MainActor func getAvailableProcesses(probeFormats: Bool = true) -> [AudioProcess] {
+@@ -39 +39 @@
+-    audioProcessController.activate()
++    audioProcessController.activate(probeFormats: probeFormats)
+@@ -115 +115 @@
+-@MainActor func startRecording(sourceName: String) {
++@MainActor func startRecording(sourceName: String, formatHeader: Bool) {
+@@ -117 +117 @@
+-    let processes = getAvailableProcesses()
++    let processes = getAvailableProcesses(probeFormats: !formatHeader)
+@@ -123 +123 @@
+-    if selectedProcess == nil {
++    if selectedProcess == nil && !formatHeader {
+@@ -128 +128 @@
+-    if selectedProcess == nil {
++    if selectedProcess == nil && !formatHeader {
+@@ -136 +136 @@
+-        exit(1)
++        exit(formatHeader ? 2 : 1)
+@@ -143 +143 @@
+-        try recorder.start()
++        try recorder.start(formatHeader: formatHeader)
+@@ -188,0 +189,2 @@
++    let captureName = CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--capture"
++        ? CommandLine.arguments[2] : nil
+@@ -195 +197,3 @@
+-    await audioRecordingPermission.requestAndWait()
++    if audioRecordingPermission.status != .authorized {
++        await audioRecordingPermission.requestAndWait()
++    }
+@@ -200 +204,3 @@
+-        if shouldListProcesses {
++        if let captureName {
++            startRecording(sourceName: captureName, formatHeader: true)
++        } else if shouldListProcesses {
+@@ -204 +210 @@
+-            startRecording(sourceName: sourceName)
++            startRecording(sourceName: sourceName, formatHeader: false)
+@@ -212 +218 @@
+-        exit(1)
++        exit(captureName == nil ? 1 : 3)
+--- a/AudioCap/ProcessTap/ProcessTap.swift
++++ b/AudioCap/ProcessTap/ProcessTap.swift
+@@ -298 +298 @@
+-  func start() throws {
++  func start(formatHeader: Bool) throws {
+@@ -313,0 +314,5 @@
++
++    if formatHeader {
++      let header = [UInt32(format.sampleRate).littleEndian, format.channelCount.littleEndian]
++      FileHandle.standardOutput.write(header.withUnsafeBytes { Data($0) })
++    }
+--- a/AudioCap/ProcessTap/AudioProcessController.swift
++++ b/AudioCap/ProcessTap/AudioProcessController.swift
+@@ -109 +109 @@
+-    func activate() {
++    func activate(probeFormats: Bool = true) {
+@@ -117 +117 @@
+-                self.reload(apps: apps)
++                self.reload(apps: apps, probeFormats: probeFormats)
+@@ -122 +122 @@
+-    fileprivate func reload(apps: [NSRunningApplication]) {
++    fileprivate func reload(apps: [NSRunningApplication], probeFormats: Bool) {
+@@ -130 +130 @@
+-                    let proc = try AudioProcess(objectID: objectID, runningApplications: apps)
++                    let proc = try AudioProcess(objectID: objectID, runningApplications: apps, probeFormats: probeFormats)
+@@ -160,5 +160,5 @@
+-    init(app: NSRunningApplication, objectID: AudioObjectID) {
+-        let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? app.bundleIdentifier?.components(separatedBy: ".").last ?? "Unknown \(app.processIdentifier)"
+-
+-        // Try to get the audio format by creating a temporary tap description
+-        var streamDescription: AudioStreamBasicDescription?
++    static func probeFormat(_ objectID: AudioObjectID) -> AudioStreamBasicDescription? {
++        let description = CATapDescription(stereoMixdownOfProcesses: [objectID])
++        var tapID: AUAudioObjectID = .unknown
++        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr else { return nil }
++        defer { _ = AudioHardwareDestroyProcessTap(tapID) }
+@@ -166,8 +166 @@
+-            let tapDescription = CATapDescription(stereoMixdownOfProcesses: [objectID])
+-            var tapID: AUAudioObjectID = .unknown
+-            let err = AudioHardwareCreateProcessTap(tapDescription, &tapID)
+-            if err == noErr {
+-                streamDescription = try tapID.readAudioTapStreamBasicDescription()
+-                // Clean up the temporary tap
+-                _ = AudioHardwareDestroyProcessTap(tapID)
+-            }
++            return try tapID.readAudioTapStreamBasicDescription()
+@@ -176 +169,6 @@
+-        }
++            return nil
++        }
++    }
++
++    init(app: NSRunningApplication, objectID: AudioObjectID, probeFormats: Bool) {
++        let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? app.bundleIdentifier?.components(separatedBy: ".").last ?? "Unknown \(app.processIdentifier)"
+@@ -186 +184 @@
+-            streamDescription: streamDescription
++            streamDescription: probeFormats ? Self.probeFormat(objectID) : nil
+@@ -190 +188 @@
+-    init(objectID: AudioObjectID, runningApplications apps: [NSRunningApplication]) throws {
++    init(objectID: AudioObjectID, runningApplications apps: [NSRunningApplication], probeFormats: Bool) throws {
+@@ -194 +192 @@
+-            self.init(app: app, objectID: objectID)
++            self.init(app: app, objectID: objectID, probeFormats: probeFormats)
+@@ -196,5 +194,5 @@
+-            try self.init(objectID: objectID, pid: pid)
+-        }
+-    }
+-
+-    init(objectID: AudioObjectID, pid: pid_t) throws {
++            try self.init(objectID: objectID, pid: pid, probeFormats: probeFormats)
++        }
++    }
++
++    init(objectID: AudioObjectID, pid: pid_t, probeFormats: Bool) throws {
+@@ -211,15 +208,0 @@
+-        }
+-
+-        // Try to get the audio format by creating a temporary tap description
+-        var streamDescription: AudioStreamBasicDescription?
+-        do {
+-            let tapDescription = CATapDescription(stereoMixdownOfProcesses: [objectID])
+-            var tapID: AUAudioObjectID = .unknown
+-            let err = AudioHardwareCreateProcessTap(tapDescription, &tapID)
+-            if err == noErr {
+-                streamDescription = try tapID.readAudioTapStreamBasicDescription()
+-                // Clean up the temporary tap
+-                _ = AudioHardwareDestroyProcessTap(tapID)
+-            }
+-        } catch {
+-            print("Failed to read format: \(error)")
+@@ -236 +219 @@
+-            streamDescription: streamDescription
++            streamDescription: probeFormats ? Self.probeFormat(objectID) : nil

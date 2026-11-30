@@ -447,6 +447,11 @@ impl Recording {
                 Err(_) if !closing => self.log_attach_failure(AttachFailure::WorkerFailed),
                 _ => {}
             }
+            if self.system.span.is_none() {
+                if let Some(render) = &self.system.render {
+                    render.set_live(false);
+                }
+            }
         }
         if closing
             || self.system.span.is_some()
@@ -481,6 +486,10 @@ impl Recording {
                 })
             }) {
             Ok(worker) => {
+                // The first render block can arrive before the watchdog attaches its writer.
+                if let Some(render) = &self.system.render {
+                    render.set_live(true);
+                }
                 self.attach = Some(AppAttempt {
                     worker,
                     cancel,
