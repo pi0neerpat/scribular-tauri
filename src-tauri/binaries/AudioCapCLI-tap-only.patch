@@ -1,0 +1,17 @@
+--- a/AudioCap/ProcessTap/ProcessTap.swift
++++ b/AudioCap/ProcessTap/ProcessTap.swift
+@@ -109,4 +108,0 @@
+-    let systemOutputID = try AudioDeviceID.readDefaultSystemOutputDevice()
+-
+-    let outputUID = try systemOutputID.readDeviceUID()
+-
+@@ -114,0 +111 @@
++    // A duplex output device adds its input buffers to the tap PCM on stdout.
+@@ -118 +114,0 @@
+-      kAudioAggregateDeviceMainSubDeviceKey: outputUID,
+@@ -122,5 +117,0 @@
+-      kAudioAggregateDeviceSubDeviceListKey: [
+-        [
+-          kAudioSubDeviceUIDKey: outputUID
+-        ]
+-      ],

@@ -1,6 +1,5 @@
-//! System audio through the AudioCapCLI sidecar (KTD11), the same binary the
-//! Electron app ships. It is spawned with `std::process::Command` from next
-//! to the app executable, so the webview gets no shell permission.
+//! System audio through the bundled AudioCapCLI sidecar (KTD11).
+//! It is spawned from next to the app executable, so the webview gets no shell permission.
 
 use std::{
     io::Read,
