@@ -423,7 +423,7 @@
         returnFocus = stopButton ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         askSpeakerCount = true;
         await tick();
-        stopButton?.parentElement?.querySelector<HTMLButtonElement>('[role="dialog"] button')?.focus();
+        positionSpeakerPopover()?.querySelector('button')?.focus({ preventScroll: true });
         return;
       }
     } catch (e) {
@@ -431,6 +431,17 @@
       return;
     }
     await stopWithCount(null);
+  }
+
+  function positionSpeakerPopover() {
+    const popover = stopButton?.parentElement?.querySelector<HTMLDivElement>('.speaker-popover');
+    if (!popover) return;
+    popover.classList.remove('above-stop');
+    if (popover.getBoundingClientRect().bottom > window.innerHeight - 8) {
+      popover.classList.add('above-stop');
+      popover.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    return popover;
   }
 
   async function stopWithCount(numSpeakers: number | null) {
@@ -502,6 +513,8 @@
   }
 
 </script>
+
+<svelte:window onresize={positionSpeakerPopover} />
 
 {#snippet appTile(name: string)}
   <span class="app-tile" aria-hidden="true">{name.slice(0, 1).toUpperCase() || '…'}</span>
@@ -875,6 +888,10 @@
     padding: 10px 12px; width: min(210px, 72cqi); background: var(--theme-surface); color: var(--theme-text);
   }
   .stop-anchor :global(.speaker-popover)::before { inset-inline-start: calc(50% - 4px); }
+  .stop-anchor :global(.speaker-popover.above-stop) {
+    inset-block-start: auto; inset-block-end: calc(100% + 8px);
+  }
+  .stop-anchor :global(.speaker-popover.above-stop)::before { top: auto; bottom: -5px; rotate: 225deg; }
   .stop-anchor p { margin-block-end: 4px; }
   .record-notices { display: grid; gap: 8px; margin: 0 12px 12px; }
   .record-plate :global(.coach-notice) { margin: 8px 12px 0; }

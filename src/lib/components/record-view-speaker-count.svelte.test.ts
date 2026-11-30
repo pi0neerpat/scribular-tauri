@@ -355,6 +355,26 @@ describe('recording speaker-count prompt', () => {
     target.remove();
   });
 
+  it('flips the speaker prompt above Stop when there is no room below', async () => {
+    const { target, app } = await renderRecordView();
+    await clickButton(target, 'Start recording');
+    await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+    await clickButton(target, 'Stop');
+    const dialog = target.querySelector<HTMLDivElement>('.speaker-popover')!;
+    const bounds = vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, window.innerHeight - 80, 210, 160));
+    dialog.scrollIntoView = vi.fn();
+
+    window.dispatchEvent(new Event('resize'));
+    expect(dialog.classList.contains('above-stop')).toBe(true);
+    expect(dialog.scrollIntoView).toHaveBeenCalled();
+
+    bounds.mockReturnValue(new DOMRect(0, 100, 210, 160));
+    window.dispatchEvent(new Event('resize'));
+    expect(dialog.classList.contains('above-stop')).toBe(false);
+    unmount(app);
+    target.remove();
+  });
+
   it.each([["2 people", 2], ["3 people", 3], ["4 or more", null]] as const)(
     'forwards %s to stopRecording', async (choice, count) => {
       const { target, app } = await renderRecordView();
