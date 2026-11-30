@@ -119,6 +119,9 @@ impl Transcriber for WhisperTranscriber {
             }
             voiced.push(vad.analyze(&frame) >= VOICE_THRESHOLD);
         }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SttError::Cancelled);
+        }
         if !voiced.contains(&true) {
             return Ok(Vec::new());
         }
