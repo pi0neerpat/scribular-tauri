@@ -321,6 +321,8 @@ it('shows the active recording clock in the sidebar and holds it while paused', 
   const target = document.createElement('div');
   const app = mount(SessionHistory, { target, props: { recording: true } });
   await vi.waitFor(() => expect(target.textContent).toContain('Recording · 1:01'));
+  expect(target.querySelector('button[aria-label="New Recording"]')?.getAttribute('aria-describedby')).toBe('sidebar-recording-status');
+  expect(target.querySelector('#sidebar-recording-status')?.closest('button')).toBeNull();
   api.onSessionLevels.mock.calls[0][0]({ sessionId: 'live', source: 'mic', activeElapsedMs: 70_000 });
   await tick();
   expect(target.textContent).toContain('Recording · 1:10');

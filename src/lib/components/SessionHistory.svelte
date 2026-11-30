@@ -248,14 +248,15 @@
     <div class="sidebar">
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
-        <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
-          selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
-          <span class="record-dot"><RecordDot size={18} /></span>
-          <span class="row-copy">
+        <div class="record-entry" class:recording>
+          <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
+            aria-describedby={recording ? 'sidebar-recording-status' : undefined}
+            selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
+            <span class="record-dot"><RecordDot size={18} /></span>
             <strong>New Recording</strong>
-            {#if recording}<span class="recording-status">Recording · {elapsedText}</span>{/if}
-          </span>
-        </SidebarRow>
+          </SidebarRow>
+          {#if recording}<span id="sidebar-recording-status" class="recording-status">Recording · {elapsedText}</span>{/if}
+        </div>
         <SidebarRow onclick={(e) => onNavigate('styles', e.currentTarget)} selected={view === 'styles'}>
           <Doc size={16} /> <strong>Note Styles</strong>
         </SidebarRow>
@@ -388,6 +389,9 @@
   .row-title { display: flex; align-items: center; gap: 4px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-copy time, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .record-entry { position: relative; }
+  .record-entry.recording > :global(button) { padding-bottom: calc(var(--font-size-caption) + 9px); }
+  .recording-status { position: absolute; bottom: 5px; inset-inline-start: 35px; pointer-events: none; }
   .row-status, .writing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .record-dot { display: flex; color: var(--theme-record); }
   .writing :global(svg) { width: 13px; height: 13px; }
