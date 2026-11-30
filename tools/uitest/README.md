@@ -61,11 +61,11 @@ Use the signed debug bundle built above. The first command runs AS5 (AEC on) and
 
 ```sh
 target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"
-env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-on-call-ax-stop.uitest --app "$target_dir/debug/bundle/macos/Scribular.app" --pace 2s
+env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-alignment.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
 SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
 ```
 
-The scripts declare `# expect-aec on` or `# expect-aec off`, so they check the log even without the `--expect-aec` flag. `on` requires `on (on_call)` followed by a stop with positive render frames fed. `off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from this run count; a missing log or missing evidence fails the run even if the UI steps passed. For the AS5 demo, add `--record <name> --record-dir "$target_dir/verify/recordings"` to the same command.
+The scripts declare their log checks. `# expect-aec aligned` requires `on (on_call)` followed by a stop with at least 90% of processed frames fed and at most 1% late. `# expect-aec off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from the current run count. For the AS5 demo, add `--record <name> --record-dir "$target_dir/verify/recordings"` to the same command.
 
 ### Host llama-server (VM)
 

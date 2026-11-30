@@ -45,7 +45,7 @@ public struct UITestOptions {
             case "--pace" where pace == nil: pace = try Self.duration(value)
             case "--lock-timeout" where lockTimeout == nil: lockTimeout = try Self.duration(value); lockTimeoutLabel = value
             case "--expect-aec" where aecExpectation == nil:
-                guard let expectation = AECLogExpectation(rawValue: value) else { throw UITestOptionsError("--expect-aec requires on or off") }
+                guard let expectation = AECLogExpectation(rawValue: value) else { throw UITestOptionsError("--expect-aec requires on, off, or aligned") }
                 aecExpectation = expectation
             default: throw UITestOptionsError("unexpected or duplicate option: \(flag)")
             }

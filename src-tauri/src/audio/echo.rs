@@ -18,6 +18,7 @@ use crate::{diag::log::log, stt::SAMPLE_RATE};
 
 const FRAME: usize = SAMPLE_RATE as usize / 100;
 const RENDER_CAPACITY: usize = 200;
+const RENDER_LOOKAHEAD: usize = 10 * FRAME;
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,7 @@ pub(crate) struct RenderQueue {
     final_drain: Mutex<()>,
     dropped: AtomicUsize,
     active: AtomicBool,
+    live: AtomicBool,
 }
 
 impl RenderQueue {
@@ -41,6 +43,7 @@ impl RenderQueue {
     pub(crate) fn invalidate_span(&self) {
         self.span.fetch_add(1, Release);
         while self.frames.pop().is_some() {}
+        self.live.store(false, Release);
     }
 
     /// Only taken at shutdown, never during live processing.
@@ -59,6 +62,7 @@ pub(crate) struct Render {
 
 impl Render {
     pub(crate) fn new(queue: Arc<RenderQueue>) -> Self {
+        queue.live.store(true, Release);
         Self {
             span: queue.span.load(Acquire),
             queue,
@@ -98,6 +102,7 @@ pub(crate) struct Echo {
     future: Option<Frame>,
     processed: usize,
     fed: usize,
+    late: usize,
     raw_samples: usize,
     elapsed: Duration,
     #[cfg(test)]
@@ -155,6 +160,7 @@ impl Echo {
             final_drain: Mutex::new(()),
             dropped: AtomicUsize::new(0),
             active: AtomicBool::new(true),
+            live: AtomicBool::new(false),
         }));
         Ok(echo)
     }
@@ -163,9 +169,9 @@ impl Echo {
         self.queue.clone()
     }
 
-    fn frame(&mut self, position: usize, pcm: &mut [f32]) {
+    fn frame(&mut self, render: Option<Frame>, pcm: &mut [f32]) {
         let start = Instant::now();
-        let result = self.process(position, pcm);
+        let result = self.process(render, pcm);
         match result {
             Ok(()) => {
                 self.processed += 1;
@@ -197,19 +203,19 @@ impl Echo {
             // A late frame whose slot already passed must not shift the render clock.
             if position - render.position < FRAME {
                 current = Some(render);
+            } else {
+                self.late += 1;
             }
         }
         current.filter(|render| render.span == queue.span.load(Acquire))
     }
 
-    fn process(&mut self, position: usize, pcm: &mut [f32]) -> Result<(), sonora::Error> {
-        let render = self.take_render(position);
+    fn process(&mut self, render: Option<Frame>, pcm: &mut [f32]) -> Result<(), sonora::Error> {
         let processor = self.processor.as_mut().unwrap();
         let mut output = [0.; FRAME];
         // Advance the render clock once per capture frame, even across gaps.
         let input = render.as_ref().map_or(&[0.; FRAME], |frame| &frame.pcm);
         processor.process_render_f32(&[input], &mut [&mut output])?;
-        self.fed += usize::from(render.is_some());
         processor.set_stream_delay_ms(0)?;
         #[cfg(test)]
         if self.fail_capture {
@@ -221,6 +227,7 @@ impl Echo {
             );
         }
         processor.process_capture_f32(&[pcm], &mut [&mut output])?;
+        self.fed += usize::from(render.is_some());
         pcm.copy_from_slice(&output);
         Ok(())
     }
@@ -231,8 +238,8 @@ impl Drop for Echo {
         let dropped = self.queue.as_ref().map_or(0, |q| q.dropped.load(Relaxed));
         let average = self.elapsed.as_micros() / (self.processed as u128).max(1);
         log("INFO", "audio", &format!(
-            "echo cancellation stop: frames processed={}, render frames fed={}, render frames dropped={}, passthrough frames={}, average processing time={} us/frame",
-            self.processed, self.fed, dropped, self.raw_samples.div_ceil(FRAME), average,
+            "echo cancellation stop: frames processed={}, render frames fed={}, render frames dropped={}, render frames late={}, passthrough frames={}, average processing time={} us/frame",
+            self.processed, self.fed, dropped, self.late, self.raw_samples.div_ceil(FRAME), average,
         ));
     }
 }
@@ -247,6 +254,10 @@ pub(crate) struct CaptureBlocks {
 }
 
 impl CaptureBlocks {
+    pub(crate) fn pending(&self) -> bool {
+        self.pcm.len() - self.ready >= FRAME
+    }
+
     pub(crate) fn push<E>(
         &mut self,
         echo: &mut Echo,
@@ -267,14 +278,26 @@ impl CaptureBlocks {
             self.blocks.push_back((pcm.len(), meter));
             self.pcm.append(pcm);
         }
-        while echo.processor.is_some() && self.pcm.len() - self.ready >= FRAME {
+        while echo.processor.is_some() && self.pending() {
             let end = self.ready + FRAME;
-            echo.frame(position + self.ready, &mut self.pcm[self.ready..end]);
+            let render = echo.take_render(position + self.ready);
+            if render.is_none()
+                && !closed
+                && self.pcm.len() - end < RENDER_LOOKAHEAD
+                && echo.queue.as_ref().unwrap().live.load(Acquire)
+            {
+                break;
+            }
+            echo.frame(render, &mut self.pcm[self.ready..end]);
             if echo.processor.is_some() {
                 self.ready = end;
             }
         }
         if closed || echo.processor.is_none() {
+            if echo.processor.is_some() {
+                // Count expired render published during shutdown even with no full mic frame left.
+                echo.take_render(position + self.ready);
+            }
             // No next frame on stop, or after a processor error: keep the raw tail.
             echo.raw_samples += self.pcm.len() - self.ready;
             self.ready = self.pcm.len();

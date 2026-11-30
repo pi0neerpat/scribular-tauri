@@ -16,6 +16,22 @@ private func stop(fed: String) -> String {
     "2026-11-29T22:00:01.000Z INFO [audio] echo cancellation stop: frames processed=100, render frames fed=\(fed), render frames dropped=0, passthrough frames=0, average processing time=30 us/frame\n"
 }
 
+@Test func aecAlignmentRequiresNinetyPercentFedAndAtMostOnePercentLate() throws {
+    let declared = try AECLogExpectation.required(by: "# expect-aec aligned\n", cli: nil)
+    let expectation = try #require(declared)
+    func failure(fed: Int, late: Int?) -> String? {
+        let counters = stop(fed: String(fed))
+        let log = on + (late.map {
+            counters.replacingOccurrences(of: ", passthrough", with: ", render frames late=\($0), passthrough")
+        } ?? counters)
+        return expectation.failure(in: Data(log.utf8), fileID: 1, since: nil)
+    }
+    #expect(failure(fed: 90, late: 1) == nil)
+    #expect(failure(fed: 89, late: 0) != nil)
+    #expect(failure(fed: 100, late: 2) != nil)
+    #expect(failure(fed: 100, late: nil) != nil)
+}
+
 @Test func aecOnRequiresMatchingStartAndPositiveStopCount() {
     let expectation = AECLogExpectation.on
     #expect(expectation.failure(in: Data((on + stop(fed: "209")).utf8), fileID: 1, since: nil) == nil)

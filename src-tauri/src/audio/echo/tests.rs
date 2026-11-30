@@ -18,25 +18,66 @@ fn speech() -> Vec<f32> {
         .collect()
 }
 
-fn gain_db(render: &[f32], capture: &[f32], settle_frames: usize) -> f64 {
+fn gain_db(render: &[f32], capture: &[f32], settle_frames: usize, lag_samples: usize) -> f64 {
     let mut echo = Echo::new().unwrap();
     let mut render_tx = Render::new(echo.render_queue().unwrap());
-    let (mut before, mut after) = (0.0, 0.0);
-    for (i, (r, c)) in render
-        .chunks_exact(FRAME)
-        .zip(capture.chunks_exact(FRAME))
-        .enumerate()
-    {
-        let mut out = <[f32; FRAME]>::try_from(c).unwrap();
-        render_tx.push(i * FRAME, r);
-        echo.frame(i * FRAME, &mut out);
-        if i >= settle_frames {
-            before += c.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
-            after += out.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
+    let mut blocks = CaptureBlocks::default();
+    let mut out = Vec::new();
+    let mut published = 0;
+    for (i, c) in capture.chunks_exact(FRAME).enumerate() {
+        let mic_end = (i + 1) * FRAME;
+        if lag_samples == 0 {
+            render_tx.push(i * FRAME, &render[i * FRAME..mic_end]);
+            published = mic_end;
         }
+        push_block(&mut blocks, &mut echo, &mut out, c, false);
+        // Publish after this mic drain and before the next 10 ms drain.
+        if lag_samples > 0 && mic_end >= published + lag_samples {
+            render_tx.push(published, &render[published..published + FRAME]);
+            published += FRAME;
+            push_block(&mut blocks, &mut echo, &mut out, &[], false);
+        }
+        assert_eq!(out.len(), published);
     }
-    assert_eq!(echo.processed, capture.len() / FRAME);
-    10.0 * (after / before).log10()
+    while published < render.len() {
+        render_tx.push(published, &render[published..published + FRAME]);
+        published += FRAME;
+        push_block(&mut blocks, &mut echo, &mut out, &[], false);
+    }
+    push_block(&mut blocks, &mut echo, &mut out, &[], true);
+    assert_eq!(
+        (echo.processed, echo.fed, echo.late),
+        (capture.len() / FRAME, capture.len() / FRAME, 0)
+    );
+    let energy = |pcm: &[f32]| {
+        pcm[settle_frames * FRAME..]
+            .iter()
+            .map(|v| f64::from(*v).powi(2))
+            .sum::<f64>()
+    };
+    10.0 * (energy(&out) / energy(capture)).log10()
+}
+
+fn push_block(
+    blocks: &mut CaptureBlocks,
+    echo: &mut Echo,
+    out: &mut Vec<f32>,
+    pcm: &[f32],
+    closed: bool,
+) {
+    let pos = out.len();
+    let emit = |pcm, _| {
+        out.extend(pcm);
+        Ok::<_, ()>(())
+    };
+    blocks
+        .push(echo, pos, &mut pcm.to_vec(), true, closed, emit)
+        .unwrap();
+}
+
+fn process_frame(echo: &mut Echo, position: usize, pcm: &mut [f32]) {
+    let render = echo.take_render(position);
+    echo.frame(render, pcm);
 }
 
 #[test]
@@ -50,14 +91,19 @@ fn as1_removes_delayed_far_end_echo() {
             0.4 * lowpass + 0.00005 * noise(&mut seed)
         })
         .collect();
-    let gain = gain_db(&render, &capture, 300);
-    assert!(gain <= -20.0, "echo gain: {gain:.2} dB");
+    for lag_ms in [0, 1, 60] {
+        let gain = gain_db(&render, &capture, 300, lag_ms * FRAME / 10);
+        assert!(
+            gain <= -20.0,
+            "echo gain with {lag_ms} ms render lag: {gain:.2} dB"
+        );
+    }
 }
 
 #[test]
 fn as2_preserves_near_end_with_silent_render() {
     let capture = speech();
-    let gain = gain_db(&vec![0.0; capture.len()], &capture, 100);
+    let gain = gain_db(&vec![0.0; capture.len()], &capture, 100, 0);
     assert!(gain.abs() <= 1.0, "near-end gain: {gain:.2} dB");
 }
 
@@ -89,12 +135,12 @@ fn as3_preserves_blocks_with_early_late_and_missing_render() {
     render.push(11, &[0.0; 67]);
     render.push(78, &[0.0; 413]); // Frame starts 11, 171, 331.
     push(&mut echo, 149, false);
-    assert_eq!(echo.fed, 1);
     push(&mut echo, 161, false);
-    assert_eq!(echo.fed, 2); // Position 331 is still in the future at capture 320.
+    assert_eq!(echo.processed, 0); // Slot 0 is still missing and within the lookahead.
     push(&mut echo, 0, true);
     assert_eq!(output, [(0, 171, true), (171, 149, true), (320, 161, true)]);
     assert_eq!(echo.processed, 3);
+    assert_eq!(echo.fed, 2); // Position 331 is still in the future at capture 320.
     assert_eq!(echo.raw_samples, 1);
 
     let mut render = Render::new(queue.clone());
@@ -112,12 +158,39 @@ fn as3_preserves_blocks_with_early_late_and_missing_render() {
 }
 
 #[test]
+fn render_after_deadline_is_late_and_capture_uses_silence() {
+    let mut echo = Echo::new().unwrap();
+    let queue = echo.render_queue().unwrap();
+    let mut render = Render::new(queue.clone());
+    let mut blocks = CaptureBlocks::default();
+    let mut out = Vec::new();
+    let mic = [0.125; FRAME];
+    for _ in 0..10 {
+        push_block(&mut blocks, &mut echo, &mut out, &mic, false);
+    }
+    assert!(out.is_empty());
+    push_block(&mut blocks, &mut echo, &mut out, &mic, false);
+    assert_eq!(out.len(), FRAME);
+    let mut explicit_silence = Echo::new().unwrap();
+    let mut expected = mic;
+    process_frame(&mut explicit_silence, 0, &mut expected);
+    assert_eq!(out, expected);
+
+    render.push(0, &[0.75; FRAME]);
+    push_block(&mut blocks, &mut echo, &mut out, &[], false);
+    assert_eq!((echo.processed, echo.fed, echo.late), (1, 0, 1));
+    queue.invalidate_span();
+    push_block(&mut blocks, &mut echo, &mut out, &[], false);
+    assert_eq!(out.len(), 11 * FRAME);
+}
+
+#[test]
 fn ending_render_span_invalidates_queued_and_cached_frames() {
     let mut echo = Echo::new().unwrap();
     let queue = echo.render_queue().unwrap();
     let mut old = Render::new(queue.clone());
     old.push(FRAME, &[0.25; 2 * FRAME]);
-    echo.frame(0, &mut [0.0; FRAME]);
+    process_frame(&mut echo, 0, &mut [0.0; FRAME]);
     assert!(echo.future.is_some());
     assert_eq!(queue.frames.len(), 1);
 
@@ -125,9 +198,9 @@ fn ending_render_span_invalidates_queued_and_cached_frames() {
     assert!(queue.frames.is_empty());
     let mut new = Render::new(queue.clone());
     new.push(2 * FRAME, &[0.5; FRAME]);
-    echo.frame(FRAME, &mut [0.0; FRAME]);
+    process_frame(&mut echo, FRAME, &mut [0.0; FRAME]);
     assert_eq!(echo.fed, 0);
-    echo.frame(2 * FRAME, &mut [0.0; FRAME]);
+    process_frame(&mut echo, 2 * FRAME, &mut [0.0; FRAME]);
     assert_eq!((echo.processed, echo.fed), (3, 1));
 }
 
@@ -169,17 +242,18 @@ fn render_overflow_and_late_frames_match_explicit_silence() {
             }
         }
         let mut explicit = mic;
-        echo.frame(i * FRAME, &mut mic);
-        reference.frame(i * FRAME, &mut explicit);
+        process_frame(&mut echo, i * FRAME, &mut mic);
+        process_frame(&mut reference, i * FRAME, &mut explicit);
         assert_eq!(mic, explicit, "capture frame {i}");
     }
     assert_eq!(reference.fed - echo.fed, start + lost);
 }
 
 #[test]
-fn closed_mic_drain_uses_render_published_during_shutdown() {
+fn mic_writer_uses_render_on_idle_polls_and_during_shutdown() {
     let echo = Echo::new().unwrap();
     let queue = echo.render_queue().unwrap();
+    let mut render = Render::new(queue.clone());
     let store = Arc::new(
         Store::open(
             std::path::Path::new(":memory:"),
@@ -198,9 +272,7 @@ fn closed_mic_drain_uses_render_published_during_shutdown() {
         .id;
     let (mut mic, consumer) = chunk_writer::channel_with_capacity(FRAME);
     let (live, recv) = mpsc::channel();
-    let gate = queue.final_drain();
     mic.push(&[0.125; FRAME]);
-    drop(mic);
     let writer = chunk_writer::spawn(
         store,
         id,
@@ -224,11 +296,22 @@ fn closed_mic_drain_uses_render_published_during_shutdown() {
         recv.recv_timeout(Duration::from_millis(100)),
         Err(mpsc::RecvTimeoutError::Timeout)
     );
-    Render::new(queue.clone()).push(0, &[0.25; FRAME]);
+    render.push(0, &[0.25; FRAME]);
+    let (start, pcm) = recv.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!((start, pcm.len()), (0, FRAME));
+
+    let gate = queue.final_drain();
+    mic.push(&[0.125; FRAME]);
+    drop(mic);
+    assert_eq!(
+        recv.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    );
+    render.push(FRAME, &[0.25; FRAME]);
     drop(gate);
     let (timeline, echo) = writer.join().unwrap().unwrap();
-    assert_eq!(timeline.samples, FRAME);
-    assert_eq!(echo.unwrap().fed, 1);
+    assert_eq!(timeline.samples, 2 * FRAME);
+    assert_eq!(echo.unwrap().fed, 2);
 }
 
 #[test]

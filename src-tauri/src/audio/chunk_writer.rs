@@ -111,7 +111,7 @@ pub(crate) fn spawn(
                     }
                 }
                 let has_data = !data.is_empty() || drained.dropped > 0;
-                if has_data || drained.closed {
+                if has_data || drained.closed || capture.pending() {
                     if let Some(align) = if has_data { align.take() } else { None } {
                         let offset = align();
                         while offset > timeline.samples {
@@ -192,8 +192,8 @@ pub(crate) fn spawn(
                         process(&silence[..n], false, false)?;
                         remaining -= n;
                     }
-                    if drained.closed {
-                        process(&[], false, true)?;
+                    if drained.closed || !has_data {
+                        process(&[], false, drained.closed)?;
                     }
                 }
                 if drained.closed {

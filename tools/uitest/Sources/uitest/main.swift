@@ -56,7 +56,7 @@ private func runCLI() -> Int32 {
     let cli: UITestOptions
     do { cli = try UITestOptions.parse(args) }
     catch {
-        print("usage: uitest <script> [--app <path to .app>] [--record <name>] [--record-dir <dir>] [--pace <duration>] [--lock-timeout <duration>] [--no-trust] [--expect-aec on|off]")
+        print("usage: uitest <script> [--app <path to .app>] [--record <name>] [--record-dir <dir>] [--pace <duration>] [--lock-timeout <duration>] [--no-trust] [--expect-aec on|off|aligned]")
         print("argument error: \(error.localizedDescription)")
         return 2
     }
