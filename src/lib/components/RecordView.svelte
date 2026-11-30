@@ -43,6 +43,7 @@
   import LicenseGate from './LicenseGate.svelte';
   import { accessState, allows } from '../license';
   import { getCoachContext } from '../coach-context';
+  import { Button, Callout, Card, ChevronDown, IconButton, LevelMeter, Mic, Popover, RecordDot, Ring, SegmentedControl, Sheet, Spinner, Switch, Toolbar } from '../ui';
 
   const coach = getCoachContext();
 
@@ -65,6 +66,14 @@
     : 0);
   const recordViewId = $props.id();
   const modelStatusId = `${recordViewId}-speech-model`;
+  const speakerTitleId = `${recordViewId}-speaker-count`;
+  const pickerId = `${recordViewId}-call-apps`;
+  let modelFailure = $derived(!speechReady && (speech?.state === 'failed' || modelError));
+  let modelStatus = $derived(speech?.state === 'failed'
+    ? `Speech model download failed${speech.error ? `: ${speech.error}` : '.'}`
+    : modelError ? 'Could not start or check the speech model download.'
+    : speech?.state === 'verifying' ? 'Verifying the speech model…'
+    : `Downloading the speech model${speech?.state === 'downloading' && speech.totalBytes > 0 ? ` (${speechPercent}%)` : '…'}`);
 
   // The session in flight, kept across a window reload. The backend reports
   // only the one recording, not a session after Stop. A window session, not
@@ -97,7 +106,7 @@
   }
   export function cancelDialog() {
     if (askSpeakerCount) { askSpeakerCount = false; return true; }
-    if (pickerOpen) { pickerOpen = false; return true; }
+    if (pickerOpen) { closePicker(); return true; }
     return false;
   }
   export async function refreshAfterDeletion() {
@@ -135,8 +144,17 @@
   let level = $state<Partial<Record<'mic' | 'system', SessionLevel>>>({});
   let capture = $state<RecordingState | null>(null);
   const commonApps = ['Zoom', 'Microsoft Teams', 'FaceTime', 'Slack', 'Discord', 'Google Chrome', 'Safari', 'Firefox'];
+  const locations = [{ value: 'inRoom', label: 'In the room' }, { value: 'onCall', label: 'On a call' }];
+  let selectedApp = $derived(source.targetApp);
+  let selectedAppOpen = $derived(!!selectedApp && apps.includes(selectedApp));
+  let appSections = $derived([
+    { title: 'Open now', names: apps.filter((name) => commonApps.includes(name) || name === selectedApp) },
+    { title: 'Not open', names: [...new Set([...commonApps, ...(selectedApp ? [selectedApp] : [])])].filter((name) => !apps.includes(name)) },
+    { title: 'Other App…', names: apps.filter((name) => !commonApps.includes(name) && name !== selectedApp) },
+  ]);
   let askSpeakerCount = $state(false);
   let styles = $state<PromptList | null>(null);
+  let styleName = $derived(styles?.prompts.find((prompt) => prompt.id === styles?.activeId)?.name);
 
   // Re-read when shown, since Settings may have changed styles or the model.
   $effect(() => {
@@ -158,42 +176,56 @@
     }
   }
   let stopButton = $state<HTMLButtonElement | undefined>();
-  let speakerDialog = $state<HTMLDivElement | undefined>();
-  let callDialog = $state<HTMLDialogElement | undefined>();
+  let pickerAnchor = $state<HTMLDivElement>();
   let returnFocus = $state<HTMLElement | null>(null);
 
   $effect(() => {
-    if (askSpeakerCount) speakerDialog?.querySelector('button')?.focus();
-    else returnFocus?.focus();
+    if (!askSpeakerCount && returnFocus) {
+      returnFocus.focus();
+      returnFocus = null;
+    }
   });
 
-  $effect(() => {
-    if (!firstCall || !callDialog) return;
-    callDialog.showModal();
-    return () => callDialog?.close();
-  });
-
-  function confineDialogFocus(event: KeyboardEvent) {
-    if (event.key === 'Escape') { askSpeakerCount = false; return; }
-    if (event.key === 'Enter' && event.target === speakerDialog) { void stopWithCount(2); return; }
-    if (event.key !== 'Tab' || !speakerDialog) return;
-    const buttons = speakerDialog.querySelectorAll('button');
-    if (event.shiftKey && (document.activeElement === buttons[0] || document.activeElement === speakerDialog)) {
+  function confineDialogFocus(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
+    const dialog = event.currentTarget;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      askSpeakerCount = false;
+      return;
+    }
+    if (event.key === 'Enter' && event.target === dialog) { void stopWithCount(2); return; }
+    if (event.key !== 'Tab') return;
+    const buttons = dialog.querySelectorAll('button');
+    if (event.shiftKey && (document.activeElement === buttons[0] || document.activeElement === dialog)) {
       event.preventDefault();
       buttons[buttons.length - 1]?.focus();
-    } else if (!event.shiftKey && (document.activeElement === buttons[buttons.length - 1] || document.activeElement === speakerDialog)) {
+    } else if (!event.shiftKey && (document.activeElement === buttons[buttons.length - 1] || document.activeElement === dialog)) {
       event.preventDefault();
       buttons[0]?.focus();
     }
   }
 
   let recording = $derived(status === 'recording');
+  let recordingApp = $derived(capture?.targetApp ?? source.targetApp ?? 'app audio');
+  let pauseLabel = $derived(capture?.status === 'paused' ? 'Resume' : 'Pause');
+  let hearingWarning = $derived(labeled && level.system?.hearing === 'warning');
   let appAudioPermissionRequired = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'permissionRequired');
   let callPermissionStatus = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'capturing' ? 'granted' : permissionStatus);
   let elapsedMs = $derived(capture?.sessionId === sessionId
     ? (capture.status === 'paused' ? capture.activeElapsedMs : (level.mic?.activeElapsedMs ?? capture.activeElapsedMs))
     : Math.max(0, now - startedAt));
   let elapsed = $derived(Math.floor(elapsedMs / 1000));
+
+  $effect(() => {
+    if (!active || !sourceReady || recording || source.location !== 'onCall' || firstCall || pickerOpen) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refreshApps(false);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  });
 
   // The clock only ticks during a recording.
   $effect(() => {
@@ -391,7 +423,7 @@
         returnFocus = stopButton ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         askSpeakerCount = true;
         await tick();
-        speakerDialog?.querySelector('button')?.focus();
+        stopButton?.parentElement?.querySelector<HTMLButtonElement>('[role="dialog"] button')?.focus();
         return;
       }
     } catch (e) {
@@ -427,14 +459,36 @@
   async function openPicker() {
     if (busy) return;
     pickerOpen = true;
-    try { apps = (await listAudioApps()).map((app) => app.name); denied = error = null; }
-    catch (e) { denied = deniedPrivacy(String(e)); error = String(e); }
+    void refreshApps(true);
+    await tick();
+    if (pickerOpen) document.getElementById(pickerId)?.focus();
+  }
+
+  function closePicker() {
+    pickerOpen = false;
+    pickerAnchor?.querySelector('button')?.focus();
+  }
+
+  let appRequest = 0;
+  async function refreshApps(reportError: boolean) {
+    const request = ++appRequest;
+    try {
+      const listed = await listAudioApps();
+      if (request !== appRequest) return;
+      apps = [...new Set(listed.map((app) => app.name))];
+      if (reportError && pickerOpen) denied = error = null;
+    } catch (e) {
+      if (request === appRequest && reportError && pickerOpen) {
+        denied = deniedPrivacy(String(e));
+        error = String(e);
+      }
+    }
   }
 
   async function chooseApp(name: string) {
     if (busy) return;
     const next = { location: 'onCall' as const, targetApp: name };
-    try { await setRecordingSource(next); source = next; pickerOpen = false; firstCall = false; error = null; }
+    try { await setRecordingSource(next); source = next; closePicker(); firstCall = false; error = null; }
     catch (e) { error = String(e); }
   }
 
@@ -449,150 +503,389 @@
 
 </script>
 
-<section inert={askSpeakerCount}>
-  <div class="record-plate">
-  <h2>Record</h2>
-  {#if coachInterrupted}
-    <p role="status">The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
-      <button onclick={onDismissCoachInterruption}>Dismiss</button>
-    </p>
-  {/if}
-  {#if !recording}
-    <fieldset disabled={!sourceReady || !onboardingReady || busy}>
-      <legend>Recording source</legend>
-      <label><input type="radio" name="recording-source" checked={source.location === 'inRoom'} onclick={() => chooseLocation('inRoom')} /> In the room</label>
-      <label><input type="radio" name="recording-source" checked={source.location === 'onCall'} onclick={() => chooseLocation('onCall')} /> On a call</label>
-    </fieldset>
-    {#if source.location === 'onCall'}
-      <button onclick={openPicker} disabled={busy}>App: {source.targetApp ?? 'Choose an app…'}</button>
-      {#if /Chrome|Safari|Firefox|Edge|Brave/i.test(source.targetApp ?? '')}<p>Audio from all browser tabs will be recorded.</p>{/if}
+{#snippet appTile(name: string)}
+  <span class="app-tile" aria-hidden="true">{name.slice(0, 1).toUpperCase() || '…'}</span>
+{/snippet}
+
+{#snippet meter(label: string, value: number, warning = false)}
+  <span class="level" class:quiet={warning}><LevelMeter {label} {value} /></span>
+{/snippet}
+
+<section class="record-plate">
+  <div inert={askSpeakerCount}>
+    <Toolbar label={recording ? 'Recording' : 'Record'}>
+      <h2>{recording ? 'Recording' : 'Record'}</h2>
+      {#if styles}
+        <div class="style-pill">
+          <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
+        </div>
+      {/if}
+    </Toolbar>
+    {#if coachInterrupted}
+      <Callout role="status" class="coach-notice">
+        The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
+        <Button variant="link" onclick={onDismissCoachInterruption}>Dismiss</Button>
+      </Callout>
     {/if}
-    {#if pickerOpen}
-      <div role="dialog" aria-label="Choose a call app" tabindex="-1" onkeydown={(event) => { if (event.key === 'Escape') cancelDialog(); }}>
-        <p>Common apps and browsers</p>
-        {#each commonApps as name}<button disabled={busy} onclick={() => chooseApp(name)}>{name}</button>{/each}
-        <p>Other App — currently playing audio</p>
-        {#each apps.filter((name) => !commonApps.includes(name)) as name}<button disabled={busy} onclick={() => chooseApp(name)}>{name}</button>{/each}
-        <button disabled={busy} onclick={openPicker}>Refresh</button>
-        <button disabled={busy} onclick={() => (pickerOpen = false)}>Close</button>
-      </div>
-    {/if}
-  {/if}
-  <div>
+  </div>
+
   {#if recording}
-    <p>
-      {progress?.message ?? 'Recording…'}
-      {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
-    </p>
-    <button onclick={togglePause} disabled={busy}>{capture?.status === 'paused' ? 'Resume' : 'Pause'}</button>
-    <button class="record-action" bind:this={stopButton} onclick={stop} disabled={busy || askSpeakerCount}>Stop</button>
-    <div aria-label="Microphone level"><label>Microphone <meter min="0" max="1" value={level.mic?.level ?? 0}></meter></label></div>
-    {#if labeled}
-      <div aria-label="App audio level"><label>App audio <meter min="0" max="1" value={level.system?.level ?? 0}></meter></label></div>
-      {#if level.system?.hearing === 'warning'}<p role="status">No app audio heard yet. Your microphone is still recording.</p>{/if}
-    {/if}
-  {:else}
-    <LicenseGate access={$accessState} onEnter={onEnterLicense} />
-    <div class="record-control">
-      <div class="record-ring" class:downloading={!speechReady} style:--speech-progress={`${speechPercent}%`}>
-        <button class="record-action" onclick={() => void start()} aria-describedby={speechReady ? undefined : modelStatusId} disabled={busy || !sourceReady || denied === 'microphone' || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
-          Start recording
-        </button>
-      </div>
-      {#if !speechReady}
-        <p id={modelStatusId} role="status">
-          {#if speech?.state === 'failed'}
-            Speech model download failed{speech.error ? `: ${speech.error}` : '.'}
-          {:else if modelError}
-            Could not start or check the speech model download.
-          {:else if speech?.state === 'verifying'}
-            Verifying the speech model…
-          {:else}
-            Downloading the speech model{speech?.state === 'downloading' && speech.totalBytes > 0 ? ` (${speechPercent}%)` : '…'}
-          {/if}
-        </p>
-        {#if speech?.state === 'failed' || modelError}
-          <button onclick={onRetryModels} disabled={preparingModels}>Retry speech model download</button>
+    <div class="recording" inert={askSpeakerCount}>
+      <p class="clock-caption">{capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…')}</p>
+      <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
+      <div class="levels">
+        <span class="meter-label"><Mic size={14} /> {labeled ? 'You' : 'In the room'}</span>
+        {@render meter('Microphone level', level.mic?.level ?? 0)}
+        {#if labeled}
+          <span class="meter-label">{@render appTile(recordingApp)} {recordingApp}</span>
+          {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
         {/if}
+      </div>
+      {#if hearingWarning}
+        <Callout tone="warning" role="status">
+          <span aria-hidden="true">⚠</span>
+          <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
+        </Callout>
+      {:else if !labeled || capture?.appAudioStatus === 'capturing' || level.system?.hearing === 'hearing'}
+        <p class="hearing"><span class="status-dot open" aria-hidden="true"></span> Hearing you{labeled ? ` and ${recordingApp}` : ''}</p>
       {/if}
     </div>
-  {/if}
-  {#if styles}
-    <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
-  {/if}
 
-  </div>
-  {#if denied || appAudioPermissionRequired}
-    <PermissionNotice pane={denied ?? 'systemAudio'} />
-    {#if denied === 'systemAudio' || appAudioPermissionRequired}<button onclick={showCallExplainer}>Retry app audio</button>{/if}
-  {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
-    <p role="status">App audio is unavailable. Your microphone is still recording. <button onclick={showCallExplainer}>Retry app audio</button></p>
-  {/if}
-  {#if error && !denied}<p role="alert">{error}</p>{/if}
-  </div>
-  {#if sessionId && recording}
-    <div class="theme-paper live-transcript">
-      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
+    <div class="record-actions">
+      <div class="action" inert={askSpeakerCount}>
+        <IconButton class="pause-button" aria-label={pauseLabel} onclick={togglePause} disabled={busy}>
+          <span class={pauseLabel === 'Pause' ? 'pause-mark' : 'resume-mark'} aria-hidden="true"></span>
+        </IconButton>
+        <span aria-hidden="true">{pauseLabel}</span>
+      </div>
+      <div class="action stop-anchor">
+        <button class="disc stop-button" bind:this={stopButton} aria-label="Stop" onclick={stop} disabled={busy || askSpeakerCount}>
+          <span class="stop-mark" aria-hidden="true"></span>
+        </button>
+        <span aria-hidden="true" inert={askSpeakerCount}>Stop</span>
+        <Popover open={askSpeakerCount} class="speaker-popover" role="dialog" aria-modal="true" aria-labelledby={speakerTitleId} tabindex={-1} onkeydown={confineDialogFocus}>
+          <h3 id={speakerTitleId}>How many people spoke?</h3>
+          <p>You can fix names afterwards.</p>
+          <Button variant="primary" onclick={() => stopWithCount(2)}>2 people</Button>
+          <Button onclick={() => stopWithCount(3)}>3 people</Button>
+          <Button onclick={() => stopWithCount(null)}>4 or more</Button>
+          <Button variant="link" onclick={() => (askSpeakerCount = false)}>Keep Recording</Button>
+        </Popover>
+      </div>
+    </div>
+  {:else}
+    <LicenseGate access={$accessState} onEnter={onEnterLicense} />
+    <div class="idle">
+      <div class="record-ring" class:verifying={speech?.state === 'verifying' && !modelFailure} style:--speech-progress={`${speechPercent}%`}>
+        {#if !speechReady && !modelFailure}
+          <div class="progress-ring" aria-hidden="true"><Ring label="Speech model progress" value={speech?.state === 'verifying' ? 28 : speechPercent} /></div>
+        {/if}
+        <button class="disc start-button" aria-label="Start recording" title="Click to record, or press ⌘R" aria-describedby={speechReady ? undefined : modelStatusId} onclick={() => void start()} disabled={busy || !sourceReady || denied === 'microphone' || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
+          <RecordDot size={108} />
+          <span class="sr-only" aria-hidden="true">Start recording</span>
+        </button>
+      </div>
+      {#if speechReady}
+        <p class="caption">Click to record</p>
+      {:else}
+        <p id={modelStatusId} class="sr-only" role="status">{modelStatus}</p>
+        {#if modelFailure}
+          <Callout tone="error" role="alert">
+            {modelStatus}
+            <Button onclick={onRetryModels} disabled={preparingModels}>Retry speech model download</Button>
+          </Callout>
+        {:else}
+          <strong>{speech?.state === 'verifying' ? 'Verifying…' : `Getting ready… ${speechPercent}%`}</strong>
+          <p class="caption getting-ready">Scribular is downloading its speech model. This only happens once, and you can look around while it finishes.</p>
+        {/if}
+      {/if}
+
+      <div class="source-control">
+        <SegmentedControl label="Recording source" options={locations} disabled={!sourceReady || !onboardingReady || busy}
+          bind:value={() => source.location, (value) => void chooseLocation(value === 'onCall' ? 'onCall' : 'inRoom')} />
+        <span class="source-icon room-icon" aria-hidden="true"><Mic size={14} /></span>
+      </div>
+
+      {#if source.location === 'onCall'}
+        <div class="call-source">
+          <div class="picker-anchor" bind:this={pickerAnchor}>
+            <Button class="app-picker" aria-label={`App: ${selectedApp ?? 'Choose an app…'}`} aria-haspopup="dialog" aria-expanded={pickerOpen} aria-controls={pickerOpen ? pickerId : undefined} onclick={() => pickerOpen ? closePicker() : openPicker()} disabled={busy}>
+              {@render appTile(selectedApp ?? '')}
+              {selectedApp ?? 'Choose an app…'}
+              <ChevronDown size={14} />
+            </Button>
+            <Popover open={pickerOpen} id={pickerId} class="picker-popover" role="dialog" aria-label="Choose a call app" tabindex={-1}
+              onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePicker(); } }}>
+              <div class="app-options">
+                {#each appSections as { title, names } (title)}
+                  <div class="app-section" role="group" aria-label={title}>
+                    <p>{title}</p>
+                    {#each names as name (name)}
+                      <Button class={["app-option", name === selectedApp && "selected"]} aria-label={name} disabled={busy} onclick={() => chooseApp(name)}>
+                        {@render appTile(name)}
+                        <span>{name}</span>
+                        {#if name === selectedApp}<span class="app-check" aria-hidden="true">✓</span>{/if}
+                      </Button>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
+              <div class="picker-footer">
+                <Button variant="link" disabled={busy} onclick={() => refreshApps(true)}>Refresh</Button>
+                <Button variant="link" disabled={busy} onclick={closePicker}>Close</Button>
+              </div>
+            </Popover>
+          </div>
+          {#if selectedApp}
+            <span class="app-status caption">
+              <span class="status-dot" class:open={selectedAppOpen} aria-hidden="true"></span>
+              {selectedAppOpen ? `${selectedApp} is open` : `${selectedApp} isn't open`}
+            </span>
+          {/if}
+        </div>
+        {#if selectedApp && !selectedAppOpen}
+          <Callout tone="warning" class="closed-app">
+            You can start now. Scribular records your microphone straight away and starts hearing {selectedApp} as soon as your call has sound.
+          </Callout>
+        {/if}
+        {#if /Chrome|Safari|Firefox|Edge|Brave/i.test(selectedApp ?? '')}
+          <p class="caption">Audio from all browser tabs will be recorded.</p>
+        {/if}
+      {/if}
+      {#if styleName}<p class="caption style-note">Your note will be written in <strong>{styleName}</strong>.</p>{/if}
     </div>
   {/if}
-</section>
-{#if !onboardingReady && explainerError}
-  <p class="theme-paper" role="alert">{explainerError} <button onclick={loadOnboarding}>Retry onboarding state</button></p>
-{/if}
-{#if firstCall}
-  <dialog bind:this={callDialog} aria-label="App audio access" oncancel={(event) => { event.preventDefault(); void notNow(); }}>
-    <p>On a call records your microphone and one selected app. To include app audio, allow Scribular in macOS Screen &amp; System Audio Recording.</p>
-    <p role="status">App audio access: {callPermissionStatus === 'granted' ? 'Granted' : 'Permission unconfirmed — check System Settings or try recording.'}</p>
-    {#if explainerError || statusError}<p role="alert">{explainerError ?? statusError} <button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</button></p>{/if}
-    <button disabled={!explainerShown} onclick={openCallSettings}>Open System Settings</button>
-    {#if source.targetApp}
-      <button disabled={!explainerShown} onclick={async () => { await chooseLocation('onCall'); if (source.location === 'onCall') { firstCall = false; if (!recording && callPermissionStatus !== 'granted') await start(); } }}>
-        {callPermissionStatus === 'granted' ? 'Continue with selected app' : 'Try recording'}
-      </button>
-    {:else}
-      <button disabled={!explainerShown} onclick={() => { firstCall = false; void openPicker(); }}>Choose an app to try recording</button>
+
+  <div class="record-notices" inert={askSpeakerCount}>
+    {#if denied || appAudioPermissionRequired}
+      <PermissionNotice pane={denied ?? 'systemAudio'} />
+      {#if denied === 'systemAudio' || appAudioPermissionRequired}<Button variant="link" onclick={showCallExplainer}>Retry app audio</Button>{/if}
+    {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
+      <Callout role="status">App audio is unavailable. Your microphone is still recording. <Button variant="link" onclick={showCallExplainer}>Retry app audio</Button></Callout>
     {/if}
-    <button onclick={notNow}>Not Now</button>
-  </dialog>
-{/if}
-{#if askSpeakerCount}
-  <div bind:this={speakerDialog} onkeydown={confineDialogFocus} role="dialog" aria-modal="true" aria-labelledby="speaker-count-title" tabindex="-1">
-    <h3 id="speaker-count-title">How many people spoke?</h3>
-    <button onclick={() => stopWithCount(2)}>2 people</button>
-    <button onclick={() => stopWithCount(3)}>3 people</button>
-    <button onclick={() => stopWithCount(null)}>4+ (beta)</button>
-    <button onclick={() => (askSpeakerCount = false)}>Keep recording</button>
+    {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
+    {#if !onboardingReady && explainerError}
+      <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
+    {/if}
+    {#if sessionId && recording}
+      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
+    {/if}
   </div>
+</section>
+
+{#if firstCall}
+  <Sheet label="App audio access" open={firstCall} onCancel={() => void notNow()}>
+    <Card>
+      <div class="settings-preview" aria-hidden="true" inert>
+        <strong>System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording</strong>
+        <div class="settings-row">{@render appTile('Scribular')} Scribular <Switch checked={callPermissionStatus === 'granted'} disabled /></div>
+        {#if selectedApp}<div class="settings-row">{@render appTile(selectedApp)} {selectedApp} <Switch disabled /></div>{/if}
+      </div>
+    </Card>
+    <h3>Let Scribular hear app audio</h3>
+    <p>To record the other side of a call, turn on Scribular in System Settings. Scribular only listens while you are recording.</p>
+    <p class="permission-status">
+      {#if callPermissionStatus === 'granted'}
+        <span class="permission-tick" aria-hidden="true">✓</span>
+        <span role="status">App audio access: Granted</span>
+      {:else}
+        <span aria-hidden="true"><Spinner label="Waiting for you to turn it on…" /></span>
+        <span role="status">Waiting for you to turn it on… <span class="sr-only">Permission unconfirmed — check System Settings or try recording.</span></span>
+      {/if}
+    </p>
+    {#if explainerError || statusError}
+      <Callout tone="error" role="alert">
+        {explainerError ?? statusError}
+        <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
+      </Callout>
+    {/if}
+    <div class="sheet-actions">
+      {#if selectedApp}
+        <Button variant="link" disabled={!explainerShown} onclick={async () => { await chooseLocation('onCall'); if (source.location === 'onCall') { firstCall = false; if (!recording && callPermissionStatus !== 'granted') await start(); } }}>
+          {callPermissionStatus === 'granted' ? 'Continue with selected app' : 'Try recording'}
+        </Button>
+      {:else}
+        <Button variant="link" disabled={!explainerShown} onclick={() => { firstCall = false; void openPicker(); }}>Choose an app to try recording</Button>
+      {/if}
+      <Button onclick={notNow}>Not Now</Button>
+      <Button variant="primary" disabled={!explainerShown} onclick={openCallSettings}>Open System Settings</Button>
+    </div>
+  </Sheet>
 {/if}
 
 <style>
-  .record-plate { background: color-mix(in srgb, var(--theme-surface, Canvas) 94%, transparent); backdrop-filter: blur(16px); }
-  .record-plate, .live-transcript { padding: 1rem; border-radius: .75rem; }
-  .live-transcript { margin-block-start: .75rem; }
-  .live-transcript:empty { display: none; }
-  .record-action { background: var(--theme-record, #e53935); color: #180000; font-weight: 600; }
-  .record-action:disabled { opacity: .65; }
-  dialog[aria-label="App audio access"] { width: min(28rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid GrayText; border-radius: 1rem; background: Canvas; color: CanvasText; box-shadow: 0 1rem 3rem #0004; }
-  dialog[aria-label="App audio access"]::backdrop { background: #0007; }
-  .record-control { margin-block: .75rem; }
-  .record-ring {
-    display: inline-grid;
+  .record-plate {
+    position: relative;
+    container-type: inline-size;
+    min-height: min(34rem, 70vh);
+    border-radius: var(--radius-card);
+    color: var(--theme-text);
+    background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
+    backdrop-filter: blur(16px);
+  }
+  .record-plate :global([role='toolbar']) {
+    justify-content: space-between;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+  h2, h3, p { margin: 0; }
+  h2 { font-size: var(--font-size-title); color: var(--theme-heading); }
+  h3 { font-size: var(--font-size-headline); }
+  .style-pill :global(label) { display: flex; align-items: center; gap: 6px; }
+  .style-pill :global(select) {
+    border: 1px solid var(--theme-separator);
+    border-radius: 999px;
+    padding: 2px 6px;
+    background: var(--theme-card);
+    color: var(--theme-text);
+  }
+  .idle {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: clamp(24px, 9vh, 90px) 16px 28px;
+    text-align: center;
+  }
+  .caption, .clock-caption, .action > span, .stop-anchor p {
+    color: var(--theme-secondary-text);
+    font-size: var(--font-size-caption);
+  }
+  .getting-ready { max-width: 28ch; line-height: 1.4; }
+  .style-note { margin-block-start: 12px; }
+  .style-note strong { color: var(--theme-text); }
+
+  .record-ring { position: relative; display: grid; place-items: center; }
+  .disc {
+    display: grid;
     place-items: center;
-    padding: 4px;
+    box-sizing: border-box;
+    border: 1px solid var(--theme-separator);
     border-radius: 50%;
+    padding: 0;
+    background: var(--theme-record-disc);
+    color: var(--theme-record);
+    box-shadow: var(--shadow-record-disc);
   }
-  .record-ring.downloading {
-    background: conic-gradient(Highlight var(--speech-progress), color-mix(in srgb, CanvasText 15%, Canvas) 0);
+  .disc:not(:disabled) { cursor: pointer; }
+  .disc:not(:disabled):active { transform: scale(.96); }
+  .start-button { width: 120px; height: 120px; border: 4px double var(--theme-separator); }
+  .start-button:disabled { color: var(--theme-separator); }
+  .progress-ring { position: absolute; inset: 0; pointer-events: none; }
+  .progress-ring :global(svg) { display: block; width: 100%; height: 100%; overflow: visible; stroke-width: .65; }
+  .progress-ring :global(circle) { transform-box: view-box; transform-origin: center; scale: 1.29; stroke-linecap: round; }
+  .verifying .progress-ring { animation: ring-turn 1.1s linear infinite; }
+  @keyframes ring-turn { to { rotate: 360deg; } }
+  @media (prefers-reduced-motion: reduce) { .verifying .progress-ring { animation: none; } }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .source-control { position: relative; margin-block-start: 3px; }
+  .source-control :global(label) { cursor: pointer; }
+  .source-control :global(input[type='radio']) { inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+  .source-control :global(label > span) { padding: 4px 10px 4px 28px; }
+  .source-icon { position: absolute; top: 50%; translate: 0 -50%; pointer-events: none; }
+  .room-icon { left: 10px; display: grid; }
+  .source-control :global(label:nth-of-type(2) > span)::before,
+  .source-control :global(label:nth-of-type(2) > span)::after {
+    content: ''; position: absolute; top: 50%; translate: 0 -50%; pointer-events: none;
+    height: 7px; border: 1px solid currentColor; border-radius: 2px;
   }
-  .record-ring button {
-    width: 6.75rem;
-    height: 6.75rem;
-    border-radius: 50%;
+  .source-control :global(label:nth-of-type(2) > span)::before { left: 7px; width: 9px; }
+  .source-control :global(label:nth-of-type(2) > span)::after { left: 17px; width: 4px; height: 5px; }
+  .call-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+  .picker-anchor { position: relative; }
+  .picker-anchor :global(.app-picker), .app-status, .meter-label, .hearing {
+    display: flex; align-items: center; gap: 6px;
   }
-  .record-ring.downloading button {
-    background: Canvas;
-    color: GrayText;
-    border: 1px solid transparent;
+  .picker-anchor :global(.app-picker) { border-color: var(--theme-separator); }
+  .app-tile {
+    display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px; flex: none;
+    border-radius: 4px; background: var(--theme-accent); color: var(--theme-on-accent); font-weight: 600; font-size: var(--font-size-caption);
   }
-  .record-control p { margin-block: .5rem; }
+  .status-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--theme-secondary-text); }
+  .status-dot.open { background: var(--theme-switch-on); }
+  .picker-anchor :global(.picker-popover) { z-index: 2; width: min(256px, 85cqi); text-align: start; }
+  .record-plate :global(:is(.picker-popover, .speaker-popover)) {
+    color-scheme: inherit;
+    --focus-ink: inherit;
+    --theme-surface: inherit;
+    --theme-text: inherit;
+    --theme-card: inherit;
+    --theme-accent: inherit;
+    --theme-on-accent: inherit;
+    --theme-separator: inherit;
+    --theme-secondary-text: inherit;
+    --theme-selected-bg: inherit;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+  }
+  .app-options { max-height: min(255px, 42vh); overflow-y: auto; overscroll-behavior: contain; }
+  .app-section { padding: 3px; }
+  .app-section + .app-section { border-block-start: 1px solid var(--theme-separator); }
+  .app-section p { padding: 4px 6px; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
+  .app-section :global(.app-option) {
+    display: flex; align-items: center; gap: 6px; width: 100%; padding-inline: 6px;
+    border-radius: var(--radius-control); background: transparent; text-align: start;
+  }
+  .app-section :global(.app-option.selected), .app-section :global(.app-option:hover),
+  .app-section :global(.app-option:focus-visible) { background: var(--theme-selected-bg); }
+  .app-check { margin-inline-start: auto; }
+  .picker-footer { display: flex; justify-content: space-between; border-block-start: 1px solid var(--theme-separator); }
+  .idle :global(.closed-app) { max-width: 36ch; text-align: start; }
+  @container (max-width: 520px) {
+    .picker-anchor :global(.picker-popover) { inset-inline-start: 50%; translate: -50% 0; }
+    .picker-anchor :global(.picker-popover)::before { inset-inline-start: calc(50% - 4px); }
+  }
+
+  .recording {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: clamp(16px, 5vh, 52px) 16px 0;
+  }
+  .clock {
+    font-size: clamp(46px, 9cqi, 80px);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    font-weight: 300;
+    color: var(--theme-heading);
+  }
+  .levels { display: grid; align-items: center; grid-template-columns: auto minmax(0, 240px); gap: 6px 10px; max-width: 100%; }
+  .meter-label { font-size: var(--font-size-caption); overflow-wrap: anywhere; }
+  .meter-label .app-tile { inline-size: 14px; block-size: 14px; border-radius: 3px; }
+  .level { display: block; min-width: 80px; }
+  .level :global(meter) {
+    display: block;
+    height: 8px;
+    mask-image: repeating-linear-gradient(to right, currentColor 0 calc(5% - 2px), transparent calc(5% - 2px) 5%);
+  }
+  .level :global(meter::-webkit-meter-bar) { border: 0; background: var(--theme-separator); }
+  .level :global(meter::-webkit-meter-optimum-value) { border-radius: 0; }
+  .quiet :global(meter::-webkit-meter-optimum-value) { background: var(--theme-separator); }
+  .hearing { font-size: var(--font-size-caption); }
+  .recording :global([role='status']) { max-width: 45ch; }
+  .record-actions { display: flex; justify-content: center; align-items: end; gap: 20px; padding: 12px 16px; }
+  .action { display: grid; justify-items: center; gap: 5px; }
+  .action :global(.pause-button) { width: 70px; height: 70px; }
+  .pause-mark { width: 17px; height: 20px; border-inline: 6px solid currentColor; box-sizing: border-box; }
+  .resume-mark { width: 0; height: 0; border-block: 10px solid transparent; border-inline-start: 16px solid currentColor; }
+  .stop-anchor { position: relative; }
+  .stop-button { width: 140px; height: 140px; }
+  .stop-mark { width: 48px; height: 48px; border-radius: var(--radius-card); background: var(--theme-record); }
+  .stop-anchor :global(.speaker-popover) {
+    z-index: 3; inset-inline-start: 50%; translate: -50% 0; display: grid; gap: 4px;
+    padding: 10px 12px; width: min(210px, 72cqi); background: var(--theme-surface); color: var(--theme-text);
+  }
+  .stop-anchor :global(.speaker-popover)::before { inset-inline-start: calc(50% - 4px); }
+  .stop-anchor p { margin-block-end: 4px; }
+  .record-notices { display: grid; gap: 8px; margin: 0 12px 12px; }
+  .record-plate :global(.coach-notice) { margin: 8px 12px 0; }
+
+  .settings-preview { display: grid; gap: 6px; padding: 10px; font-size: var(--font-size-caption); }
+  .settings-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-control); background: var(--theme-surface); }
+  .settings-row :global(input) { margin-inline-start: auto; }
+  .settings-preview :global(input:disabled) { opacity: 1; }
+  :global(dialog[aria-label='App audio access']) h3 { margin-block: 12px 4px; font-size: var(--font-size-title); }
+  .permission-status { display: flex; align-items: center; gap: 6px; margin-block: 10px; color: var(--theme-secondary-text); }
+  .permission-status > :first-child { display: inline-flex; }
+  .permission-tick { color: var(--theme-switch-on); }
+  .sheet-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
 </style>

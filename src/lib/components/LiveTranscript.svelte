@@ -3,8 +3,10 @@
   // records and drains. Segments from before a window reload are not shown.
   import { onSessionSegments } from '../api';
   import { liveTranscript, wordCount, type SourceSegments } from '../transcript';
+  import { Button, Card, ChevronDown } from '../ui';
 
   let { sessionId, labeled, waiting = false, activeElapsedMs = 0 }: { sessionId: string; labeled: boolean; waiting?: boolean; activeElapsedMs?: number } = $props();
+  const transcriptId = $props.id();
 
   let segments = $state<SourceSegments>({ mic: [], system: [] });
   let text = $derived(liveTranscript(segments, labeled));
@@ -36,14 +38,35 @@
 </script>
 
 {#if text}
-  <button onclick={() => (manuallyVisible = collapsed)}> {collapsed ? 'Show transcript' : 'Hide transcript'} </button>
-  {#if !collapsed}<pre>{text}</pre>{/if}
+  <div class="transcript">
+    <Button class="disclosure" aria-label={collapsed ? 'Show Transcript' : 'Hide Transcript'} aria-expanded={!collapsed} aria-controls={collapsed ? undefined : transcriptId} onclick={() => (manuallyVisible = collapsed)}>
+      <span class:collapsed aria-hidden="true"><ChevronDown size={14} /></span>
+      {collapsed ? 'Show transcript' : 'Hide transcript'}
+    </Button>
+    {#if !collapsed}<Card><pre id={transcriptId}>{text}</pre></Card>{/if}
+  </div>
 {:else if waiting}
-  <p>Live transcript will start when the current summary finishes.</p>
+  <p class="waiting">Live transcript will start when the current summary finishes.</p>
 {/if}
 
 <style>
-  pre {
-    white-space: pre-wrap;
+  .transcript { display: grid; justify-items: center; gap: 4px; margin-block-end: 12px; }
+  .transcript :global(.disclosure) {
+    display: flex; align-items: center; gap: 4px; background: transparent;
+    color: var(--theme-secondary-text); font-size: var(--font-size-caption);
+    text-transform: capitalize;
   }
+  .transcript span { display: inline-flex; }
+  .collapsed { rotate: -90deg; }
+  pre {
+    margin: 0;
+    padding: 10px 14px;
+    max-width: 56ch;
+    font: inherit;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--theme-heading);
+  }
+  .waiting { text-align: center; color: var(--theme-secondary-text); }
 </style>

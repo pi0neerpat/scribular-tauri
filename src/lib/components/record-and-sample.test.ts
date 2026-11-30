@@ -37,18 +37,31 @@ describe('recording and sample components', () => {
     expect(pane).toBe('microphone');
     if (!pane) throw new Error('denied microphone was not recognized');
     const { body } = render(PermissionNotice, { props: { pane } });
+    expect(body).toContain('role="alert"');
     expect(body).toContain('Microphone access is off.');
     expect(body).toContain('Open System Settings');
   });
 
   it('keeps Start recording disabled until the speech model is ready', () => {
     const { body } = render(RecordView, { props: {} });
-    expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Start recording\s*<\/button>/);
+    expect(body).toMatch(/<button[^>]*aria-label="Start recording"[^>]* disabled/);
   });
 
   it('waits for saved source before enabling Start', () => {
     const { body } = render(RecordView, { props: { speech: { modelId: 'whisper-base', state: 'ready', downloadedBytes: 100, totalBytes: 100, error: null } } });
-    expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Start recording\s*<\/button>/);
+    expect(body).toMatch(/<button[^>]*aria-label="Start recording"[^>]* disabled/);
+  });
+
+  it('describes verifying and failed speech model states and offers retry on failure', () => {
+    const speech = { modelId: 'whisper-base', downloadedBytes: 100, totalBytes: 100, error: null };
+    const verifying = render(RecordView, { props: { speech: { ...speech, state: 'verifying' } } }).body;
+    expect(verifying).toMatch(/aria-describedby="([^"]+)"[^>]*>.*?<p id="\1"[^>]*role="status">Verifying the speech model…/s);
+    expect(verifying).toContain('Verifying…');
+
+    const failed = render(RecordView, { props: { speech: { ...speech, state: 'failed', error: 'Checksum mismatch' } } }).body;
+    expect(failed).toMatch(/role="status">Speech model download failed: Checksum mismatch/);
+    expect(failed).toMatch(/role="alert"[^>]*>.*?Speech model download failed: Checksum mismatch/s);
+    expect(failed).toContain('Retry speech model download');
   });
 
   it('allows cancelling while a session awaits the summary model', () => {
