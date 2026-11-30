@@ -1,0 +1,12 @@
+{
+  "suites": [
+    {
+      "match": "SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest",
+      "paths": ["src/**", "src-tauri/**", "tools/uitest/**"]
+    },
+    {
+      "match": "env SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest",
+      "paths": ["src/**", "src-tauri/**", "tools/uitest/**"]
+    }
+  ]
+}
