@@ -261,7 +261,8 @@
           <Doc size={16} /> <strong>Note Styles</strong>
         </SidebarRow>
       </nav>
-      <div class="sessions">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll the history.) -->
+      <div class="sessions" role="region" aria-label="Session history" tabindex="0">
         {#each groups as group (group.label)}
           {#if group.rows.length}
             <SectionHeader label={group.label} />
