@@ -168,13 +168,15 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         if changed {
             if pace > 0 { options.sleep(pace) }
             visibleChange = true
-        } else if visibleChange {
-            switch step.command {
-            case .expect, .expectNot, .expectWithin:
-                options.sleep(1)
-                visibleChange = false
-            default: break
-            }
+        } else if case .expect = step.command, visibleChange {
+            options.sleep(1)
+            visibleChange = false
+        } else if case .expectNot = step.command, visibleChange {
+            options.sleep(1)
+            visibleChange = false
+        } else if case .expectWithin = step.command, visibleChange {
+            options.sleep(1)
+            visibleChange = false
         }
         let resultDetail = if case .pickApp(let app) = step.command {
             pickAppSuccessDetail(app: app, attempts: attempts)

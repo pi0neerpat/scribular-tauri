@@ -297,7 +297,10 @@ it('keeps the sidebar row names, markers and context actions available with a la
   for (const [id, name, extra] of entries) {
     const button = target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]`)!;
     expect(button.getAttribute('aria-label')).toContain(name);
-    button.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(button.disabled).toBe(true);
+    const row = button.closest('li')!;
+    expect(row.tabIndex).toBe(0);
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await tick();
     const menu = target.querySelector('[role="menu"]')!;
     expect(menu.getAttribute('aria-label')).toBe(`Actions for ${id}`);
@@ -308,14 +311,14 @@ it('keeps the sidebar row names, markers and context actions available with a la
     menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await tick();
     expect(target.querySelector('[role="menu"]')).toBeNull();
-    expect(document.activeElement).toBe(button);
+    expect(document.activeElement).toBe(row);
   }
   expect(target.querySelector('[aria-label="Copied"]')).not.toBeNull();
   expect(target.querySelector('[data-session-id="Interrupted"]')?.textContent).toContain('Recover');
   expect(target.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
   expect(target.querySelector('summary[aria-label^="Actions for"]')).toBeNull();
 
-  const note = target.querySelector<HTMLButtonElement>('[data-session-id="Note"]')!;
+  const note = target.querySelector('[data-session-id="Note"]')!.closest('li')!;
   note.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
   await tick();
   actions('Delete')!.click();

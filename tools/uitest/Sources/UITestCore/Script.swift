@@ -249,17 +249,14 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 command = first.text == "key" ? .key(combo) : .claimHotkey(combo)
             }
         case "expect", "expect-not":
-            guard let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\" [in \"Scope\"]") }
-            let present = first.text == "expect"
-            if args.count == 1 {
-                command = present ? .expect(value) : .expectNot(value)
-            } else {
-                guard args.count == 3, !args[1].quoted, args[1].text == "in",
-                      let scope = quoted(args[2]), !scope.isEmpty else {
-                    throw fail("usage: \(first.text) \"label\" [in \"Scope\"]")
-                }
-                command = .expectWithin(value, within: scope, present: present)
+            guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
+            command = first.text == "expect" ? .expect(value) : .expectNot(value)
+        case "expect-within", "expect-not-within":
+            guard args.count == 3, let value = quoted(args[0]), !args[1].quoted, args[1].text == "in",
+                  let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: \(first.text) \"label\" in \"Scope\"")
             }
+            command = .expectWithin(value, within: scope, present: first.text == "expect-within")
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)
@@ -378,7 +375,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
-                "key-while-button", "type-verified", "paste-verified", "press",
+                "key-while-button", "type-verified", "paste-verified", "press", "expect-within", "expect-not-within",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

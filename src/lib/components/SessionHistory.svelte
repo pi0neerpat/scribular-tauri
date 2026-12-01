@@ -87,7 +87,8 @@
 
   function openMenu(event: MouseEvent | KeyboardEvent, id: string) {
     event.preventDefault();
-    const row = event.currentTarget as HTMLButtonElement;
+    const container = event.currentTarget as HTMLLIElement;
+    const row = navigationLocked ? container : container.querySelector<HTMLButtonElement>('button.session')!;
     const bounds = row.getBoundingClientRect();
     row.focus();
     const pointer = event instanceof MouseEvent && (event.clientX || event.clientY);
@@ -274,13 +275,17 @@
                 {@const recoverable = canRecover(item)}
                 {@const writing = working(item.status) && item.status !== 'recording'}
                 {@const name = [title, date, item.status, item.isSample && 'Sample', recoverable && 'Recover', writing && 'Writing…', item.copiedAt !== null && 'Copied', event?.message].filter(Boolean).join(' ')}
-                <li>
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Row actions stay keyboard reachable when navigation is disabled.) -->
+                <li tabindex={navigationLocked ? 0 : undefined}
+                  aria-label={navigationLocked ? `Actions for ${title}` : undefined}
+                  aria-keyshortcuts={navigationLocked ? 'Shift+F10' : undefined}
+                  oncontextmenu={(e) => openMenu(e, item.id)}
+                  onclick={(e) => { if (e.ctrlKey) openMenu(e, item.id); }}
+                  onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) openMenu(e, item.id); }}>
                   <SidebarRow class="session" data-session-id={item.id} aria-label={name}
-                    aria-expanded={context?.id === item.id} aria-disabled={navigationLocked || undefined}
+                    aria-expanded={context?.id === item.id} disabled={navigationLocked}
                     selected={view === 'history' && selected?.id === item.id}
-                    onclick={(e) => e.ctrlKey ? openMenu(e, item.id) : open(item, e.currentTarget)}
-                    oncontextmenu={(e) => openMenu(e, item.id)}
-                    onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) openMenu(e, item.id); }}>
+                    onclick={(e) => { if (!e.ctrlKey) open(item, e.currentTarget); }}>
                     <span class="row-copy">
                       <span class="row-title"><strong>{title}</strong>{#if item.isSample}<SampleBadge />{/if}</span>
                       <time>{date}</time>
@@ -386,6 +391,7 @@
   .sidebar-footer :global(.delete-all) { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border-radius: var(--radius-control); }
   ul { padding: 0; margin: 0 0 10px; list-style: none; }
   li + li { margin-top: 2px; }
+  li :global(button.session:disabled) { pointer-events: none; }
   .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .row-title { display: flex; align-items: center; gap: 4px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

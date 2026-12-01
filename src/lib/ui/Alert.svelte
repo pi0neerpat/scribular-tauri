@@ -4,14 +4,14 @@
   import Button from './Button.svelte';
 
   let { label, open, onCancel, onConfirm, confirmLabel, destructive = false, cancelDefault = destructive,
-    pending = false, message, icon, children }: {
+    pending = false, message, icon, children, frame }: {
     label: string; open: boolean; onCancel: () => void; onConfirm: () => void;
     confirmLabel: string; destructive?: boolean; cancelDefault?: boolean; pending?: boolean;
-    message?: string; icon?: Snippet; children?: Snippet;
+    message?: string; icon?: Snippet; children?: Snippet; frame?: Snippet<[Snippet]>;
   } = $props();
 </script>
 
-<Sheet {label} {open} onCancel={() => { if (!pending) onCancel(); }} alert>
+{#snippet content()}
   {#if message}
     {@render icon?.()}
     <h2>{label}</h2>
@@ -26,7 +26,15 @@
     <!-- svelte-ignore a11y_autofocus (modal initial focus) -->
     <Button autofocus={!cancelDefault} variant={destructive ? 'destructive' : 'primary'} onclick={onConfirm} disabled={pending}>{confirmLabel}</Button>
   </div>
-</Sheet>
+{/snippet}
+
+{#if frame}
+  {#if open}{@render frame(content)}{/if}
+{:else}
+  <Sheet {label} {open} onCancel={() => { if (!pending) onCancel(); }} alert>
+    {@render content()}
+  </Sheet>
+{/if}
 
 <style>
   h2 { margin: 4px 0 6px; font-size: var(--font-size-title); }

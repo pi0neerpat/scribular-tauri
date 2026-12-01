@@ -55,7 +55,7 @@ async function relaunch() {
   launch();
 }
 
-const dialog = () => target.querySelector('dialog[open]:not([role="alertdialog"])');
+const dialog = () => target.querySelector('dialog[open]');
 const checkbox = () => dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 const button = (label: string, root: ParentNode = target) =>
   [...root.querySelectorAll('button')].find((element) => element.textContent?.trim() === label)!;
@@ -343,7 +343,7 @@ describe('AS3 Record model download', () => {
     expect(target.querySelector<HTMLElement>('.record-ring')?.style.getPropertyValue('--speech-progress')).toBe('65%');
     expect(start().disabled).toBe(true);
     expect(button('New Recording').disabled).toBe(true);
-    expect(target.querySelector('button.session')?.getAttribute('aria-disabled')).toBe('true');
+    expect(target.querySelector<HTMLButtonElement>('button.session')?.disabled).toBe(true);
     expect(target.textContent).not.toMatch(/Getting Scribular ready|Waiting for the summary model|Summary model download|Help improve Scribular|Show tour/);
 
     emit('models://progress', speech('ready', 100));
