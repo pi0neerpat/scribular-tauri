@@ -18,6 +18,7 @@ vi.mock('../api', async (orig) => ({
 }));
 const { default: LicenseGate } = await import('./LicenseGate.svelte');
 const { default: RecordView } = await import('./RecordView.svelte');
+const { default: TrialBadge } = await import('./TrialBadge.svelte');
 const { accessState } = await import('../license');
 
 const buttons = (t: HTMLElement) => [...t.querySelectorAll('button')];
@@ -46,11 +47,23 @@ describe('LicenseGate', () => {
   it('explains a denial with Enter and Buy, and Buy opens pricing', () => {
     const onEnter = vi.fn();
     const t = render(LicenseGate, { access: { kind: 'trialEnded' }, onEnter });
-    expect(t.textContent).toContain('Your existing notes are still available.');
+    const banner = t.querySelector('[role="alert"]');
+    expect(banner?.textContent).toContain('Your free trial has ended.');
+    expect(banner?.textContent).toContain('Your existing notes are still available.');
     named(t, 'Enter licence')!.click();
     expect(onEnter).toHaveBeenCalled();
     named(t, 'Buy licence')!.click();
     expect(openExternalLink).toHaveBeenCalledWith('https://www.scribular.com/#pricing');
+  });
+
+  it('shows the trial-ended pill and keeps the licence settings action available', () => {
+    accessState.set({ kind: 'trialEnded' });
+    const onclick = vi.fn();
+    const t = render(TrialBadge, { onclick });
+    const pill = t.querySelector<HTMLButtonElement>('[data-testid="license-badge"]');
+    expect(pill?.textContent).toBe('Trial ended');
+    pill!.click();
+    expect(onclick).toHaveBeenCalledOnce();
   });
 
   it('names the specific rejection', () => {

@@ -57,6 +57,19 @@ it('refreshes the list when a progress event names an unknown session', async ()
   unmount(app);
 });
 
+it('shows why a queued note is waiting alongside the writing badge', async () => {
+  api.listSessions.mockResolvedValue([row('Queued', 'awaitingModel')]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  const button = () => target.querySelector('[data-session-id="Queued"]');
+  await vi.waitFor(() => expect(button()).not.toBeNull());
+  const message = 'Waiting for the summary model download…';
+  api.progress!({ sessionId: 'Queued', state: 'awaitingModel', stepIndex: 0, stepCount: 1, message });
+  await vi.waitFor(() => expect(button()?.textContent).toContain(message));
+  expect(button()?.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
+  unmount(app);
+});
+
 it('reports partial deletion from the native command on the recording view even with a lapsed license', async () => {
   accessState.set({ kind: 'licenseLapsed' });
   api.listSessions.mockResolvedValue([row('one'), row('two')]);

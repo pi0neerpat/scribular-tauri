@@ -296,7 +296,8 @@
                         <span class="row-status">
                           {#if writing}
                             <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
-                          {:else if item.status === 'failed' || event?.message}
+                          {/if}
+                          {#if event?.message || item.status === 'failed'}
                             <span>{event?.message ?? item.status}</span>
                           {/if}
                           {#if recoverable}<Badge tone="blue">Recover</Badge>{/if}
