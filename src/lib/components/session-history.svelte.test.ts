@@ -258,6 +258,20 @@ it('hides (keeps mounted) the session page behind the delete confirmation, and c
   unmount(app);
 });
 
+it('includes the reported failure reason in the session button name', async () => {
+  api.listSessions.mockResolvedValueOnce([row('Short recording', 'finalizing')])
+    .mockResolvedValue([row('Short recording', 'failed')]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  const button = () => target.querySelector('button[data-session-id="Short recording"]');
+  await vi.waitFor(() => expect(button()?.getAttribute('aria-label')).toContain('finalizing'));
+
+  const message = 'Audio capture insufficient. Please record a bit more.';
+  api.progress!({ sessionId: 'Short recording', state: 'failed', stepIndex: 1, stepCount: 1, message });
+  await vi.waitFor(() => expect(button()?.getAttribute('aria-label')).toContain(`failed ${message}`));
+  unmount(app);
+});
+
 it('keeps the sidebar row names, markers and context actions available with a lapsed license', async () => {
   accessState.set({ kind: 'licenseLapsed' });
   api.listSessions.mockResolvedValue([

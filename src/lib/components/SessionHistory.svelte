@@ -273,7 +273,7 @@
                 {@const date = new Date(item.createdAt).toLocaleDateString('en-US')}
                 {@const recoverable = canRecover(item)}
                 {@const writing = working(item.status) && item.status !== 'recording'}
-                {@const name = [title, date, item.status, item.isSample && 'Sample', recoverable && 'Recover', writing && 'Writing…', item.copiedAt !== null && 'Copied'].filter(Boolean).join(' ')}
+                {@const name = [title, date, item.status, item.isSample && 'Sample', recoverable && 'Recover', writing && 'Writing…', item.copiedAt !== null && 'Copied', event?.message].filter(Boolean).join(' ')}
                 <li>
                   <SidebarRow class="session" data-session-id={item.id} aria-label={name}
                     aria-expanded={context?.id === item.id} aria-disabled={navigationLocked || undefined}
