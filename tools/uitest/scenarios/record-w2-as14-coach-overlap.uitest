@@ -1,0 +1,45 @@
+# Start and stop App audio with the global shortcut while the Session Coach is working.
+# Run with SCRIBULAR_SKIP_LICENSE=1 SCRIBULAR_LLM_URL= and a signed debug app.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+click "Settings"
+click "Keyboard Shortcuts"
+click "Enable background shortcut" index 1
+expect "Active: ⌃⌥⌘R"
+key cmd+w
+expect-not "Scribular Settings"
+click "On a call" index 1
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+stop-audio
+expect "done Sample"
+click-child 3 in "Sidebar"
+expect "Ask Coach to change the note"
+pace 0s
+click "Ask Coach to change the note" index 3 in "Session Coach"
+paste-verified "Rewrite the Data, Assessment, and Plan sections in concise bullet points while preserving every fact." in "Session Coach"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+wait 2s
+click "Send" in "Session Coach"
+key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s
+expect-status-item "Scribular — Recording"
+wait 60s
+key ctrl+option+cmd+r
+expect-status-item "Scribular"
+stop-audio
+expect "Session ready." timeout 400s
+expect "Ask Coach to change the note"
+# AX press avoids stale shortcut modifiers opening the WebKit context menu.
+press "Transcript" in "Session"
+expect "Copy Transcript"
+# These distinct details survived both overlap runs that missed the benches phrase.
+expect "Riley offered to draw a map" timeout 60s
+expect "ask the librarian about a shelf for spare tools"
+quit

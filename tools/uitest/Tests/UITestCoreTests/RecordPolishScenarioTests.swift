@@ -50,6 +50,25 @@ private func commands(in name: String) throws -> [Command] {
     #expect(Array(steps.dropFirst(index + 1).prefix(2)) == [.expectNot(notice), .expect("Pause")])
 }
 
+@Test func coachOverlapRecordsFixtureSpeechWhileTheCoachIsRunning() throws {
+    let steps = try commands(in: "as14-coach-overlap")
+    let shortcut = KeyCombo(modifiers: [.ctrl, .option, .cmd], key: "r")
+    let send = try #require(steps.firstIndex(of: .click(label: "Send", index: nil, within: "Session Coach")))
+    let start = try #require(steps.firstIndex(of: .keyWhileButton(shortcut, label: "Stop", within: "Session Coach")))
+    let stop = try #require(steps.firstIndex(of: .key(shortcut)))
+    let ready = try #require(steps.firstIndex(of: .expect("Session ready.")))
+    let transcript = try #require(steps.firstIndex(of: .press(label: "Transcript", within: "Session")))
+    #expect(send < start && start < stop && stop < ready && ready < transcript)
+    #expect(steps[start + 1] == .expectStatusItem("Scribular — Recording"))
+    #expect(steps[stop + 1] == .expectStatusItem("Scribular"))
+    #expect(Array(steps.dropFirst(transcript + 1)) == [
+        .expect("Copy Transcript"),
+        .expect("Riley offered to draw a map"),
+        .expect("ask the librarian about a shelf for spare tools"),
+        .quit,
+    ])
+}
+
 @Test func systemAudioSmokeCompletesOnboardingAndChecksASavedTranscript() throws {
     let steps = try commands(in: "as14-system-audio-smoke")
     let onboarding = try #require(steps.firstIndex(of: .click(label: "Continue", index: nil, within: nil)))
