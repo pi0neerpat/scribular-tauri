@@ -49,3 +49,23 @@ private func commands(in name: String) throws -> [Command] {
     #expect(steps[..<index].last == .expect(notice))
     #expect(Array(steps.dropFirst(index + 1).prefix(2)) == [.expectNot(notice), .expect("Pause")])
 }
+
+@Test func systemAudioSmokeCompletesOnboardingAndChecksASavedTranscript() throws {
+    let steps = try commands(in: "as14-system-audio-smoke")
+    let onboarding = try #require(steps.firstIndex(of: .click(label: "Continue", index: nil, within: nil)))
+    let picker = try #require(steps.firstIndex(of: .pickCallApp("afplay")))
+    let ready = try #require(steps.firstIndex(of: .expect("Session ready.")))
+    let transcript = try #require(steps.firstIndex(of: .press(label: "Transcript", within: "Session")))
+    #expect(onboarding < picker && picker < ready && ready < transcript)
+    #expect(steps.suffix(3) == [.expect("planting herbs along the sunny wall"), .expect("Morgan wrote down the three jobs"), .quit])
+}
+
+@Test func backgroundPauseWaitsForScribularBeforePausing() throws {
+    let steps = try commands(in: "as14-background-pause")
+    let pause = try #require(steps.firstIndex(of: .click(label: "Pause", index: nil, within: nil)))
+    let reopen = try #require(steps[..<pause].lastIndex(of: .reopenApp))
+    #expect(steps[reopen + 1] == .expectActiveApp("com.app.scribular.tauri"))
+    #expect(steps[pause + 1] == .expect("Resume"))
+    #expect(steps[pause + 2] == .closeWindow)
+    #expect(steps.suffix(4) == [.reopenApp, .expectNot("How many people spoke?"), .expect("Session ready."), .quit])
+}
