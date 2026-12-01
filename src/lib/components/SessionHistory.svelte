@@ -246,6 +246,7 @@
 
 <div class="shell" class:sidebar-hidden={!sidebarVisible}>
   <aside bind:this={sidebar} aria-label="Sidebar" data-tour="sessions" hidden={!sidebarVisible}>
+    <div data-tauri-drag-region></div>
     <div class="sidebar">
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
@@ -373,14 +374,17 @@
 </div>
 
 <style>
-  .shell { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1; min-height: 0; }
+  /* Fill the window while the shared frame still handles the loading and locked screens. */
+  .shell { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
+  .sidebar-hidden .content { --toolbar-leading-space: 96px; }
   aside {
     min-height: 0;
     background: color-mix(in srgb, var(--theme-sidebar) 96%, transparent);
     backdrop-filter: blur(16px);
     border-inline-end: 1px solid var(--theme-separator);
   }
+  aside:not([hidden]) { display: grid; grid-template-rows: 52px minmax(0, 1fr); }
   .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
   .content-body.theme-paper { padding: 1rem; }

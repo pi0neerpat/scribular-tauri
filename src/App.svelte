@@ -379,27 +379,30 @@
   <svelte:element this={typeof gate === 'object' ? 'div' : 'main'} class="frame">
     <div class="titlebar" data-tauri-drag-region></div>
     <div class="frame-content">
-      <div class="alerts">
-        {#if $pictureUnavailable}
-          <Callout tone="warning" role="alert">{PICTURE_UNAVAILABLE}
-            <Button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</Button>
-          </Callout>
-        {/if}
-        {#if gate === 'open'}
-          <UpdateAlert recording={recording || !recordingKnown} />
-          {#if notice}
-            <Callout role="status">
-              Your earlier test sessions were encrypted. Turn on FileVault to protect copies of the old file
-              that macOS may still hold.
-              <Button onclick={() => (notice = false)}>Dismiss</Button>
+      {#snippet alerts()}
+        <div class="alerts">
+          {#if $pictureUnavailable}
+            <Callout tone="warning" role="alert">{PICTURE_UNAVAILABLE}
+              <Button onclick={() => openSettings('Appearance').catch(() => (error = 'Could not open Appearance settings.'))}>Open Appearance</Button>
             </Callout>
           {/if}
-          {#if tipLoadFailed}
-            <Callout tone="error" role="alert">Couldn’t check whether to show the first-note tip. <Button onclick={loadFirstNoteTip}>Retry</Button></Callout>
+          {#if gate === 'open'}
+            <UpdateAlert recording={recording || !recordingKnown} />
+            {#if notice}
+              <Callout role="status">
+                Your earlier test sessions were encrypted. Turn on FileVault to protect copies of the old file
+                that macOS may still hold.
+                <Button onclick={() => (notice = false)}>Dismiss</Button>
+              </Callout>
+            {/if}
+            {#if tipLoadFailed}
+              <Callout tone="error" role="alert">Couldn’t check whether to show the first-note tip. <Button onclick={loadFirstNoteTip}>Retry</Button></Callout>
+            {/if}
           {/if}
-        {/if}
-        {#if error}<Callout tone="error" role="alert">{error}</Callout>{/if}
-      </div>
+          {#if error}<Callout tone="error" role="alert">{error}</Callout>{/if}
+        </div>
+      {/snippet}
+      {#if gate !== 'open'}{@render alerts()}{/if}
       {#if typeof gate === 'object'}
         <div class="theme-paper"><LockedScreen reason={gate.locked} /></div>
       {:else if gate === 'open'}
@@ -413,6 +416,7 @@
                 <TrialBadge onclick={openLicense} />
               </Toolbar>
             </div>
+            {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
           <div hidden={view !== 'record'}><RecordView bind:this={recordView}
@@ -453,7 +457,6 @@
   .frame { display: flex; flex-direction: column; height: 100%; }
   .titlebar { flex: 0 0 52px; user-select: none; }
   .frame-content { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }
-  .frame-content:has(.main-toolbar) { display: flex; flex-direction: column; }
   .alerts {
     display: grid;
     gap: 4px;
@@ -468,6 +471,7 @@
     --theme-separator: var(--system-separator);
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
+  .main-toolbar :global([role="toolbar"]) { padding-inline-start: var(--toolbar-leading-space, 12px); }
   .toolbar-title { flex: 1; align-self: stretch; display: flex; align-items: center; }
   .toolbar-title h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
 </style>
