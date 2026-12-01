@@ -33,6 +33,8 @@ click "Resume"
 expect "Pause"
 click "Stop"
 expect "Ask Coach to change the note" timeout 400s
+click "Transcript"
+expect "neighborhood" timeout 60s
 click "New Recording"
 expect "Start recording"
 click "Settings"
@@ -68,6 +70,8 @@ expect "Hide Transcript"
 screenshot "w2-as13-picture-transcript"
 click "Stop"
 expect "Ask Coach to change the note" timeout 400s
+click "Transcript"
+expect "neighborhood" timeout 60s
 click "New Recording"
 expect "Start recording"
 click "Settings"
@@ -100,4 +104,6 @@ click "Resume"
 expect "Pause"
 click "Stop"
 expect "Ask Coach to change the note" timeout 400s
+click "Transcript"
+expect "neighborhood" timeout 60s
 quit

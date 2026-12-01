@@ -559,7 +559,7 @@
           <span aria-hidden="true">⚠</span>
           <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
         </Callout>
-      {:else if !labeled || capture?.appAudioStatus === 'capturing' || level.system?.hearing === 'hearing'}
+      {:else if !labeled || level.system?.hearing === 'hearing'}
         <p class="hearing"><span class="status-dot open" aria-hidden="true"></span> Hearing you{labeled ? ` and ${recordingApp}` : ''}</p>
       {/if}
     </div>
@@ -601,7 +601,7 @@
       {#if speechReady}
         <p class="caption">Click to record</p>
       {:else}
-        <p id={modelStatusId} class="sr-only" role="status">{modelStatus}</p>
+        <p id={modelStatusId} class="sr-only" role={modelFailure ? undefined : 'status'}>{modelStatus}</p>
         {#if modelFailure}
           <Callout tone="error" role="alert">
             {modelStatus}
@@ -816,20 +816,6 @@
   .status-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--theme-secondary-text); }
   .status-dot.open { background: var(--theme-switch-on); }
   .picker-anchor :global(.picker-popover) { z-index: 2; width: min(256px, 85cqi); text-align: start; }
-  .record-plate :global(:is(.picker-popover, .speaker-popover)) {
-    color-scheme: inherit;
-    --focus-ink: inherit;
-    --theme-surface: inherit;
-    --theme-text: inherit;
-    --theme-card: inherit;
-    --theme-accent: inherit;
-    --theme-on-accent: inherit;
-    --theme-separator: inherit;
-    --theme-secondary-text: inherit;
-    --theme-selected-bg: inherit;
-    background: var(--theme-surface);
-    color: var(--theme-text);
-  }
   .app-options { max-height: min(255px, 42vh); overflow-y: auto; overscroll-behavior: contain; }
   .app-section { padding: 3px; }
   .app-section + .app-section { border-block-start: 1px solid var(--theme-separator); }
@@ -900,19 +886,6 @@
   .settings-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-control); background: var(--theme-surface); }
   .settings-row :global(input) { margin-inline-start: auto; }
   .settings-preview :global(input:disabled) { opacity: 1; }
-  :global(dialog[data-system-dialog]):has(> .permission-status) {
-    color-scheme: inherit;
-    --focus-ink: inherit;
-    --theme-surface: inherit;
-    --theme-text: inherit;
-    --theme-card: inherit;
-    --theme-accent: inherit;
-    --theme-on-accent: inherit;
-    --theme-separator: inherit;
-    --theme-secondary-text: inherit;
-    background: var(--theme-surface);
-    color: var(--theme-text);
-  }
   :global(dialog[data-system-dialog]) h3 { margin-block: 12px 4px; font-size: var(--font-size-title); }
   .permission-status { display: flex; align-items: center; gap: 6px; margin-block: 10px; color: var(--theme-secondary-text); }
   .permission-status > :first-child { display: inline-flex; }

@@ -59,7 +59,8 @@ describe('recording and sample components', () => {
     expect(verifying).toContain('Verifying…');
 
     const failed = render(RecordView, { props: { speech: { ...speech, state: 'failed', error: 'Checksum mismatch' } } }).body;
-    expect(failed).toMatch(/role="status">Speech model download failed: Checksum mismatch/);
+    expect(failed).toMatch(/aria-describedby="([^"]+)"[^>]*>.*?<p id="\1"[^>]*>Speech model download failed: Checksum mismatch/s);
+    expect(failed).not.toMatch(/role="status">Speech model download failed/);
     expect(failed).toMatch(/role="alert"[^>]*>.*?Speech model download failed: Checksum mismatch/s);
     expect(failed).toContain('Retry speech model download');
   });

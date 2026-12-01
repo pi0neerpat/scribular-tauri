@@ -310,6 +310,7 @@ describe('recording speaker-count prompt', () => {
     const { target, app } = await renderRecordView();
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+    expect(target.querySelector('.hearing')?.textContent?.trim()).toBe('Hearing you');
     emitSegments({ sessionId: recording.id, source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
     await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toContain('hello there'));
     expect(target.querySelector('button[aria-label="Hide Transcript"]')?.getAttribute('aria-expanded')).toBe('true');
@@ -534,19 +535,25 @@ describe('recording speaker-count prompt', () => {
     target.remove();
   });
 
-  it('shows a status warning for silent app audio and clears it when sound returns', async () => {
+  it('distinguishes an attached silent app from a delayed warning and audible app audio', async () => {
     let emitLevel!: (level: SessionLevel) => void;
     onSessionLevels.mockImplementation(async (handler) => { emitLevel = handler; return () => {}; });
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
+    recordingState.mockResolvedValue({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'capturing' });
     startRecording.mockResolvedValue({ ...recording, inputMode: 'micAndSystem' });
     const { target, app } = await renderRecordView();
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.querySelector('meter[aria-label="App audio level"]')).not.toBeNull());
 
-    const appLevel: SessionLevel = { sessionId: recording.id, source: 'system', hearing: 'warning', level: 0, activeElapsedMs: 25_000 };
+    const appLevel: SessionLevel = { sessionId: recording.id, source: 'system', hearing: 'silent', level: 0, activeElapsedMs: 100 };
     emitLevel(appLevel);
+    await Promise.resolve();
+    expect(target.textContent).not.toContain('Hearing you and Zoom');
+    expect(target.querySelector('[role="status"]')).toBeNull();
+
+    emitLevel({ ...appLevel, hearing: 'warning', activeElapsedMs: 25_000 });
     await vi.waitFor(() => expect(target.querySelector('[role="status"]')?.textContent).toContain('Not hearing Zoom yet.'));
-    emitLevel({ ...appLevel, hearing: 'hearing', level: .5 });
+    emitLevel({ ...appLevel, hearing: 'hearing', level: .5, activeElapsedMs: 25_100 });
     await vi.waitFor(() => expect(target.textContent).toContain('Hearing you and Zoom'));
     expect(target.querySelector('[role="status"]')).toBeNull();
     expect(target.querySelector('meter[aria-label="App audio level"]')?.getAttribute('value')).toBe('0.5');

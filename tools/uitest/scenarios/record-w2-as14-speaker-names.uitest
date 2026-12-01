@@ -39,9 +39,14 @@ click "Done"
 expect "Edit Speakers" timeout 30s
 click "Transcript"
 expect "Client:"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 60s
 key cmd+option+down
-key cmd+option+up
-labels
+expect "Edit Speakers" timeout 30s
+click "Transcript"
+expect "Client:"
 click "Edit Speakers"
 expect "Who's speaking in this session?"
 quit
