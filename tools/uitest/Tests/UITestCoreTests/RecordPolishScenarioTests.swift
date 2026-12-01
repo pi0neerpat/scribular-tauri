@@ -40,3 +40,12 @@ private func commands(in name: String) throws -> [Command] {
     let confirm = try #require(steps.firstIndex(of: .click(label: "Confirm speakers", index: nil, within: nil)))
     #expect(enable < start && start < count && count < confirm)
 }
+
+@Test func coachInterruptionScenarioDismissesTheNoticeWhileRecording() throws {
+    let steps = try commands(in: "as14-coach-dismiss")
+    let dismiss = Command.click(label: "Dismiss", index: nil, within: nil)
+    let index = try #require(steps.firstIndex(of: dismiss))
+    let notice = "The note style coach closed because a recording started."
+    #expect(steps[..<index].last == .expect(notice))
+    #expect(Array(steps.dropFirst(index + 1).prefix(2)) == [.expectNot(notice), .expect("Pause")])
+}
