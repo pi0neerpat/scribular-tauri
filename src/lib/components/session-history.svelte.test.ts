@@ -290,11 +290,18 @@ it('keeps the sidebar row names, markers and context actions available with a la
   await vi.waitFor(() => expect(target.querySelectorAll('.session')).toHaveLength(9));
   const actions = (label: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
     .find((item) => item.textContent === label);
-  const entries = [['Note', 'done'], ['Sample', 'done Sample'], ['Interrupted', 'failed Recover', 'Recover'],
-    ['Finalizing', 'finalizing Writing…', 'Stop'], ['Queued', 'awaitingModel Writing…', 'Cancel'],
-    ['Summarizing', 'summarizing Writing…', 'Stop'], ['Recording', 'recording'],
-    ['Copied', 'done Copied'], ['Missing', 'failed', 'Audio no longer available']];
-  for (const [id, name, extra] of entries) {
+  const entries = [
+    { id: 'Note', name: 'done', items: ['Delete'] },
+    { id: 'Sample', name: 'done Sample', items: ['Delete'] },
+    { id: 'Interrupted', name: 'failed Recover', items: ['Recover', 'Delete'] },
+    { id: 'Finalizing', name: 'finalizing Writing…', items: ['Stop'] },
+    { id: 'Queued', name: 'awaitingModel Writing…', items: ['Cancel', 'Delete'] },
+    { id: 'Summarizing', name: 'summarizing Writing…', items: ['Stop', 'Delete'] },
+    { id: 'Recording', name: 'recording', items: [] },
+    { id: 'Copied', name: 'done Copied', items: ['Delete'] },
+    { id: 'Missing', name: 'failed', items: ['Audio no longer available', 'Delete'] },
+  ];
+  for (const { id, name, items } of entries) {
     const button = target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]`)!;
     expect(button.getAttribute('aria-label')).toContain(name);
     expect(button.disabled).toBe(true);
@@ -302,13 +309,17 @@ it('keeps the sidebar row names, markers and context actions available with a la
     expect(row.tabIndex).toBe(0);
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await tick();
-    const menu = target.querySelector('[role="menu"]')!;
-    expect(menu.getAttribute('aria-label')).toBe(`Actions for ${id}`);
-    const items = [...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
-    expect(items).toEqual(extra ? [extra, 'Delete'] : ['Delete']);
-    expect(actions('Delete')?.getAttribute('aria-disabled')).toBeNull();
+    const menu = target.querySelector('[role="menu"]');
+    if (!items.length) {
+      expect(menu).toBeNull();
+      continue;
+    }
+    expect(menu).not.toBeNull();
+    expect(menu!.getAttribute('aria-label')).toBe(`Actions for ${id}`);
+    expect([...menu!.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(items);
+    if (items.includes('Delete')) expect(actions('Delete')?.getAttribute('aria-disabled')).toBeNull();
     if (id === 'Interrupted') expect(actions('Recover')?.getAttribute('aria-disabled')).toBe('true');
-    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await tick();
     expect(target.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(row);

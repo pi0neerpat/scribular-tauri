@@ -45,13 +45,14 @@
   let prompts = $state<Awaited<ReturnType<typeof getPromptList>> | null>(null);
   let models = $state<Awaited<ReturnType<typeof listSummaryModels>>>([]);
   const working = (status: string) => ['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(status);
+  const canDelete = (status: SessionListItem['status']) => status !== 'recording' && status !== 'finalizing';
   // R16: an interrupted recording whose saved chunks can still be processed.
   const needsRecovery = (s: Session) => s.status === 'failed' && s.error === 'interrupted' && s.hasAudio;
   const canRecover = (item: SessionListItem) => item.interrupted && item.hasAudio && item.status === 'failed';
   $effect(() => {
     // Refresh native availability after a list change, even when search hides every row.
     sessions; $accessState;
-    void setShellMenuState({ selected: view === 'history' && !!selected && !['recording', 'finalizing'].includes(selected.status), hasNote: view === 'history' && !!selected?.summary && !working(selected.status), recording, recoverable, locked: navigationLocked }).catch(() => {});
+    void setShellMenuState({ selected: view === 'history' && !!selected && canDelete(selected.status), hasNote: view === 'history' && !!selected?.summary && !working(selected.status), recording, recoverable, locked: navigationLocked }).catch(() => {});
   });
   let groups = $derived.by(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -85,14 +86,15 @@
     if (!navigationLocked) onNavigate('history', opener, () => openSession(item.id));
   }
 
-  function openMenu(event: MouseEvent | KeyboardEvent, id: string) {
+  function openMenu(event: MouseEvent | KeyboardEvent, item: SessionListItem) {
     event.preventDefault();
+    if (!menuItems(item).length) return;
     const container = event.currentTarget as HTMLLIElement;
     const row = navigationLocked ? container : container.querySelector<HTMLButtonElement>('button.session')!;
     const bounds = row.getBoundingClientRect();
     row.focus();
     const pointer = event instanceof MouseEvent && (event.clientX || event.clientY);
-    context = { id, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom };
+    context = { id: item.id, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom };
   }
 
   function menuItems(item: SessionListItem) {
@@ -101,7 +103,7 @@
     if (item.status === 'awaitingModel') items.push({ label: 'Cancel', action: () => cancel(item.id) });
     if (item.status === 'finalizing' || item.status === 'summarizing') items.push({ label: 'Stop', action: () => cancel(item.id) });
     if (item.interrupted && !item.hasAudio) items.push({ label: 'Audio no longer available', action: () => {}, disabled: true });
-    items.push({ label: deleteConfirmId === item.id ? 'Confirm Delete' : 'Delete', action: () => confirmRemove(item.id) });
+    if (canDelete(item.status)) items.push({ label: deleteConfirmId === item.id ? 'Confirm Delete' : 'Delete', action: () => confirmRemove(item.id) });
     return items;
   }
 
@@ -133,7 +135,7 @@
     event.preventDefault();
     rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
   }
-  export function confirmDeleteSelected() { if (view === 'history' && selected && !['recording', 'finalizing'].includes(selected.status)) confirmingDelete = selected.id; }
+  export function confirmDeleteSelected() { if (view === 'history' && selected && canDelete(selected.status)) confirmingDelete = selected.id; }
   export async function copySelectedNote() { if (view === 'history' && selected?.summary && !working(selected.status)) await summaryPanel?.copy(); }
   export function showTab(tab: NoteTab) { if (view === 'history') summaryPanel?.showTab(tab); }
   /** Note-level Undo/Redo for the Edit menu; false when there is nothing to do here. */
@@ -280,9 +282,9 @@
                 <li tabindex={navigationLocked ? 0 : undefined}
                   aria-label={navigationLocked ? `Actions for ${title}` : undefined}
                   aria-keyshortcuts={navigationLocked ? 'Shift+F10' : undefined}
-                  oncontextmenu={(e) => openMenu(e, item.id)}
-                  onclick={(e) => { if (e.ctrlKey) openMenu(e, item.id); }}
-                  onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) openMenu(e, item.id); }}>
+                  oncontextmenu={(e) => openMenu(e, item)}
+                  onclick={(e) => { if (e.ctrlKey) openMenu(e, item); }}
+                  onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) openMenu(e, item); }}>
                   <SidebarRow class="session" data-session-id={item.id} aria-label={name}
                     aria-expanded={context?.id === item.id} disabled={navigationLocked}
                     selected={view === 'history' && selected?.id === item.id}
@@ -365,11 +367,14 @@
     </div>
   </div>
   {#if context && contextItem}
-    {#key context}
-      <div class="context-menu" style:left={`clamp(4px, ${context.x}px, 100vw - 12rem)`} style:top={`clamp(4px, ${context.y}px, 100vh - 7rem)`}>
-        <Menu label={`Actions for ${contextItem.title || 'session'}`} items={menuItems(contextItem)} onDismiss={() => (context = null)} />
-      </div>
-    {/key}
+    {@const items = menuItems(contextItem)}
+    {#if items.length}
+      {#key context}
+        <div class="context-menu" style:left={`clamp(4px, ${context.x}px, 100vw - 12rem)`} style:top={`clamp(4px, ${context.y}px, 100vh - 7rem)`}>
+          <Menu label={`Actions for ${contextItem.title || 'session'}`} {items} onDismiss={() => (context = null)} />
+        </div>
+      {/key}
+    {/if}
   {/if}
 </div>
 

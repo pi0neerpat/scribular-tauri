@@ -62,7 +62,7 @@
 
 <style>
   main { display: grid; place-items: center; min-height: min(60vh, 32rem); }
-  main > :global(div) { max-width: 32rem; }
+  main > :global(div) { max-width: 32rem; padding: 18px; }
   h1 { margin-top: 0; font-size: var(--font-size-page-title); }
   h2 { margin-top: 0; font-size: var(--font-size-title); }
   label { display: grid; gap: 4px; margin-bottom: 12px; }
