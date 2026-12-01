@@ -1,0 +1,103 @@
+# AS13. Change presets and import the picture while idle. Keep the selected app between recordings.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+click "Settings"
+click "Appearance"
+click "Scribular V1" in "Theme"
+close-window
+expect "Start recording"
+screenshot "w2-as13-v1-idle"
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Pause" timeout 30s
+screenshot "w2-as13-v1-recording"
+wait 65s
+expect "Show Transcript" timeout 25s
+screenshot "w2-as13-v1-collapsed"
+click "Show Transcript"
+expect "Hide Transcript"
+screenshot "w2-as13-v1-transcript"
+click "Pause"
+expect "Resume"
+click "Resume"
+expect "Pause"
+click "Stop"
+expect "Ask Coach to change the note" timeout 400s
+click "New Recording"
+expect "Start recording"
+click "Settings"
+click "Appearance"
+click "Default" in "Theme"
+click "Customize"
+expect "or drop a picture here"
+click "Choose Picture…"
+expect "Cancel"
+key /
+wait 1s
+paste-file-path "tools/uitest/fixtures/busy-picture.png"
+wait 1s
+key enter
+wait 1s
+key enter
+expect "Your picture"
+close-window
+expect "Start recording"
+click "In the room" index 1
+expect-not "App: afplay"
+screenshot "w2-as13-picture-idle"
+click "On a call" index 1
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Pause" timeout 30s
+screenshot "w2-as13-picture-recording"
+wait 65s
+expect "Show Transcript" timeout 25s
+click "Show Transcript"
+expect "Hide Transcript"
+screenshot "w2-as13-picture-transcript"
+click "Stop"
+expect "Ask Coach to change the note" timeout 400s
+click "New Recording"
+expect "Start recording"
+click "Settings"
+click "Appearance"
+click "Default" in "Theme"
+click "Appearance mode" index 2
+key down
+key down
+key enter
+close-window
+expect "Start recording"
+click "In the room" index 1
+expect-not "App: afplay"
+screenshot "w2-as13-dark-idle"
+click "On a call" index 1
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Pause" timeout 30s
+screenshot "w2-as13-dark-recording"
+wait 65s
+expect "Show Transcript" timeout 25s
+screenshot "w2-as13-dark-collapsed"
+click "Show Transcript"
+expect "Hide Transcript"
+screenshot "w2-as13-dark-transcript"
+click "Pause"
+expect "Resume"
+click "Resume"
+expect "Pause"
+click "Stop"
+expect "Ask Coach to change the note" timeout 400s
+quit
