@@ -4,7 +4,7 @@ launch
 expect "Welcome to Scribular"
 key escape
 click "Continue"
-expect "Settings" timeout 60s
+expect "Search sessions" timeout 60s
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 wait 2s
 click "On a call" index 1
@@ -33,7 +33,7 @@ expect "Start Recording" timeout 30s
 key escape
 quit
 launch --keep-data
-expect "Settings" timeout 60s
+expect "Search sessions" timeout 60s
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 60s
 expect-not "Verifying the speech model" timeout 60s
