@@ -143,6 +143,10 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             guard args.isEmpty else { throw fail("usage: launch-with-unavailable-hotkey") }
             try requireFreshLaunch(steps, fail: fail, name: first.text)
             command = .launchWithUnavailableHotkey
+        case "launch-with-license-checks":
+            guard args.isEmpty else { throw fail("usage: launch-with-license-checks") }
+            try requireFreshLaunch(steps, fail: fail, name: first.text)
+            command = .launchWithEnv(["SCRIBULAR_SKIP_LICENSE": "0"])
         case "launch-with-env":
             var env = [String: String]()
             for arg in args {

@@ -1,0 +1,22 @@
+# W1 AS9: capture app-shell 14 and recording-and-session 19 with the trial ended.
+# Use SCRIBULAR_SKIP_LICENSE=1 with the signed debug app on a Mac with an expired
+# Scribular trial and no active licence. The first launch seeds the sample note.
+# After quit, launch-with-license-checks uses that Mac's licence state and keeps
+# the test profile. The lapsed fixture exercises a different licence state.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect-within "done Sample" in "Sidebar" timeout 60s
+quit
+wait-for-app-exit timeout 15s
+launch-with-license-checks
+expect-within "Trial ended" in "Main window" timeout 30s
+expect "Your free trial has ended."
+expect-disabled "Start recording"
+screenshot "14-w1-trial-ended-main-window"
+click-child 3 in "Sidebar"
+expect "Copy Note"
+expect "Your free trial has ended."
+screenshot "19-w1-trial-ended-session"
+quit
