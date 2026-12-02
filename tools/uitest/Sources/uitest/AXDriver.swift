@@ -403,26 +403,33 @@ final class AXDriver: Driver {
             }
             try answerKeychainPrompt()
             guard keychainWindow() == nil else { throw .retryable("keychain prompt covers the desktop") }
-            let point = CGPoint(x: rect.midX, y: rect.midY)
             let system = AXUIElementCreateSystemWide()
-            var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
-                  let hit else { throw .retryable("could not hit-test status item \"\(help)\"") }
-            var hitPID: pid_t = 0
-            _ = AXUIElementGetPid(hit, &hitPID)
-            let owner = NSRunningApplication(processIdentifier: hitPID)
-            let role = attribute(hit, kAXRoleAttribute) as? String
-            let menuBarProxy = owner?.bundleIdentifier == "com.apple.controlcenter"
-                && role == kAXMenuBarItemRole && frame(of: hit) == rect
-            guard CFEqual(item, hit) || menuBarProxy else {
-                throw .retryable("status item \"\(help)\" is covered by \(owner?.localizedName ?? "an unknown app") (\(role ?? "unknown role"))")
+            var covered: String?
+            // A Control Center overlay can cover the center while leaving part of the status item clickable.
+            for x in [rect.midX, rect.midX + rect.width / 4, rect.midX - rect.width / 4] {
+                let point = CGPoint(x: x, y: rect.midY)
+                var hit: AXUIElement?
+                guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+                      let hit else { continue }
+                var hitPID: pid_t = 0
+                _ = AXUIElementGetPid(hit, &hitPID)
+                let owner = NSRunningApplication(processIdentifier: hitPID)
+                let role = attribute(hit, kAXRoleAttribute) as? String
+                let menuBarProxy = owner?.bundleIdentifier == "com.apple.controlcenter"
+                    && role == kAXMenuBarItemRole && frame(of: hit) == rect
+                guard CFEqual(item, hit) || menuBarProxy else {
+                    covered = covered ?? "\(owner?.localizedName ?? "an unknown app") (\(role ?? "unknown role"))"
+                    continue
+                }
+                if case .openStatusMenu = command {
+                    try postStatusMenuClick(at: point)
+                } else {
+                    try postClick(at: point)
+                }
+                return nil
             }
-            if case .openStatusMenu = command {
-                try postStatusMenuClick(at: point)
-            } else {
-                try postClick(at: point)
-            }
-            return nil
+            if let covered { throw .retryable("status item \"\(help)\" is covered by \(covered)") }
+            throw .retryable("could not hit-test status item \"\(help)\"")
         case .expectNotification(let text):
             guard notificationTexts().contains(where: { $0.localizedCaseInsensitiveContains(text) }) else { throw .retryable("notification text not found: \"\(text)\"") }
             return nil
