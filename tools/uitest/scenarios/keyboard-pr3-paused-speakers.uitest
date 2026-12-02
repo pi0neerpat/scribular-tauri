@@ -35,7 +35,7 @@ reopen-app
 # reopen-app returns before Scribular is frontmost; close-window needs it frontmost.
 expect-active-app "com.app.scribular.tauri"
 expect "Pause"
-click "Pause"
+key option+cmd+r
 expect "Resume"
 close-window
 dock click "Finder"

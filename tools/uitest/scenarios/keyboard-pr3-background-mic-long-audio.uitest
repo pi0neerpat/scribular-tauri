@@ -23,7 +23,8 @@ key ctrl+option+cmd+r
 expect-status-item "Scribular — Recording"
 expect-active-app "com.apple.finder"
 play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
-wait 35s
+# Let the microphone capture the full fixture instead of stopping after its first 35 seconds.
+wait 57s
 key ctrl+option+cmd+r
 expect-status-item "Scribular"
 expect-active-app "com.apple.finder"

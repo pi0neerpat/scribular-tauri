@@ -17,7 +17,7 @@ close-window
 expect-not "Scribular Settings"
 expect-active-app "com.app.scribular.tauri"
 expect-status-item "Scribular"
-status-item-mouse-click "Scribular"
+open-status-menu "Scribular"
 expect "Show Scribular"
 click "Start Recording"
 expect-status-item "Scribular — Recording"
@@ -25,6 +25,7 @@ expect "Pause"
 wait 2s
 click "Stop"
 expect-status-item "Scribular"
+click "New Recording"
 expect "Start recording"
 click "Start recording"
 expect-status-item "Scribular — Recording"
@@ -32,5 +33,6 @@ expect "Pause"
 wait 2s
 click "Stop"
 expect-status-item "Scribular"
+click "New Recording"
 expect "Start recording"
 quit

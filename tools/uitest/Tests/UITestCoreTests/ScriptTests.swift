@@ -29,6 +29,12 @@ import Testing
     #expect(throws: ScriptError.self) { try parseScript(#"background-status-item-click """#) }
 }
 
+@Test func parsesOpenStatusMenu() throws {
+    let steps = try parseScript(#"open-status-menu "Scribular — Recording""#)
+    #expect(steps.map(\.command) == [.openStatusMenu("Scribular — Recording")])
+    #expect(throws: ScriptError.self) { try parseScript(#"open-status-menu """#) }
+}
+
 @Test func parsesAllCommands() throws {
     let script = """
     launch
@@ -223,6 +229,25 @@ import Testing
     #expect(throws: ScriptError.self) { try parseScript(#"observe-no-notification "Recording stopped" 0s"#) }
 }
 
+@Test func parsesDockItemAssertions() throws {
+    let steps = try parseScript("""
+    expect-dock-item "Scribular"
+    expect-no-dock-item "Scribular" timeout 5s
+    """)
+    #expect(steps.map(\.command) == [
+        .expectDockItem("Scribular", present: true), .expectDockItem("Scribular", present: false)
+    ])
+    #expect(steps[1].timeout == 5)
+    #expect(throws: ScriptError.self) { try parseScript("expect-no-dock-item Scribular") }
+}
+
+@Test func parsesCheckboxAssertion() throws {
+    let steps = try parseScript(#"expect-checked "Show summarization complete alert" timeout 5s"#)
+    #expect(steps.first?.command == .expectChecked("Show summarization complete alert"))
+    #expect(steps.first?.timeout == 5)
+    #expect(throws: ScriptError.self) { try parseScript(#"expect-checked """#) }
+}
+
 @Test func parsesClaimHotkey() throws {
     let steps = try parseScript("claim-hotkey ctrl+option+cmd+r")
     #expect(steps.map(\.command) == [.claimHotkey(KeyCombo(modifiers: [.ctrl, .option, .cmd], key: "r"))])
@@ -281,7 +306,7 @@ import Testing
         "keyboard-pr3-unavailable-hotkey-tray-start.uitest"
     ), encoding: .utf8)).map(\.command)
     #expect(fallback.first == .launchWithUnavailableHotkey)
-    let openTray = try #require(fallback.firstIndex(of: .statusItemMouseClick("Scribular")))
+    let openTray = try #require(fallback.firstIndex(of: .openStatusMenu("Scribular")))
     #expect(fallback.prefix(openTray).contains(.closeWindow))
     #expect(Array(fallback.dropFirst(openTray + 1).prefix(2)) == [
         .expect("Show Scribular"),

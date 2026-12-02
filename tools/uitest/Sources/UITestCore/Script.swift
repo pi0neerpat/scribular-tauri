@@ -56,6 +56,7 @@ public enum Command: Equatable {
     case statusItemClick(String)
     case statusItemMouseClick(String)
     case backgroundStatusItemClick(String)
+    case openStatusMenu(String)
     case expectNotification(String)
     case expectFrontmost(String)
     case expectActiveApp(String)
@@ -64,6 +65,8 @@ public enum Command: Equatable {
     case releaseFixtureDatabaseWriter
     case fixtureBackground(hide: Bool)
     case dockClick(String)
+    case expectDockItem(String, present: Bool)
+    case expectChecked(String)
     case play(path: String, loop: Bool)
     case stopAudio
     case quit
@@ -325,16 +328,22 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: status-item-mouse-click \"help\"")
             }
             command = .statusItemMouseClick(label)
-        case "background-status-item-click":
+        case "background-status-item-click", "open-status-menu":
             guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
-                throw fail("usage: background-status-item-click \"help\"")
+                throw fail("usage: \(first.text) \"help\"")
             }
-            command = .backgroundStatusItemClick(label)
+            command = first.text == "open-status-menu" ? .openStatusMenu(label) : .backgroundStatusItemClick(label)
         case "dock":
             guard args.count == 2, args[0].text == "click", let title = quoted(args[1]), !title.isEmpty else {
                 throw fail("usage: dock click \"title\"")
             }
             command = .dockClick(title)
+        case "expect-checked", "expect-dock-item", "expect-no-dock-item":
+            guard args.count == 1, let title = quoted(args[0]), !title.isEmpty else {
+                throw fail("usage: \(first.text) \"title\"")
+            }
+            command = first.text == "expect-checked" ? .expectChecked(title)
+                : .expectDockItem(title, present: first.text == "expect-dock-item")
         case "wait", "pause", "pace":
             guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) 3s or \(first.text) 500ms") }
             let duration = try seconds(args[0])
@@ -387,7 +396,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-alert",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
-                "expect-frontmost", "expect-active-app", "close-window",
+                "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
                 "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped", "expect-within", "expect-not-within",

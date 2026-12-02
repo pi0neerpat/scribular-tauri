@@ -9,7 +9,8 @@ expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
 key cmd+,
 click "General"
-click "Show summarization complete alert"
+press "Show summarization complete alert" in "General preferences"
+expect-checked "Show summarization complete alert"
 key cmd+w
 expect-not "Scribular Settings"
 # loop keeps afplay available in the App picker
@@ -23,8 +24,10 @@ click "New Recording"
 play "tools/uitest/fixtures/2-speakers-12s-lead-in.wav"
 click "Start recording"
 wait 18s
-click "Stop"
+# Hide before stopping so the window is backgrounded when summarization starts.
+close-window
+open-status-menu "Scribular — Recording"
+click "Stop Recording"
 stop-audio
-key cmd+w
 expect-notification "Summary ready" timeout 900s
 quit

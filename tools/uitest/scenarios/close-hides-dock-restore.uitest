@@ -1,8 +1,16 @@
 launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
 expect "Search sessions"
+expect-dock-item "Scribular"
 key cmd+w
 expect-not "Search sessions"
-# Closing the last window removes the Dock icon (Accessory policy, src-tauri/src/shell/mod.rs hide_dock_if_no_windows); reopen the app instead.
+expect-no-dock-item "Scribular"
+# Reopen through Launch Services because the last-window close removes the Dock icon.
 reopen-app
+expect-active-app "com.app.scribular.tauri"
 expect "Search sessions"
+expect-dock-item "Scribular"
 quit

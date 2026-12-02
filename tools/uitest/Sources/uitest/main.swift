@@ -60,13 +60,6 @@ private func runCLI() -> Int32 {
         print("argument error: \(error.localizedDescription)")
         return 2
     }
-    let runLock: RunLock
-    do { runLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel) }
-    catch {
-        print(error.localizedDescription)
-        return 2
-    }
-    processRunLock = runLock
     var appPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("src-tauri/target/release/bundle/macos/Scribular.app")
     if let value = cli.appPath { appPath = URL(fileURLWithPath: value) }
@@ -87,13 +80,19 @@ private func runCLI() -> Int32 {
         return 2
     }
 
-    if !requirements.isEmpty {
-        let llmURL = requirements.contains(.onDeviceLLM) ? HostLLM.resolve().url : nil
-        if let line = skipLine(requirements, context: RequirementContext(appPath: appPath.path, llmURL: llmURL)) {
-            print(line)
-            return 0
-        }
+    let requiredLLM = requirements.contains(.onDeviceLLM) ? HostLLM.resolve() : nil
+    if let line = skipLine(requirements, context: RequirementContext(appPath: appPath.path, llmURL: requiredLLM?.url)) {
+        print(line)
+        return 0
     }
+
+    let runLock: RunLock
+    do { runLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel) }
+    catch {
+        print(error.localizedDescription)
+        return 2
+    }
+    processRunLock = runLock
 
     let stamp = DateFormatter()
     stamp.dateFormat = "yyyy-MM-dd-HHmmss-SSS"
@@ -133,7 +132,7 @@ private func runCLI() -> Int32 {
         }
     }
 
-    let llm = HostLLM.resolve()
+    let llm = requiredLLM ?? HostLLM.resolve()
     if let line = llm.runLine { print(line) }
     let lifecycle = AppLifecycle(appPath: appPath, noTrust: cli.noTrust, llm: llm)
     let player = Player()

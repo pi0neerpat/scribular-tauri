@@ -151,12 +151,15 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `quit` | Quit the app and stop `play` playback. |
 | `force-quit` | Kill the app with SIGKILL (no clean shutdown, like a crash) and stop `play` playback. A recording in progress is left interrupted for the next `launch --keep-data`. |
 | `expect-status-item "Scribular"` | Wait for the app status item whose Accessibility help equals the text. |
-| `status-item click "Scribular"` | Press the matching app status item. Native menu items are not exposed to Accessibility. |
+| `status-item click "Scribular"` | Press the matching app status item through Accessibility. |
 | `status-item-mouse-click "Scribular"` | Mouse-click the status item whose Accessibility help matches. |
+| `open-status-menu "Scribular"` | Right-click the matching status item after verifying that it is under the pointer. Use `expect` to wait for the native menu before selecting an item. |
 | `screenshot-menubar ["name"]` | Capture the first 40 points of the main display to `menubar-<line>.png` or the named file. |
 | `screenshot-screen ["name"]` | Capture the whole main display to `screen-<line>.png` or the named file. |
 | `expect-notification "text"` | Wait until a Notification Center banner's text contains the value. |
 | `dock click "Scribular"` | Press the unique matching Dock item. |
+| `expect-dock-item "Scribular"` / `expect-no-dock-item "Scribular"` | Wait for the exact title to appear or disappear in the Dock Accessibility tree. Accepts a step timeout. |
+| `expect-checked "Show summarization complete alert"` | Wait for the named checkbox to be checked and enabled. Accepts a step timeout. |
 
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
 
@@ -166,7 +169,7 @@ For Scribular's native picture picker, wait for `Cancel`, press `key /` to open 
 
 ### Native surfaces and fallbacks
 
-Use the native UI command first, then a surface screenshot, then a log or state assertion, then simulated evidence, then mark the scenario unverified. The Scribular status item is reachable with `expect-status-item` and `status-item click`. The opened native menu's items are not exposed to Accessibility; inspect them only with `screenshot-screen`.
+Use `expect-status-item` to locate the Scribular status item and `open-status-menu` to open its menu. If a macOS version does not expose the open menu items over Accessibility, use a surface screenshot before falling back to log or state evidence.
 
 `screenshot-menubar` captures the main display's top 40 points. `screenshot-screen` captures the whole main display and is useful for the status menu or notification banner. These commands save to the current run directory and print the path; existing `screenshot` behavior is unchanged.
 
@@ -193,7 +196,7 @@ Run `dev-controls-release.uitest` against a release bundle: `APPLE_SIGNING_IDENT
 
 ### Scenario requirements
 
-A script can declare preconditions with `requires <name>` lines before its first step. uitest checks them after parsing and before taking the run folder or launching the app. If one is unmet, it prints `SKIPPED requires <name>: <reason>`, launches nothing and exits 0. A skip is not a pass: report it as skipped with its reason.
+A script can declare preconditions with `requires <name>` lines before its first step. uitest checks them after parsing and before acquiring the desktop lock or launching the app. If one is unmet, it prints `SKIPPED requires <name>: <reason>`, launches nothing and exits 0. Report skips with their reasons.
 
 | Requirement | Met when | Scenarios |
 | --- | --- | --- |
