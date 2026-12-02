@@ -20,11 +20,6 @@ type "Bullet points only."
 click "Save" index 1
 expect "Show UITest Recap in style menu"
 click "New Recording"
-play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
-click "On a call" index 1
-click "Choose an app to try recording"
-pick-call-app "afplay" timeout 60s
-expect "App: afplay"
 # "Make default" became the record view's Note style menu: the chosen style is the one used for new recordings.
 click "Therapy (DORA)"
 wait 1s
@@ -32,13 +27,15 @@ type "UITest"
 wait 1s
 key enter
 expect "UITest Recap"
-# Leave 16 seconds before the first speech for source enumeration and capture startup on the VM.
+click "On a call" index 1
+# Keep the same afplay process from picker enumeration through recording. The opening phrase repeats after capture attaches.
 play "tools/uitest/fixtures/2-speakers-60s-repeat.m4a"
-# Give the replacement afplay time to appear in the audio source list before Start enumerates it.
-wait 2s
+press "Choose an app to try recording" in "App audio access"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
 press "Start recording" in-window "Scribular"
 expect "Stop"
-wait 60s
+wait 45s
 press "Stop" in-window "Scribular"
 stop-audio
 expect "UITest Recap ·" timeout 400s
