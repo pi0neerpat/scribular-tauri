@@ -32,15 +32,17 @@ type "UITest"
 wait 1s
 key enter
 expect "UITest Recap"
-# Capture attaches a few seconds after Start (app source enumeration), so a clip that starts speaking at once loses its opening line.
-# The lead-in copy adds 4 s of silence: afplay is running at Start, and speech begins after capture attaches.
-play "tools/uitest/fixtures/2-speakers-12s-lead-in.wav"
-click "Start recording"
-wait 30s
-click "Stop"
+# Three copies of the lead-in clip keep one afplay process alive and repeat the opening phrase after capture attaches.
+play "tools/uitest/fixtures/2-speakers-48s-repeat.wav"
+# Give the replacement afplay time to appear in the audio source list before Start enumerates it.
+wait 2s
+press "Start recording"
+expect "Stop"
+wait 48s
+press "Stop"
 stop-audio
 expect "UITest Recap ·" timeout 400s
 # The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.
-click "Transcript"
+press "Transcript" in "Session"
 expect "since we last met" timeout 180s
 quit
