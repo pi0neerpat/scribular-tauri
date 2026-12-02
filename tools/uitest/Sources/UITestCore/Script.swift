@@ -377,7 +377,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-alert",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
-                "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
+                "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
                 "key-while-button", "type-verified", "paste-verified", "press", "expect-within", "expect-not-within",
             ]
