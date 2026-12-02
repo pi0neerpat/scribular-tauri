@@ -36,10 +36,10 @@ expect "UITest Recap"
 play "tools/uitest/fixtures/2-speakers-48s-repeat.wav"
 # Give the replacement afplay time to appear in the audio source list before Start enumerates it.
 wait 2s
-press "Start recording"
+press "Start recording" in-window "Scribular"
 expect "Stop"
 wait 48s
-press "Stop"
+press "Stop" in-window "Scribular"
 stop-audio
 expect "UITest Recap ·" timeout 400s
 # The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.

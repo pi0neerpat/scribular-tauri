@@ -112,9 +112,9 @@ final class AXDriver: Driver {
             application = nil
             keychainHandled = false
             return nil
-        case .press(let label, let within):
+        case .press(let label, let within, let windowOnly):
             try answerKeychainPrompt()
-            let matches = try scopedMatches(label, within: within)
+            let matches = try scopedMatches(label, within: within, scopeRole: windowOnly ? kAXWindowRole : nil)
             let element: AXUIElement
             switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
                 var actions: CFArray?
@@ -844,10 +844,12 @@ final class AXDriver: Driver {
         frame(of: element) != nil && labelValues(element).contains { $0.localizedCaseInsensitiveContains(label) }
     }
 
-    private func scopedMatches(_ label: String, within: String?) throws(DriverError) -> [AXUIElement] {
+    private func scopedMatches(_ label: String, within: String?, scopeRole: String? = nil) throws(DriverError) -> [AXUIElement] {
         var elements = allElements()
         if let within {
-            let labelled = elements.filter { matches($0, exact: within) }
+            let labelled = elements.filter {
+                matches($0, exact: within) && (scopeRole == nil || attribute($0, kAXRoleAttribute) as? String == scopeRole)
+            }
             // A container and its own heading often share a label (aria-label + <p>); keep the outermost
             let scopes = labelled.filter { scope in
                 !labelled.contains { other in !CFEqual(other, scope) && allElements(from: other).contains { CFEqual($0, scope) } }

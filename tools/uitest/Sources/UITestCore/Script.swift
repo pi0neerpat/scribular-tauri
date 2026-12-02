@@ -23,7 +23,7 @@ public enum Command: Equatable {
     case expectDisabled(label: String, index: Int?)
     case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
-    case press(label: String, within: String?)
+    case press(label: String, within: String?, windowOnly: Bool = false)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
@@ -187,10 +187,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             command = .expectDisabled(label: label, index: args.count == 3 ? Int(args[2].text) : nil)
         case "press":
             guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
-                  !args[1].quoted, args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
-                throw fail("usage: press \"Label\" in \"Scope\"")
+                  !args[1].quoted, ["in", "in-window"].contains(args[1].text),
+                  let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: press \"Label\" in \"Scope\" or press \"Label\" in-window \"Title\"")
             }
-            command = .press(label: label, within: scope)
+            command = .press(label: label, within: scope, windowOnly: args[1].text == "in-window")
         case "press-unscoped":
             guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
                 throw fail("usage: press-unscoped \"Label\"")
