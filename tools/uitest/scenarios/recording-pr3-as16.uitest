@@ -19,12 +19,7 @@ wait 35s
 force-quit
 launch --keep-data
 expect "failed Recover" timeout 60s
-click "Search sessions" index 1
-key tab
-key tab
-key tab
-key tab
-key enter
+click-child 1 in "Session history"
 expect "Recover recording"
 click "Recover Recording"
 expect "Ask Coach to change the note" timeout 400s
