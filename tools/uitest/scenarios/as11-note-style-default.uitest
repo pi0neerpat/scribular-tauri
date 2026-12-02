@@ -32,13 +32,13 @@ type "UITest"
 wait 1s
 key enter
 expect "UITest Recap"
-# Three copies of the lead-in clip keep one afplay process alive and repeat the opening phrase after capture attaches.
-play "tools/uitest/fixtures/2-speakers-48s-repeat.wav"
+# Leave 16 seconds before the first speech for source enumeration and capture startup on the VM.
+play "tools/uitest/fixtures/2-speakers-60s-repeat.m4a"
 # Give the replacement afplay time to appear in the audio source list before Start enumerates it.
 wait 2s
 press "Start recording" in-window "Scribular"
 expect "Stop"
-wait 48s
+wait 60s
 press "Stop" in-window "Scribular"
 stop-audio
 expect "UITest Recap ·" timeout 400s
