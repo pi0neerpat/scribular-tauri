@@ -26,15 +26,17 @@ close-window
 dock click "Finder"
 expect-active-app "com.apple.finder"
 expect-status-item "Scribular"
-play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav"
+# Keep one afplay source alive and repeat the speech after capture attaches.
+play "tools/uitest/fixtures/2-speakers-48s-repeat.wav"
+wait 2s
 key ctrl+option+cmd+r
 expect-status-item "Scribular — Recording"
 expect-active-app "com.apple.finder"
-wait 12s
+wait 48s
 # Launch Services reopens the running app after its Dock item disappears.
 reopen-app
-expect-active-app "com.app.scribular.tauri"
 expect "Pause"
+expect-active-app "com.app.scribular.tauri"
 key option+cmd+r
 expect "Resume"
 close-window
@@ -44,6 +46,7 @@ key ctrl+option+cmd+r
 expect-status-item "Scribular"
 expect-active-app "com.apple.finder"
 reopen-app
+expect-active-app "com.app.scribular.tauri"
 expect-not "How many people spoke?"
 expect "Therapy (DORA) ·" timeout 400s
 quit
