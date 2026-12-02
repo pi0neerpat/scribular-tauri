@@ -54,3 +54,12 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     #expect(line.hasPrefix("SKIPPED requires on-device-llm:"))
     #expect(skipLine([], context: context) == nil)
 }
+
+@Test func micFixtureRequiresAnExplicitlyVerifiedAudioRoute() throws {
+    let unconfigured = RequirementContext(appPath: debugApp, llmURL: nil)
+    let line = try #require(skipLine([.micFixture], context: unconfigured))
+    #expect(line.hasPrefix("SKIPPED requires mic-fixture:"))
+    #expect(line.contains("UITEST_MIC_FIXTURE=1"))
+    let ready = RequirementContext(appPath: debugApp, llmURL: nil, micFixtureReady: true)
+    #expect(skipLine([.micFixture], context: ready) == nil)
+}

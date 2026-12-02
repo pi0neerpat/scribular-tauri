@@ -202,6 +202,7 @@ A script can declare preconditions with `requires <name>` lines before its first
 | --- | --- | --- |
 | `release-build` | The `--app` bundle is not under a `debug/bundle/` directory (`npm run tauri -- build --debug` writes there). | `dev-controls-release` |
 | `on-device-llm` | uitest passes no `SCRIBULAR_LLM_URL` to the app. Session Coach refuses a remote LLM ("Session Coach requires the on-device model."), so in a VM with the host llama-server up these scenarios skip. Run them with `SCRIBULAR_LLM_URL=` to force on-device (slow on the VM CPU). | `session-coach-pr3-as11-literal-input`, `session-coach-pr3-as11-overlap`, `session-coach-pr3-as11-overlap-ax` |
+| `mic-fixture` | The default microphone can hear `afplay` through the speakers or an audio loopback. Play `tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` and confirm the input meter in Sound settings moves with the speech. Once the route is verified, stop playback and run with `UITEST_MIC_FIXTURE=1`. The baseline VM's Apple Virtual Sound Device captured silence during fixture playback. | `keyboard-pr3-background-mic-long-audio` |
 
 To explore a screen, write a short script that navigates there and ends with `labels` and `screenshot`. Put an `expect` before `labels`: right after `launch` the web content is not loaded yet, and `labels` lists only the window and menu bar.
 

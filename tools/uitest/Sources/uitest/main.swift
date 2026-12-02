@@ -81,7 +81,12 @@ private func runCLI() -> Int32 {
     }
 
     let requiredLLM = requirements.contains(.onDeviceLLM) ? HostLLM.resolve() : nil
-    if let line = skipLine(requirements, context: RequirementContext(appPath: appPath.path, llmURL: requiredLLM?.url)) {
+    let requirementContext = RequirementContext(
+        appPath: appPath.path,
+        llmURL: requiredLLM?.url,
+        micFixtureReady: ProcessInfo.processInfo.environment["UITEST_MIC_FIXTURE"] == "1"
+    )
+    if let line = skipLine(requirements, context: requirementContext) {
         print(line)
         return 0
     }

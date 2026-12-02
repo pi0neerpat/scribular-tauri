@@ -12,7 +12,11 @@ import Testing
 
     for name in ["style-at-stop", "paused-speakers-long-audio", "background-mic-long-audio"] {
         let scenario = uitest.appendingPathComponent("scenarios/keyboard-pr3-\(name).uitest")
-        let steps = try parseScript(String(contentsOf: scenario, encoding: .utf8))
+        let source = try String(contentsOf: scenario, encoding: .utf8)
+        let steps = try parseScript(source)
+        if name == "background-mic-long-audio" {
+            #expect(try parseRequirements(source) == [.micFixture])
+        }
         #expect(steps.contains {
             $0.command == .play(path: "tools/uitest/fixtures/\(fixture.lastPathComponent)", loop: false)
         })

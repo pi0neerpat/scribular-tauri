@@ -7,16 +7,20 @@ public enum Requirement: String, CaseIterable, Equatable {
     case releaseBuild = "release-build"
     /// Summaries and Session Coach run on-device: uitest sends no `SCRIBULAR_LLM_URL`.
     case onDeviceLLM = "on-device-llm"
+    /// The operator has verified that playback reaches the default microphone.
+    case micFixture = "mic-fixture"
 }
 
 public struct RequirementContext: Equatable {
     public var appPath: String
     /// The remote LLM URL uitest passes to the app, or nil when it runs on-device.
     public var llmURL: String?
+    public var micFixtureReady: Bool
 
-    public init(appPath: String, llmURL: String?) {
+    public init(appPath: String, llmURL: String?, micFixtureReady: Bool = false) {
         self.appPath = appPath
         self.llmURL = llmURL
+        self.micFixtureReady = micFixtureReady
     }
 }
 
@@ -35,6 +39,9 @@ public func unmetReason(_ requirement: Requirement, context: RequirementContext)
     case .onDeviceLLM:
         guard let url = context.llmURL else { return nil }
         return "Session Coach refuses a remote LLM and uitest would pass SCRIBULAR_LLM_URL=\(HostLLM.redacted(url)); rerun with SCRIBULAR_LLM_URL= to force on-device"
+    case .micFixture:
+        guard !context.micFixtureReady else { return nil }
+        return "fixture playback must reach the default microphone; verify the audio route, then rerun with UITEST_MIC_FIXTURE=1"
     }
 }
 
