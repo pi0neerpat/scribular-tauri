@@ -39,9 +39,9 @@
 
 {#if text}
   <div class="transcript">
-    <Button class="disclosure" aria-label={collapsed ? 'Show Transcript' : 'Hide Transcript'} aria-expanded={!collapsed} aria-controls={collapsed ? undefined : transcriptId} onclick={() => (manuallyVisible = collapsed)}>
+    <Button class="disclosure" aria-expanded={!collapsed} aria-controls={collapsed ? undefined : transcriptId} onclick={() => (manuallyVisible = collapsed)}>
       <span class:collapsed aria-hidden="true"><ChevronDown size={14} /></span>
-      {collapsed ? 'Show transcript' : 'Hide transcript'}
+      {collapsed ? 'Show Transcript' : 'Hide Transcript'}
     </Button>
     {#if !collapsed}<Card><pre id={transcriptId}>{text}</pre></Card>{/if}
   </div>
@@ -54,7 +54,6 @@
   .transcript :global(.disclosure) {
     display: flex; align-items: center; gap: 4px; background: transparent;
     color: var(--theme-secondary-text); font-size: var(--font-size-caption);
-    text-transform: capitalize;
   }
   .transcript span { display: inline-flex; }
   .collapsed { rotate: -90deg; }

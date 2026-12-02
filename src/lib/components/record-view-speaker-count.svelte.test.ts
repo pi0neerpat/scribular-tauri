@@ -313,7 +313,8 @@ describe('recording speaker-count prompt', () => {
     expect(target.querySelector('.hearing')?.textContent?.trim()).toBe('Hearing you');
     emitSegments({ sessionId: recording.id, source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
     await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toContain('hello there'));
-    expect(target.querySelector('button[aria-label="Hide Transcript"]')?.getAttribute('aria-expanded')).toBe('true');
+    const toggle = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Hide Transcript');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     clock.mockReturnValue(62_000);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     await clickButton(target, 'Stop');

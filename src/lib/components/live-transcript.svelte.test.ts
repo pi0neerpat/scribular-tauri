@@ -65,7 +65,7 @@ describe('LiveTranscript waiting indication', () => {
     props.activeElapsedMs = 25_000;
     flushSync();
     expect(target.querySelector('pre')).toBeNull();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Show transcript')!.click();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Show Transcript')!.click();
     props.activeElapsedMs = 60_000;
     flushSync();
     expect(target.querySelector('pre')).not.toBeNull();
