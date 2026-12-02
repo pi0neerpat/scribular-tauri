@@ -23,13 +23,13 @@ close-window
 expect-not "Search sessions"
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular — Recording"
+open-status-menu "Scribular — Recording"
 expect "Stop Recording" timeout 30s
 key escape
 expect-not "Search sessions"
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular"
+open-status-menu "Scribular"
 expect "Start Recording" timeout 30s
 key escape
 quit
@@ -41,13 +41,13 @@ expect-not "Verifying the speech model" timeout 60s
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular — Recording"
+open-status-menu "Scribular — Recording"
 expect "Show Scribular"
 expect "Stop Recording" timeout 30s
 key escape
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular"
+open-status-menu "Scribular"
 expect "Show Scribular"
 expect-not "Stop Recording" timeout 30s
 expect "Start Recording" timeout 30s
@@ -65,17 +65,17 @@ close-window
 expect-not "Search sessions"
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular"
+open-status-menu "Scribular"
 expect "Start Recording" timeout 30s
 key escape
 key ctrl+option+cmd+t
 wait 2s
-status-item-mouse-click "Scribular — Recording"
+open-status-menu "Scribular — Recording"
 expect "Stop Recording" timeout 30s
 key escape
 key ctrl+option+cmd+t
 wait 2s
-status-item-mouse-click "Scribular"
+open-status-menu "Scribular"
 expect "Start Recording" timeout 30s
 key escape
 stop-audio
