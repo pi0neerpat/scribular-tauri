@@ -26,11 +26,12 @@ close-window
 dock click "Finder"
 expect-active-app "com.apple.finder"
 expect-status-item "Scribular"
-play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav"
+# Leave four seconds for app-audio capture to attach before speech starts.
+play "tools/uitest/fixtures/2-speakers-12s-lead-in.wav"
 key ctrl+option+cmd+r
 expect-status-item "Scribular — Recording"
 expect-active-app "com.apple.finder"
-wait 12s
+wait 16s
 reopen-app
 expect-active-app "com.app.scribular.tauri"
 expect "Pause"
