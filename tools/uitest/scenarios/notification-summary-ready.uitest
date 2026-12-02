@@ -1,17 +1,28 @@
 # Requires Notifications permission and a signed app build. The banner is emitted after the window is hidden.
 launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
 expect-not "Getting Scribular ready" timeout 900s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
 key cmd+,
 click "General"
 click "Show summarization complete alert"
+key cmd+w
+expect-not "Scribular Settings"
 # loop keeps afplay available in the App picker
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
-click "App audio" index 1
-pick-app "afplay" timeout 60s
-click "Record" index 1
-play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav"
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+click "New Recording"
+# Capture attaches a few seconds after Start; the lead-in copy adds 4 s of silence so the opening words are recorded.
+play "tools/uitest/fixtures/2-speakers-12s-lead-in.wav"
 click "Start recording"
-wait 14s
+wait 18s
 click "Stop"
 stop-audio
 key cmd+w

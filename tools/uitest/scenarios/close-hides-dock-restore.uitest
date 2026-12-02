@@ -2,6 +2,7 @@ launch
 expect "Search sessions"
 key cmd+w
 expect-not "Search sessions"
-dock click "Scribular"
+# Closing the last window removes the Dock icon (Accessory policy, src-tauri/src/shell/mod.rs hide_dock_if_no_windows); reopen the app instead.
+reopen-app
 expect "Search sessions"
 quit

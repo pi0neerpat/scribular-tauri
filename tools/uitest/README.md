@@ -92,7 +92,7 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 
 1. Pass onboarding (`key escape`, `click "Continue"`) and wait for the speech model, then `play "fixture.wav" loop` so `afplay` is playing and appears in the App picker.
 2. On the Record screen, `click "On a call" index 1`, `click "Choose an app to try recording"`, then `pick-call-app "afplay" timeout 60s` and `expect "App: afplay"`.
-3. Run `play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"` (no `loop`) immediately before `Start recording`. Use a clip long enough to transcribe at least 10 words: this 57 s fixture is what the smoke test uses; the 12 s clip can end in "Audio capture insufficient". Capture follows the `afplay` process running at Start, and each loop restart is a new process, so recording a loop captures only the rest of the current pass.
+3. Run `play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"` (no `loop`) immediately before `Start recording`. Use a clip long enough to transcribe at least 10 words: this 57 s fixture is what the smoke test uses; the 12 s clip can end in "Audio capture insufficient". Capture follows the `afplay` process running at Start, and each loop restart is a new process, so recording a loop captures only the rest of the current pass. Capture attaches a few seconds after Start (app source enumeration), so speech in the first seconds is lost: `neighborhood` from the 57 s clip and "since we last met" from the 12 s clip both go missing on this VM. Scenarios that assert opening words, or need every word of the 12 s clip, play `tools/uitest/fixtures/2-speakers-12s-lead-in.wav` (the 12 s clip after 4 s of silence) instead.
 4. Wait a little longer than the clip, then click `Stop` and run `stop-audio`.
 5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM); it renders only once the summary is saved. `Copy Note` renders earlier, disabled, so it does not prove a summary exists. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions of the fixture (`neighborhood` for the 57 s fixture). Do not assert summary wording, which varies.
 
@@ -189,6 +189,16 @@ bash tools/uitest/trust-build.sh /Users/admin/cargo-target/<clone>/debug/bundle/
 ```
 
 The release bundle must continue to show `Privacy & diagnostics` and no `Developer` section.
+Run `dev-controls-release.uitest` against a release bundle: `APPLE_SIGNING_IDENTITY="Scribular Local Dev" TAURI_SIGNING_PRIVATE_KEY="<throwaway key>" npm run tauri -- build --bundles app`, then `swift run --package-path tools/uitest uitest tools/uitest/scenarios/dev-controls-release.uitest --app $CARGO_TARGET_DIR/release/bundle/macos/Scribular.app`. Against a debug bundle it reports SKIPPED (see Scenario requirements). A release build on a Mac whose trial has ended shows the trial screen instead.
+
+### Scenario requirements
+
+A script can declare preconditions with `requires <name>` lines before its first step. uitest checks them after parsing and before taking the run folder or launching the app. If one is unmet, it prints `SKIPPED requires <name>: <reason>`, launches nothing and exits 0. A skip is not a pass: report it as skipped with its reason.
+
+| Requirement | Met when | Scenarios |
+| --- | --- | --- |
+| `release-build` | The `--app` bundle is not under a `debug/bundle/` directory (`npm run tauri -- build --debug` writes there). | `dev-controls-release` |
+| `on-device-llm` | uitest passes no `SCRIBULAR_LLM_URL` to the app. Session Coach refuses a remote LLM ("Session Coach requires the on-device model."), so in a VM with the host llama-server up these scenarios skip. Run them with `SCRIBULAR_LLM_URL=` to force on-device (slow on the VM CPU). | `session-coach-pr3-as11-literal-input`, `session-coach-pr3-as11-overlap`, `session-coach-pr3-as11-overlap-ax` |
 
 To explore a screen, write a short script that navigates there and ends with `labels` and `screenshot`. Put an `expect` before `labels`: right after `launch` the web content is not loaded yet, and `labels` lists only the window and menu bar.
 

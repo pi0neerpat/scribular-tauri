@@ -120,6 +120,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         var args = Array(tokens.dropFirst())
 
         func fail(_ message: String) -> ScriptError { ScriptError(line: lineNumber, message: message) }
+        if first.text == "requires", !first.quoted {
+            guard steps.isEmpty else { throw fail("requires must come before the first step") }
+            guard args.allSatisfy({ !$0.quoted }) else { throw fail("requires takes an unquoted name") }
+            _ = try requirementLine(source, line: lineNumber)
+            continue
+        }
         func quoted(_ token: Token?) -> String? { token?.quoted == true ? token?.text : nil }
         func seconds(_ token: Token) throws(ScriptError) -> Double {
             let duration = token.text

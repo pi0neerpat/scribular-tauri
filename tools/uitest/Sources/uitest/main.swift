@@ -73,16 +73,26 @@ private func runCLI() -> Int32 {
 
     let steps: [Step]
     let aecExpectation: AECLogExpectation?
+    let requirements: [Requirement]
     do {
         let source = try String(contentsOf: URL(fileURLWithPath: cli.scriptPath), encoding: .utf8)
         steps = try parseScript(source)
         aecExpectation = try AECLogExpectation.required(by: source, cli: cli.aecExpectation)
+        requirements = try parseRequirements(source)
     } catch let error as ScriptError {
         print("parse error line \(error.line): \(error.message)")
         return 2
     } catch {
         print("parse error: \(error.localizedDescription)")
         return 2
+    }
+
+    if !requirements.isEmpty {
+        let llmURL = requirements.contains(.onDeviceLLM) ? HostLLM.resolve().url : nil
+        if let line = skipLine(requirements, context: RequirementContext(appPath: appPath.path, llmURL: llmURL)) {
+            print(line)
+            return 0
+        }
     }
 
     let stamp = DateFormatter()

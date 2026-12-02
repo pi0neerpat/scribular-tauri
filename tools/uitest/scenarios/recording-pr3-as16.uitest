@@ -12,9 +12,10 @@ click "On a call" index 1
 click "Choose an app to try recording"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
-play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav"
+# Capture attaches a few seconds after Start; the lead-in copy adds 4 s of silence so the opening words are recorded.
+play "tools/uitest/fixtures/2-speakers-12s-lead-in.wav"
 click "Start recording"
-wait 14s
+wait 18s
 force-quit
 launch --keep-data
 expect "failed Recover" timeout 60s

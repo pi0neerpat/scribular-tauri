@@ -1,5 +1,7 @@
 # AS11: bundled fictional Sample session and real on-device inference.
 # Run with SCRIBULAR_SKIP_LICENSE=1 SCRIBULAR_LLM_URL= and a signed debug app.
+# Session Coach refuses a remote LLM, so uitest skips this in a VM with the host llama-server up.
+requires on-device-llm
 launch
 expect "Welcome to Scribular"
 key escape

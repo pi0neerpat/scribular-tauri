@@ -1,0 +1,71 @@
+import Foundation
+
+/// A scenario precondition declared with `requires <name>` before the first step.
+/// uitest checks each one before launching; an unmet one reports SKIPPED (exit 0) with its reason.
+public enum Requirement: String, CaseIterable, Equatable {
+    /// The app under test is a release bundle (not under `<target>/debug/bundle/`).
+    case releaseBuild = "release-build"
+    /// Summaries and Session Coach run on-device: uitest sends no `SCRIBULAR_LLM_URL`.
+    case onDeviceLLM = "on-device-llm"
+}
+
+public struct RequirementContext: Equatable {
+    public var appPath: String
+    /// The remote LLM URL uitest passes to the app, or nil when it runs on-device.
+    public var llmURL: String?
+
+    public init(appPath: String, llmURL: String?) {
+        self.appPath = appPath
+        self.llmURL = llmURL
+    }
+}
+
+/// True for a bundle that Tauri wrote to `<target>/debug/bundle/...` (`npm run tauri -- build --debug`).
+public func isDebugBundle(_ appPath: String) -> Bool {
+    let parts = URL(fileURLWithPath: appPath).standardizedFileURL.pathComponents
+    return zip(parts, parts.dropFirst()).contains { $0 == "debug" && $1 == "bundle" }
+}
+
+/// Why `requirement` is unmet in `context`, or nil when it holds.
+public func unmetReason(_ requirement: Requirement, context: RequirementContext) -> String? {
+    switch requirement {
+    case .releaseBuild:
+        guard isDebugBundle(context.appPath) else { return nil }
+        return "the app under test is a debug bundle (\(context.appPath)); build a release bundle with `npm run tauri -- build --bundles app` and pass it with --app"
+    case .onDeviceLLM:
+        guard let url = context.llmURL else { return nil }
+        return "Session Coach refuses a remote LLM and uitest would pass SCRIBULAR_LLM_URL=\(HostLLM.redacted(url)); rerun with SCRIBULAR_LLM_URL= to force on-device"
+    }
+}
+
+/// The `SKIPPED ...` line for the first unmet requirement, or nil when every requirement holds.
+public func skipLine(_ requirements: [Requirement], context: RequirementContext) -> String? {
+    for requirement in requirements {
+        if let reason = unmetReason(requirement, context: context) {
+            return "SKIPPED requires \(requirement.rawValue): \(reason)"
+        }
+    }
+    return nil
+}
+
+/// The `requires` lines of a script, in order. `parseScript` validates them.
+public func parseRequirements(_ text: String) throws(ScriptError) -> [Requirement] {
+    var result = [Requirement]()
+    for (offset, rawLine) in text.components(separatedBy: .newlines).enumerated() {
+        guard let requirement = try requirementLine(rawLine, line: offset + 1) else { continue }
+        result.append(requirement)
+    }
+    return result
+}
+
+/// The requirement on this line, nil for any other line.
+func requirementLine(_ rawLine: String, line: Int) throws(ScriptError) -> Requirement? {
+    let source = rawLine.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+    let words = source.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard words.first == "requires" else { return nil }
+    let names = Requirement.allCases.map(\.rawValue).joined(separator: ", ")
+    guard words.count == 2, let requirement = Requirement(rawValue: words[1]) else {
+        throw ScriptError(line: line, message: "usage: requires <\(names)>")
+    }
+    return requirement
+}

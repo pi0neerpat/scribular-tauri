@@ -22,6 +22,7 @@ click "On a call" index 1
 click "Choose an app to try recording"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
+# The window is closed, so the Dock icon is gone (Accessory policy); reopen-app stands in for the Dock click.
 close-window
 dock click "Finder"
 expect-active-app "com.apple.finder"
@@ -31,7 +32,8 @@ key ctrl+option+cmd+r
 expect-status-item "Scribular — Recording"
 expect-active-app "com.apple.finder"
 wait 12s
-dock click "Scribular"
+reopen-app
+expect-active-app "com.app.scribular.tauri"
 expect "Pause"
 click "Pause"
 expect "Resume"
@@ -41,7 +43,7 @@ expect-active-app "com.apple.finder"
 key ctrl+option+cmd+r
 expect-status-item "Scribular"
 expect-active-app "com.apple.finder"
-dock click "Scribular"
+reopen-app
 expect-not "How many people spoke?"
 expect "Therapy (DORA) ·" timeout 400s
 quit

@@ -8,7 +8,7 @@ expect "Search sessions" timeout 60s
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 wait 2s
 click "On a call" index 1
-click "Choose an app"
+click "Choose an app to try recording"
 pick-call-app "afplay" timeout 60s
 key cmd+,
 expect "Keyboard Shortcuts" timeout 60s
@@ -18,11 +18,12 @@ click "Enable background shortcut" index 1
 expect "Active: ⌃⌥⌘R" timeout 30s
 key cmd+w
 expect-not "Scribular Settings"
+# While recording, the status item's accessibility help is "Scribular — Recording".
 close-window
 expect-not "Search sessions"
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular"
+status-item-mouse-click "Scribular — Recording"
 expect "Stop Recording" timeout 30s
 key escape
 expect-not "Search sessions"
@@ -40,7 +41,7 @@ expect-not "Verifying the speech model" timeout 60s
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 key ctrl+option+cmd+r
 wait 2s
-status-item-mouse-click "Scribular"
+status-item-mouse-click "Scribular — Recording"
 expect "Show Scribular"
 expect "Stop Recording" timeout 30s
 key escape
@@ -69,7 +70,7 @@ expect "Start Recording" timeout 30s
 key escape
 key ctrl+option+cmd+t
 wait 2s
-status-item-mouse-click "Scribular"
+status-item-mouse-click "Scribular — Recording"
 expect "Stop Recording" timeout 30s
 key escape
 key ctrl+option+cmd+t

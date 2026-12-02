@@ -1,3 +1,5 @@
+# Release builds hide the Developer section; uitest skips this against a debug bundle (README "Scenario requirements").
+requires release-build
 launch
 key cmd+,
 click "General"
