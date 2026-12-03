@@ -33,15 +33,19 @@ fn install_engine_logs() {
     });
 }
 
+use sonora_agc2::vad_wrapper::VoiceActivityDetectorWrapper;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-use super::{Result, SttError, Transcriber, TranscriberLoader, TranscriptSegment};
+use super::{Result, SttError, Transcriber, TranscriberLoader, TranscriptSegment, SAMPLE_RATE};
 use crate::models::{ModelManager, ModelState, WHISPER_BASE};
 
 /// whisper-cli defaults: beam search of 5, English, at most 4 threads.
 const BEAM_SIZE: i32 = 5;
 const LANGUAGE: &str = "en";
 const MAX_THREADS: usize = 4;
+const VAD_FRAME: usize = SAMPLE_RATE as usize / 100;
+const VOICE_THRESHOLD: f32 = 0.8;
+const TIMESTAMP_MARGIN_CS: i64 = 20;
 
 fn engine(e: impl std::fmt::Display) -> SttError {
     SttError::Engine(e.to_string())
@@ -100,6 +104,28 @@ impl Transcriber for WhisperTranscriber {
         if samples.is_empty() {
             return Ok(Vec::new());
         }
+
+        let mut vad =
+            VoiceActivityDetectorWrapper::new(sonora_simd::detect_backend(), SAMPLE_RATE as i32);
+        let mut voiced = Vec::with_capacity(samples.len().div_ceil(VAD_FRAME));
+        for samples in samples.chunks(VAD_FRAME) {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SttError::Cancelled);
+            }
+            // Sonora's detector takes float samples on the signed 16-bit PCM scale.
+            let mut frame = [0.0; VAD_FRAME];
+            for (out, sample) in frame.iter_mut().zip(samples) {
+                *out = sample * 32768.0;
+            }
+            voiced.push(vad.analyze(&frame) >= VOICE_THRESHOLD);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SttError::Cancelled);
+        }
+        if !voiced.contains(&true) {
+            return Ok(Vec::new());
+        }
+
         let mut params = FullParams::new(SamplingStrategy::BeamSearch {
             beam_size: BEAM_SIZE,
             patience: -1.0,
@@ -128,6 +154,17 @@ impl Transcriber for WhisperTranscriber {
 
         state
             .as_iter()
+            .filter(|s| {
+                // Whisper's centiseconds align with VAD frames. Allow for timestamp imprecision.
+                let start = s
+                    .start_timestamp()
+                    .saturating_sub(TIMESTAMP_MARGIN_CS)
+                    .max(0) as usize;
+                let end = s.end_timestamp().saturating_add(TIMESTAMP_MARGIN_CS).max(0) as usize;
+                voiced
+                    .get(start..end.min(voiced.len()))
+                    .is_some_and(|frames| frames.contains(&true))
+            })
             .map(|s| {
                 // whisper reports centiseconds.
                 Ok(TranscriptSegment {

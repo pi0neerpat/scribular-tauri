@@ -13,7 +13,11 @@ use std::{
 
 use super::{lock, Inner, RecordError, Transcription};
 use crate::{
-    audio::{chunk_writer, ring, AudioError, Capture, Format},
+    audio::{
+        chunk_writer,
+        echo::{Echo, RenderQueue},
+        ring, AudioError, Capture, Format,
+    },
     jobs::{
         AppAudioStatus, HearingState, JobEvents, RecordingState, RecordingStatus, SessionLevel,
     },
@@ -99,7 +103,7 @@ struct Span {
 }
 
 struct SpanWriter {
-    worker: JoinHandle<store::Result<chunk_writer::Timeline>>,
+    worker: JoinHandle<store::Result<chunk_writer::Output>>,
     saved_end: Arc<OnceLock<usize>>,
 }
 
@@ -109,6 +113,8 @@ struct Track {
     stream: Option<Streamer>,
     timeline: chunk_writer::Timeline,
     level: Arc<AtomicU32>,
+    echo: Option<Echo>,
+    render: Option<Arc<RenderQueue>>,
 }
 
 impl Track {
@@ -154,6 +160,8 @@ impl Track {
                 timeline: self.timeline.clone(),
                 level: Arc::clone(&self.level),
                 align,
+                echo: self.echo.take(),
+                render: self.render.clone(),
             },
             sender,
         )?;
@@ -189,9 +197,10 @@ impl Track {
     fn flush(&mut self, writer: Option<SpanWriter>) -> Result<(), &'static str> {
         if let Some(writer) = writer {
             match writer.worker.join() {
-                Ok(Ok(timeline)) => {
+                Ok(Ok((timeline, echo))) => {
                     let _ = writer.saved_end.set(timeline.samples);
                     self.timeline = timeline;
+                    self.echo = echo;
                 }
                 Ok(Err(error)) => {
                     crate::diag::log::log("ERROR", "recording", crate::diag::log::kind(&error));
@@ -260,12 +269,20 @@ impl Recording {
         mic: Source,
     ) -> Result<Self, RecordError> {
         let (watched, unwatched) = mpsc::channel();
+        let echo = Echo::start(target_app.is_some());
+        let render = echo.render_queue();
         let mut recording = Self {
             session_id: id.into(),
             multi_speaker,
             transcription: Arc::default(),
-            mic: Track::default(),
-            system: Track::default(),
+            mic: Track {
+                echo: Some(echo),
+                ..Track::default()
+            },
+            system: Track {
+                render,
+                ..Track::default()
+            },
             target_app,
             attach: None,
             retry_at: Instant::now(),
@@ -359,11 +376,18 @@ impl Recording {
     /// Ends the current spans but keeps their chunks and transcription windows.
     pub(super) fn close(&mut self, inner: &Arc<Inner>) -> Result<(), &'static str> {
         let mic_lost = self.mic.lost();
+        let render = self.system.render.clone();
+        // Stop the mic at the user's cutoff, but let system audio publish its tail first.
+        let final_drain = render.as_ref().map(|render| render.final_drain());
         let mic = self.mic.stop_capture();
         self.poll_attach(inner, true);
         let system = self.system.stop_capture();
-        let mic = self.mic.flush(mic);
         let system = self.system.flush(system);
+        drop(final_drain);
+        let mic = self.mic.flush(mic);
+        if let Some(render) = &render {
+            render.invalidate_span();
+        }
         mic.and(system)?;
         if mic_lost {
             return Err(MIC_LOST);
@@ -423,6 +447,11 @@ impl Recording {
                 Err(_) if !closing => self.log_attach_failure(AttachFailure::WorkerFailed),
                 _ => {}
             }
+            if self.system.span.is_none() {
+                if let Some(render) = &self.system.render {
+                    render.set_live(false);
+                }
+            }
         }
         if closing
             || self.system.span.is_some()
@@ -457,6 +486,10 @@ impl Recording {
                 })
             }) {
             Ok(worker) => {
+                // The first render block can arrive before the watchdog attaches its writer.
+                if let Some(render) = &self.system.render {
+                    render.set_live(true);
+                }
                 self.attach = Some(AppAttempt {
                     worker,
                     cancel,
@@ -497,7 +530,11 @@ impl Recording {
         }
         if self.system.lost() {
             let writer = self.system.stop_capture();
-            self.system.flush(writer)?;
+            let result = self.system.flush(writer);
+            if let Some(render) = &self.system.render {
+                render.invalidate_span();
+            }
+            result?;
         }
         self.poll_attach(inner, false);
         Ok(())

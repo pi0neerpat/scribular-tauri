@@ -1,0 +1,29 @@
+# Record App audio in a fresh profile and check both the saved note and fixture transcript.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+# Capture one full clip so afplay keeps the same process throughout capture.
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Pause"
+wait 60s
+click "Stop"
+stop-audio
+expect "Session ready." timeout 400s
+expect "Ask Coach to change the note"
+expect-not "Audio capture insufficient"
+press "Transcript" in "Session"
+expect "Copy Transcript"
+# Check two phrases that survived the recorded runs even when the opening words varied.
+expect "planting herbs along the sunny wall" timeout 60s
+expect "Morgan wrote down the three jobs"
+quit

@@ -55,6 +55,18 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
+### Sonora AEC acceptance
+
+Use the signed debug bundle built above. The first command runs AS5 (AEC on) and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.
+
+```sh
+target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"
+env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-alignment.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
+SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
+```
+
+The scripts declare their log checks. `# expect-aec aligned` requires `on (on_call)` followed by a stop with at least 90% of processed frames fed and at most 1% late. `# expect-aec off` requires both `off (in_room)` and `off (disabled_by_env)`. Only log lines from the current run count. For the AS5 demo, add `--record <name> --record-dir "$target_dir/verify/recordings"` to the same command.
+
 ### Host llama-server (VM)
 
 Summaries on the VM's CPU are slow. A `remote-llm` test build sends summary generation to a `llama-server` on the host instead; tokenizing, prompt format, context (8192) and sampling stay the same as on-device. Shipping builds never contain this path.
@@ -100,6 +112,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `launch-with-license-checks [timeout 300s]` | Launch like `launch-with-env` with `SCRIBULAR_SKIP_LICENSE=0`, so the debug app applies this Mac's real licence and trial state even when the run sets `SCRIBULAR_SKIP_LICENSE=1`. Keeps app data from earlier launches in the run. Requires a fresh launch: use `quit` first. |
 | `click "Label" [index N] [in "Scope"]` | Click the unique exact label; use a 1-based index or scope to disambiguate. |
 | `press "Label" in "Scope" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action without posting a mouse event. Use after a modified shortcut when an inherited mouse modifier could turn a click into a context-menu action. |
+| `press-unscoped "Label" [timeout 5s]` | Invoke Accessibility press on the unique enabled actionable match across the app when there is no named container. |
 | `pick-app "afplay" timeout 60s` | Close any menu left open, refresh the App-audio list, wait 2.5 seconds, open the App picker, and wait for the menu to open and close as detected by the window server. Type-select the name, press Return, wait 1 second, verify the picker value, and retry if it differs. |
 | `pick-call-app "afplay" timeout 60s` | Click the named button in the Choose a call app dialog. If the app is missing and the source list timed out, click Refresh before retrying. |
 | `click-child N in "Scope"` | Click the Nth (1-based) button inside the scope, for lists whose labels vary between runs (e.g. timed transcript lines). |

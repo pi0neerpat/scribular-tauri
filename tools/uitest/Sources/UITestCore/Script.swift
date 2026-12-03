@@ -23,7 +23,7 @@ public enum Command: Equatable {
     case expectDisabled(label: String, index: Int?)
     case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
-    case press(label: String, within: String)
+    case press(label: String, within: String?)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
@@ -182,6 +182,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: press \"Label\" in \"Scope\"")
             }
             command = .press(label: label, within: scope)
+        case "press-unscoped":
+            guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
+                throw fail("usage: press-unscoped \"Label\"")
+            }
+            command = .press(label: label, within: nil)
         case "click":
             guard let label = quoted(args.first), !label.isEmpty else { throw fail("usage: click \"label\" [index N] [in \"Scope\"]") }
             var index: Int?
@@ -379,7 +384,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-frontmost", "expect-active-app", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
-                "key-while-button", "type-verified", "paste-verified", "press", "expect-within", "expect-not-within",
+                "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped", "expect-within", "expect-not-within",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

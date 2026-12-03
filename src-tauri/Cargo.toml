@@ -45,6 +45,10 @@ whisper-rs = { version = "=0.16.0", features = ["metal"] }
 whisper-rs-sys = "=0.15.0"
 # plans/DEPENDENCY_REVIEW_M5A.md: microphone capture only.
 cpal = "=0.18.2"
+sonora = "=0.3.0"
+sonora-agc2 = "=0.3.0"
+sonora-simd = "=0.3.0"
+crossbeam-queue = "=0.3.14"
 sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["shared"] }
 sherpa-onnx-sys = { version = "=1.13.8", default-features = false, features = ["shared"] }
 tauri-plugin-global-shortcut = "=2.3.2"

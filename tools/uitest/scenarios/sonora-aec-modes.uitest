@@ -1,0 +1,30 @@
+# AS6: run with SCRIBULAR_AEC=0; app.log must show both off (in_room) and off (disabled_by_env).
+# expect-aec off
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+# No speech or physical microphone is needed to check the default in-room mode.
+click "Start recording"
+expect "Stop"
+wait 3s
+click "Stop"
+expect-not "Microphone level"
+press "New Recording" in "Main navigation"
+expect "Start recording" timeout 30s
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+press "On a call" in "Recording source"
+press "Choose an app to try recording" in "App audio access"
+press "afplay" in "Choose a call app" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Stop"
+wait 10s
+click "Stop"
+expect-not "Microphone level"
+stop-audio
+quit
