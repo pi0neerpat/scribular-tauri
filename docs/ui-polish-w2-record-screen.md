@@ -30,7 +30,7 @@ None. No settings, commands, events, database changes or migrations.
 ## How to test it
 
 - Unit: `npm test` (includes `record-and-sample.test.ts`, `record-view-speaker-count.svelte.test.ts`, `live-transcript.svelte.test.ts`); `npm run check`; `cargo test`; `swift test --package-path tools/uitest`.
-- Native (needs a signed debug build, see `CLAUDE.md` "E2E / uitest" and `tools/uitest/README.md`): `SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest <scenario> --app <debug Scribular.app>`. Scenarios added for W2 in `tools/uitest/scenarios/`: `record-w2-as13-themes`, `record-w2-as14-background-pause`, `record-w2-as14-coach-dismiss`, `record-w2-as14-speaker-names`, `record-w2-as14-system-audio-smoke`, `record-w2-as14-theme-fallback`. Their scenario-parsing tests are in `tools/uitest/Tests/.../RecordPolishScenarioTests.swift`.
+- Native (needs a signed debug build, see `CLAUDE.md` "E2E / uitest" and `tools/uitest/README.md`): `SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest <scenario> --app <debug Scribular.app>`. Scenarios added for W2 in `tools/uitest/scenarios/`: `record-w2-as13-themes`, `record-w2-as14-background-pause`, `record-w2-as14-coach-dismiss`, `record-w2-as14-speaker-names`, `record-w2-as14-system-audio-smoke`, `record-w2-as14-theme-fallback`. Their scenario-parsing tests are in `tools/uitest/Tests/UITestCoreTests/RecordPolishScenarioTests.swift`.
 - Colour literal check: `grep -nE '#[0-9a-fA-F]{3,8}\b|rgb\(|Highlight|GrayText'` over the three components returns nothing outside comments.
 
 ## Known limits
