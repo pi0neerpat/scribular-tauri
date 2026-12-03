@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount } from 'svelte';
 import type { SessionProgress } from '../types/SessionProgress';
 import type { Session } from '../types/Session';
+import type { SessionLevel } from '../types/SessionLevel';
 
 const cancelJob = vi.fn();
 const currentRecording = vi.fn();
@@ -89,7 +90,7 @@ async function renderRecordView(extra: Record<string, unknown> = {}) {
 }
 
 async function clickButton(target: HTMLElement, name: string) {
-  const button = [...target.querySelectorAll('button')].find((node) => node.textContent?.trim() === name);
+  const button = [...target.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.textContent?.trim()) === name);
   expect(button, `button ${name}`).toBeTruthy();
   button!.click();
   await Promise.resolve();
@@ -117,7 +118,7 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).not.toBeNull());
     expect(target.querySelector('[aria-label="App audio access"]')).toBeNull();
     expect(call.checked).toBe(true);
-    expect([...target.querySelectorAll('button')].find((button) => button.textContent === 'Start recording')?.disabled).toBe(true);
+    expect(target.querySelector<HTMLButtonElement>('button[aria-label="Start recording"]')?.disabled).toBe(true);
     expect(startRecording).not.toHaveBeenCalled();
     unmount(app);
     target.remove();
@@ -169,13 +170,13 @@ describe('recording speaker-count prompt', () => {
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     onRecordingState.mockImplementation(async (handler) => { emitRecordingState = handler; return () => {}; });
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect(target.textContent).toContain('App: Zoom'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
     expect(target.textContent).not.toContain('Retry app audio');
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'permissionRequired' });
     await vi.waitFor(() => expect(target.textContent).toContain('Retry app audio'));
-    expect(target.textContent).toContain('App audio permission is required or unconfirmed.');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('App audio permission is required or unconfirmed.');
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'capturing' });
     await vi.waitFor(() => expect(target.textContent).not.toContain('Retry app audio'));
     unmount(app);
@@ -184,7 +185,7 @@ describe('recording speaker-count prompt', () => {
   it('closes the first-call sheet when a tray start succeeds before progress arrives', async () => {
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect(target.textContent).toContain('App: Zoom'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();
     await vi.waitFor(() => expect(target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].checked).toBe(true));
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
@@ -209,7 +210,7 @@ describe('recording speaker-count prompt', () => {
     onRecordingState.mockImplementation(async (handler) => { emitRecordingState = handler; return () => {}; });
     stopRecording.mockRejectedValueOnce(new Error('stop failed'));
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect(target.textContent).toContain('App: Zoom'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
     await clickButton(target, 'Stop');
@@ -218,6 +219,7 @@ describe('recording speaker-count prompt', () => {
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'unavailable' });
     await vi.waitFor(() => expect(target.textContent).toContain('App audio is unavailable.'));
     expect(target.textContent).toContain('stop failed');
+    expect(target.querySelector('[role="status"]')?.textContent).toContain('App audio is unavailable.');
     unmount(app);
     target.remove();
   });
@@ -242,9 +244,25 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('Playing Other App'));
     await clickButton(target, 'Playing Other App');
     expect(setRecordingSource).toHaveBeenCalledWith({ location: 'onCall', targetApp: 'Playing Other App' });
-    await vi.waitFor(() => expect(target.textContent).toContain('App: Playing Other App'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Playing Other App"]')).not.toBeNull());
+    expect(target.textContent).toContain('Playing Other App is open');
     await clickButton(target, 'Start recording');
     expect(startRecording).toHaveBeenCalledWith('micAndSystem', 'Playing Other App', expect.any(String), undefined);
+    unmount(app);
+    target.remove();
+  });
+
+  it('keeps Start available for a closed app and restores picker focus on Escape', async () => {
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
+    const { target, app } = await renderRecordView();
+    await vi.waitFor(() => expect(target.textContent).toContain("Zoom isn't open"));
+    expect(target.querySelector<HTMLButtonElement>('button[aria-label="Start recording"]')?.disabled).toBe(false);
+    await clickButton(target, 'App: Zoom');
+    const picker = target.querySelector('[aria-label="Choose a call app"]')!;
+    expect(picker.querySelector('[aria-label="Not open"] button[aria-label="Zoom"]')).not.toBeNull();
+    picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).toBeNull());
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('App: Zoom');
     unmount(app);
     target.remove();
   });
@@ -253,10 +271,10 @@ describe('recording speaker-count prompt', () => {
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     startRecording.mockReturnValue(new Promise(() => {}));
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect(target.textContent).toContain('App: Zoom'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(startRecording).toHaveBeenCalled());
-    const picker = [...target.querySelectorAll('button')].find((button) => button.textContent?.includes('App: Zoom'))!;
+    const picker = target.querySelector<HTMLButtonElement>('button[aria-label="App: Zoom"]')!;
     expect(picker.disabled).toBe(true);
     picker.click();
     expect(target.querySelector('[aria-label="Choose a call app"]')).toBeNull();
@@ -292,8 +310,11 @@ describe('recording speaker-count prompt', () => {
     const { target, app } = await renderRecordView();
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+    expect(target.querySelector('.hearing')?.textContent?.trim()).toBe('Hearing you');
     emitSegments({ sessionId: recording.id, source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
     await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toContain('hello there'));
+    const toggle = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Hide Transcript');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     clock.mockReturnValue(62_000);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     await clickButton(target, 'Stop');
@@ -336,7 +357,27 @@ describe('recording speaker-count prompt', () => {
     target.remove();
   });
 
-  it.each([["2 people", 2], ["3 people", 3], ["4+ (beta)", null]] as const)(
+  it('flips the speaker prompt above Stop when there is no room below', async () => {
+    const { target, app } = await renderRecordView();
+    await clickButton(target, 'Start recording');
+    await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+    await clickButton(target, 'Stop');
+    const dialog = target.querySelector<HTMLDivElement>('.speaker-popover')!;
+    const bounds = vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, window.innerHeight - 80, 210, 160));
+    dialog.scrollIntoView = vi.fn();
+
+    window.dispatchEvent(new Event('resize'));
+    expect(dialog.classList.contains('above-stop')).toBe(true);
+    expect(dialog.scrollIntoView).toHaveBeenCalled();
+
+    bounds.mockReturnValue(new DOMRect(0, 100, 210, 160));
+    window.dispatchEvent(new Event('resize'));
+    expect(dialog.classList.contains('above-stop')).toBe(false);
+    unmount(app);
+    target.remove();
+  });
+
+  it.each([["2 people", 2], ["3 people", 3], ["4 or more", null]] as const)(
     'forwards %s to stopRecording', async (choice, count) => {
       const { target, app } = await renderRecordView();
       await clickButton(target, 'Start recording');
@@ -435,7 +476,7 @@ describe('recording speaker-count prompt', () => {
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
     emitProgress!({ sessionId: recording.id, state: 'done', stepIndex: 1, stepCount: 1, message: 'Done' });
-    await vi.waitFor(() => expect(target.textContent).toContain('Start recording'));
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="Start recording"]')).not.toBeNull());
 
     let rejectStart!: (error: Error) => void;
     startRecording.mockReturnValueOnce(new Promise((_, reject) => { rejectStart = reject; }));
@@ -459,12 +500,13 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
 
     getRecordingSettings.mockResolvedValue(settings(false));
-    const stopButton = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Stop');
+    const stopButton = target.querySelector('button[aria-label="Stop"]');
     await clickButton(target, 'Stop');
     const dialog = target.querySelector('[role="dialog"]')!;
     await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(target.querySelector('section')!.inert).toBe(true);
+    expect(document.activeElement?.textContent).toBe('2 people');
+    expect(target.querySelector<HTMLElement>('.recording')!.inert).toBe(true);
     const choices = dialog.querySelectorAll('button');
     choices[choices.length - 1].focus();
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
@@ -474,10 +516,48 @@ describe('recording speaker-count prompt', () => {
     expect(document.activeElement).toBe(choices[choices.length - 1]);
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).toBeNull());
-    expect(target.querySelector('section')!.inert).toBe(false);
+    expect(target.querySelector<HTMLElement>('.recording')!.inert).toBe(false);
     expect(stopRecording).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(stopButton);
     expect(getRecordingSettings).toHaveBeenCalledTimes(1);
+    unmount(app);
+    target.remove();
+  });
+
+  it('uses 2 people when Return is pressed on the speaker prompt', async () => {
+    const { target, app } = await renderRecordView();
+    await clickButton(target, 'Start recording');
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="Stop"]')).not.toBeNull());
+    await clickButton(target, 'Stop');
+    const dialog = target.querySelector<HTMLElement>('[role="dialog"]')!;
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(stopRecording).toHaveBeenCalledExactlyOnceWith(2));
+    unmount(app);
+    target.remove();
+  });
+
+  it('distinguishes an attached silent app from a delayed warning and audible app audio', async () => {
+    let emitLevel!: (level: SessionLevel) => void;
+    onSessionLevels.mockImplementation(async (handler) => { emitLevel = handler; return () => {}; });
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
+    recordingState.mockResolvedValue({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'capturing' });
+    startRecording.mockResolvedValue({ ...recording, inputMode: 'micAndSystem' });
+    const { target, app } = await renderRecordView();
+    await clickButton(target, 'Start recording');
+    await vi.waitFor(() => expect(target.querySelector('meter[aria-label="App audio level"]')).not.toBeNull());
+
+    const appLevel: SessionLevel = { sessionId: recording.id, source: 'system', hearing: 'silent', level: 0, activeElapsedMs: 100 };
+    emitLevel(appLevel);
+    await Promise.resolve();
+    expect(target.textContent).not.toContain('Hearing you and Zoom');
+    expect(target.querySelector('[role="status"]')).toBeNull();
+
+    emitLevel({ ...appLevel, hearing: 'warning', activeElapsedMs: 25_000 });
+    await vi.waitFor(() => expect(target.querySelector('[role="status"]')?.textContent).toContain('Not hearing Zoom yet.'));
+    emitLevel({ ...appLevel, hearing: 'hearing', level: .5, activeElapsedMs: 25_100 });
+    await vi.waitFor(() => expect(target.textContent).toContain('Hearing you and Zoom'));
+    expect(target.querySelector('[role="status"]')).toBeNull();
+    expect(target.querySelector('meter[aria-label="App audio level"]')?.getAttribute('value')).toBe('0.5');
     unmount(app);
     target.remove();
   });

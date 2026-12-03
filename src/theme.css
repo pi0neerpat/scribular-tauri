@@ -14,6 +14,8 @@
   --control-height: 24px;
   --shadow-popover: 0 4px 16px #0003;
   --shadow-sheet: 0 12px 44px #0005;
+  --theme-record-disc: #fff;
+  --shadow-record-disc: 0 2px 6px #0002;
   --system-scheme: light;
   --system-surface: #ffffff;
   --system-text: #1c1c1e;
