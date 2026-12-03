@@ -1,0 +1,37 @@
+# AS5: run with default AEC, then check app.log for on (on_call) and positive render frames fed.
+# expect-aec on
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+press "Settings" in "More"
+press "Recording" in "Settings categories"
+click "On" index 1 in "Audio recording"
+expect "Recordings are removed with the session if you delete it."
+close-window
+expect-not "Recording settings"
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+press "On a call" in "Recording source"
+press "Choose an app to try recording" in "App audio access"
+# AXPress avoids a posted mouse click reporting success while the chooser stays open.
+press "afplay" in "Choose a call app" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Stop"
+wait 35s
+press-unscoped "Stop"
+expect-not "Microphone level"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+press "Transcript" in "Session"
+expect "Client:"
+expect "wooden planters"
+press "Audio" in "Session"
+expect "Playback position" timeout 30s
+press "Play" in "Audio player"
+expect "Pause"
+quit

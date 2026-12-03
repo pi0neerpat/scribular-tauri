@@ -11,6 +11,7 @@ use std::{
 };
 
 use super::{
+    echo::{CaptureBlocks, Echo, Render, RenderQueue},
     resample::{to_i16, Resampler},
     ring::{ring, Consumer},
     Format, Sink,
@@ -45,24 +46,31 @@ pub struct Timeline {
     tail: Vec<i16>,
 }
 
-pub struct Input {
+#[cfg(test)]
+mod tests;
+
+pub(crate) struct Input {
     pub format: Format,
     pub consumer: Consumer,
     pub timeline: Timeline,
     pub level: Arc<AtomicU32>,
     /// For app audio, maps the first batch onto the microphone's sample clock.
     pub align: Option<Box<dyn FnOnce() -> usize + Send>>,
+    pub(crate) echo: Option<Echo>,
+    pub(crate) render: Option<Arc<RenderQueue>>,
 }
+
+pub(crate) type Output = (Timeline, Option<Echo>);
 
 /// Flushes the final partial chunk when the capture closes. A later span can
 /// extend it, keeping the store's fixed-size chunk addressing intact.
-pub fn spawn(
+pub(crate) fn spawn(
     store: Arc<Store>,
     session_id: String,
     source: AudioSource,
     input: Input,
     live: mpsc::Sender<(usize, Vec<f32>)>,
-) -> std::io::Result<JoinHandle<store::Result<Timeline>>> {
+) -> std::io::Result<JoinHandle<store::Result<Output>>> {
     thread::Builder::new()
         .name(format!("chunks-{}", source.as_str()))
         .spawn(move || {
@@ -72,7 +80,12 @@ pub fn spawn(
                 mut timeline,
                 level,
                 mut align,
+                mut echo,
+                render,
             } = input;
+            let mut render = render.map(Render::new);
+            let capture_render = echo.as_ref().and_then(Echo::render_queue);
+            let mut capture = CaptureBlocks::default();
             let mut resampler = Resampler::new(format);
             let mut seq = (timeline.samples / CHUNK_SAMPLES) as u32;
             let mut saved = timeline.tail.len();
@@ -92,8 +105,14 @@ pub fn spawn(
             loop {
                 data.clear();
                 let drained = consumer.drain(&mut data);
-                if !data.is_empty() || drained.dropped > 0 {
-                    if let Some(align) = align.take() {
+                if drained.closed {
+                    if let Some(render) = &capture_render {
+                        drop(render.final_drain());
+                    }
+                }
+                let has_data = !data.is_empty() || drained.dropped > 0;
+                if has_data || drained.closed || capture.pending() {
+                    if let Some(align) = if has_data { align.take() } else { None } {
                         let offset = align();
                         while offset > timeline.samples {
                             let n = (offset - timeline.samples)
@@ -106,12 +125,8 @@ pub fn spawn(
                             }
                         }
                     }
-                    let mut process = |samples: &[f32], meter: bool| -> store::Result<()> {
-                        pcm.clear();
-                        resampler.process(samples, &mut pcm);
-                        if pcm.is_empty() {
-                            return Ok(());
-                        }
+                    let mut position = timeline.samples;
+                    let mut emit = |pcm: Vec<f32>, meter: bool| -> store::Result<()> {
                         if meter {
                             let rms = crate::stt::stream::rms(&pcm);
                             if rms.is_finite() {
@@ -131,11 +146,38 @@ pub fn spawn(
                                 timeline.tail.clear();
                             }
                         }
-                        let _ = live.send((start, std::mem::take(&mut pcm)));
+                        let _ = live.send((start, pcm));
+                        Ok(())
+                    };
+                    let mut process = |samples: &[f32], meter: bool, closed: bool| {
+                        pcm.clear();
+                        if !samples.is_empty() {
+                            resampler.process(samples, &mut pcm);
+                        }
+                        if let Some(echo) = &mut echo {
+                            return capture.push(
+                                echo,
+                                position,
+                                &mut pcm,
+                                meter,
+                                closed,
+                                |pcm, meter| {
+                                    position += pcm.len();
+                                    emit(pcm, meter)
+                                },
+                            );
+                        }
+                        if !pcm.is_empty() {
+                            if let Some(render) = &mut render {
+                                render.push(position, &pcm);
+                            }
+                            position += pcm.len();
+                            emit(std::mem::take(&mut pcm), meter)?;
+                        }
                         Ok(())
                     };
                     if !data.is_empty() {
-                        process(&data, true)?;
+                        process(&data, true, false)?;
                     }
                     let mut remaining = drained.dropped;
                     if remaining > 0 {
@@ -147,8 +189,11 @@ pub fn spawn(
                     }
                     while remaining > 0 {
                         let n = remaining.min(silence.len());
-                        process(&silence[..n], false)?;
+                        process(&silence[..n], false, false)?;
                         remaining -= n;
+                    }
+                    if drained.closed || !has_data {
+                        process(&[], false, drained.closed)?;
                     }
                 }
                 if drained.closed {
@@ -161,6 +206,6 @@ pub fn spawn(
             if timeline.tail.len() > saved {
                 write(&timeline.tail, &mut saved)?;
             }
-            Ok(timeline)
+            Ok((timeline, echo))
         })
 }

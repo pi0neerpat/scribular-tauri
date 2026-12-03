@@ -3,6 +3,7 @@
 //! written to `audio_chunks` while it records (KTD2).
 
 pub mod chunk_writer;
+pub(crate) mod echo;
 pub mod mic;
 pub mod resample;
 pub mod ring;

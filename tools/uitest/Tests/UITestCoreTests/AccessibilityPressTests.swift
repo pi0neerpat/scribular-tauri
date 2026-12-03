@@ -16,3 +16,15 @@ import UITestCore
     #expect(pickPress(["text", "disabled"], isEnabled: enabled, supportsPress: supportsPress) == .none)
     #expect(pickPress(["text", "disabled", "button", "other"], isEnabled: enabled, supportsPress: supportsPress) == .ambiguous(count: 2))
 }
+
+@Test func unscopedAccessibilityPressParsesLabelAndRetryTimeout() throws {
+    let step = try #require(parseScript(#"press-unscoped "Stop" timeout 5s"#).first)
+    guard case let .press(label, scope) = step.command else {
+        Issue.record("Expected an accessibility press")
+        return
+    }
+    #expect(label == "Stop")
+    #expect(scope == nil)
+    #expect(step.timeout == 5)
+    #expect(throws: ScriptError.self) { try parseScript(#"press-unscoped "Stop" in "Scribular""#) }
+}

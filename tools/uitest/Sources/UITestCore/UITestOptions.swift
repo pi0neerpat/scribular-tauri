@@ -9,6 +9,7 @@ public struct UITestOptions {
     public let lockTimeout: Double
     public let lockTimeoutLabel: String
     public let noTrust: Bool
+    public let aecExpectation: AECLogExpectation?
 
     public func makeRecorder<T>(using factory: (String) -> T) -> T? {
         recordingName.map(factory)
@@ -23,6 +24,7 @@ public struct UITestOptions {
         var lockTimeout: Double?
         var lockTimeoutLabel = "30m"
         var noTrust = false
+        var aecExpectation: AECLogExpectation?
         var index = 1
         while index < arguments.count {
             let flag = arguments[index]
@@ -42,14 +44,17 @@ public struct UITestOptions {
             case "--record-dir" where directory == nil: directory = value
             case "--pace" where pace == nil: pace = try Self.duration(value)
             case "--lock-timeout" where lockTimeout == nil: lockTimeout = try Self.duration(value); lockTimeoutLabel = value
+            case "--expect-aec" where aecExpectation == nil:
+                guard let expectation = AECLogExpectation(rawValue: value) else { throw UITestOptionsError("--expect-aec requires on, off, or aligned") }
+                aecExpectation = expectation
             default: throw UITestOptionsError("unexpected or duplicate option: \(flag)")
             }
             index += 2
         }
-        return UITestOptions(scriptPath: script, appPath: app, recordingName: name, recordingDirectory: directory, pace: pace ?? (name == nil ? 0 : 2.5), lockTimeout: lockTimeout ?? 1800, lockTimeoutLabel: lockTimeoutLabel, noTrust: noTrust)
+        return UITestOptions(scriptPath: script, appPath: app, recordingName: name, recordingDirectory: directory, pace: pace ?? (name == nil ? 0 : 2.5), lockTimeout: lockTimeout ?? 1800, lockTimeoutLabel: lockTimeoutLabel, noTrust: noTrust, aecExpectation: aecExpectation)
     }
 
-    private init(scriptPath: String, appPath: String?, recordingName: String?, recordingDirectory: String?, pace: Double, lockTimeout: Double, lockTimeoutLabel: String, noTrust: Bool) {
+    private init(scriptPath: String, appPath: String?, recordingName: String?, recordingDirectory: String?, pace: Double, lockTimeout: Double, lockTimeoutLabel: String, noTrust: Bool, aecExpectation: AECLogExpectation?) {
         self.scriptPath = scriptPath
         self.appPath = appPath
         self.recordingName = recordingName
@@ -58,6 +63,7 @@ public struct UITestOptions {
         self.lockTimeout = lockTimeout
         self.lockTimeoutLabel = lockTimeoutLabel
         self.noTrust = noTrust
+        self.aecExpectation = aecExpectation
     }
 
     private static func duration(_ value: String) throws -> Double {
