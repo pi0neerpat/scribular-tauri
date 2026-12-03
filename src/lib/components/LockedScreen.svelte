@@ -1,10 +1,10 @@
 <script lang="ts">
   // Shown instead of the app when the encrypted store can't be opened (spec 01 R7).
   // Nothing else mounts, so no command that needs the store is ever called.
-  import { tick } from 'svelte';
   import { quitApp, startFresh } from '../api';
   import type { LockReason } from '../types/LockReason';
   import { confirmsStartFresh, lockedCopy, START_FRESH_PHRASE } from './locked';
+  import { Button, Callout, Card, Sheet } from '../ui';
 
   let { reason }: { reason: LockReason } = $props();
   let copy = $derived(lockedCopy(reason));
@@ -12,19 +12,9 @@
   let typed = $state('');
   let error = $state<string | null>(null);
 
-  let opener = $state<HTMLButtonElement | null>(null);
-
-  // The opener only renders again once the dialog is gone, so focus it after the update.
-  async function cancel() {
+  function cancel() {
     confirming = false;
     typed = '';
-    await tick();
-    opener?.focus();
-  }
-
-  // Focus the phrase field when the dialog opens (the button that opened it is gone).
-  function focusOnMount(el: HTMLInputElement) {
-    el.focus();
   }
 
   async function confirm() {
@@ -38,15 +28,19 @@
 </script>
 
 <main>
-  <h1>{copy.title}</h1>
-  <p>{copy.body}</p>
+  <Card>
+    <h1>{copy.title}</h1>
+    <p>{copy.body}</p>
+    <div class="actions">
+      <Button onclick={() => quitApp()}>Quit</Button>
+      {#if copy.canStartFresh}
+        <Button variant="primary" onclick={() => (confirming = true)}>Start fresh…</Button>
+      {/if}
+    </div>
+    {#if error && !confirming}<Callout tone="error" role="alert">{error}</Callout>{/if}
+  </Card>
   {#if confirming}
-    <div
-      role="dialog"
-      aria-labelledby="fresh-title"
-      tabindex="-1"
-      onkeydown={(e) => e.key === 'Escape' && cancel()}
-    >
+    <Sheet open labelledBy="fresh-title" onCancel={cancel}>
       <h2 id="fresh-title">Start fresh?</h2>
       <p>
         Your earlier sessions can't be recovered. The unreadable file is kept on this Mac, not
@@ -54,16 +48,24 @@
       </p>
       <label>
         Type “{START_FRESH_PHRASE}” to confirm
-        <input bind:value={typed} autocomplete="off" use:focusOnMount />
+        <!-- svelte-ignore a11y_autofocus (modal initial focus) -->
+        <input bind:value={typed} autocomplete="off" autofocus />
       </label>
-      <button onclick={confirm} disabled={!confirmsStartFresh(typed)}>Start fresh</button>
-      <button onclick={cancel}>Cancel</button>
-    </div>
-  {:else}
-    <button onclick={() => quitApp()}>Quit</button>
-    {#if copy.canStartFresh}
-      <button bind:this={opener} onclick={() => (confirming = true)}>Start fresh…</button>
-    {/if}
+      {#if error}<Callout tone="error" role="alert">{error}</Callout>{/if}
+      <div class="actions">
+        <Button onclick={cancel}>Cancel</Button>
+        <Button variant="destructive" onclick={confirm} disabled={!confirmsStartFresh(typed)}>Start fresh</Button>
+      </div>
+    </Sheet>
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
 </main>
+
+<style>
+  main { display: grid; place-items: center; min-height: min(60vh, 32rem); }
+  main > :global(div) { max-width: 32rem; padding: 18px; }
+  h1 { margin-top: 0; font-size: var(--font-size-page-title); }
+  h2 { margin-top: 0; font-size: var(--font-size-title); }
+  label { display: grid; gap: 4px; margin-bottom: 12px; }
+  input { padding: 5px 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-control); background: var(--theme-surface); color: var(--theme-text); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 12px; }
+</style>

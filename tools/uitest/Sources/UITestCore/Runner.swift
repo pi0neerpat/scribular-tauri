@@ -174,6 +174,9 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         } else if case .expectNot = step.command, visibleChange {
             options.sleep(1)
             visibleChange = false
+        } else if case .expectWithin = step.command, visibleChange {
+            options.sleep(1)
+            visibleChange = false
         }
         let resultDetail = if case .pickApp(let app) = step.command {
             pickAppSuccessDetail(app: app, attempts: attempts)

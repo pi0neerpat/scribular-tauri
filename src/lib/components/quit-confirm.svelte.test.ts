@@ -13,8 +13,13 @@ it.each([false, true])('supports Escape and confirms the requested exit (restart
   document.body.append(target);
   const app = mount(QuitConfirm, { target, props: { restart, close } });
   const dialog = target.querySelector('[role="alertdialog"]')!;
-  const confirm = dialog.querySelectorAll('button')[1];
-  await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+  const [cancel, confirm] = dialog.querySelectorAll('button');
+  await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(confirm);
+  confirm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(cancel);
   dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   expect(close).toHaveBeenCalledOnce();
   expect(confirmQuit).not.toHaveBeenCalled();

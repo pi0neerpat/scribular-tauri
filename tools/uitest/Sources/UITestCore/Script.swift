@@ -37,6 +37,7 @@ public enum Command: Equatable {
     case claimHotkey(KeyCombo)
     case expect(String)
     case expectNot(String)
+    case expectWithin(String, within: String, present: Bool)
     case expectAlert(String)
     case expectClipboardMatches(String)
     case wait(seconds: Double)
@@ -142,6 +143,10 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             guard args.isEmpty else { throw fail("usage: launch-with-unavailable-hotkey") }
             try requireFreshLaunch(steps, fail: fail, name: first.text)
             command = .launchWithUnavailableHotkey
+        case "launch-with-license-checks":
+            guard args.isEmpty else { throw fail("usage: launch-with-license-checks") }
+            try requireFreshLaunch(steps, fail: fail, name: first.text)
+            command = .launchWithEnv(["SCRIBULAR_SKIP_LICENSE": "0"])
         case "launch-with-env":
             var env = [String: String]()
             for arg in args {
@@ -255,6 +260,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "expect", "expect-not":
             guard args.count == 1, let value = quoted(args.first) else { throw fail("usage: \(first.text) \"label\"") }
             command = first.text == "expect" ? .expect(value) : .expectNot(value)
+        case "expect-within", "expect-not-within":
+            guard args.count == 3, let value = quoted(args[0]), !args[1].quoted, args[1].text == "in",
+                  let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: \(first.text) \"label\" in \"Scope\"")
+            }
+            command = .expectWithin(value, within: scope, present: first.text == "expect-within")
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)
@@ -371,9 +382,9 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "expect-alert",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "close-window",
-                "launch-with-env", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
+                "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
-                "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped",
+                "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped", "expect-within", "expect-not-within",
             ]
             guard retrying.contains(first.text) else {
                 throw fail("timeout only applies to \(retrying.joined(separator: ", "))")

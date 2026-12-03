@@ -4,7 +4,7 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 60s
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Sage" in "Theme"
 expect "Automatic"
@@ -12,7 +12,7 @@ screenshot "as10-sage-settings"
 close-window
 expect-not "Scribular Settings"
 screenshot "as10-sage-main"
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Default" in "Theme"
 click "Customize"
@@ -62,7 +62,7 @@ quit
 wait-for-app-exit timeout 15s
 launch --keep-data
 expect "Start recording" timeout 60s
-click "Settings"
+key cmd+,
 click "Appearance"
 expect "Your picture"
 expect-slider "Blur" above 0

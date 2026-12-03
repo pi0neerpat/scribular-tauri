@@ -1,7 +1,7 @@
 launch
-expect "Settings"
+expect "Search sessions"
 key cmd+w
-expect-not "Settings"
+expect-not "Search sessions"
 dock click "Scribular"
-expect "Settings"
+expect "Search sessions"
 quit

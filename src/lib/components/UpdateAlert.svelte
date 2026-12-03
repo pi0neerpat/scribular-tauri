@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { getUpdateState, installUpdate, onUpdateState, showUpdateReadyAlert } from '../api';
   import type { UpdateState } from '../types/UpdateState';
+  import { Button, Callout } from '../ui';
 
   let { recording = false }: { recording?: boolean } = $props();
   let updateState = $state<UpdateState>({ state: 'idle', installable: false });
@@ -53,4 +54,4 @@
   });
 </script>
 
-{#if error}<p role="alert">{error} <button onclick={() => (error = null)}>Dismiss</button></p>{/if}
+{#if error}<Callout tone="error" role="alert">{error} <Button onclick={() => (error = null)}>Dismiss</Button></Callout>{/if}

@@ -4,7 +4,7 @@ launch
 expect-not "Getting Scribular ready" timeout 900s
 # loop keeps afplay playing so it is listed in the App picker
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
-click "Settings"
+key cmd+,
 click "App audio" index 1
 pick-app "afplay" timeout 60s
 click "Record" index 1

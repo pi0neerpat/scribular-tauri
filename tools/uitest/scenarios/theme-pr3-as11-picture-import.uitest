@@ -4,7 +4,7 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 60s
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Customize"
 expect "or drop a picture here"

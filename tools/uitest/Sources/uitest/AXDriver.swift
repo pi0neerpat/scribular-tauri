@@ -312,6 +312,11 @@ final class AXDriver: Driver {
         case .expectNot(let label):
             guard !allElements().contains(where: { matches($0, substring: label) }) else { throw .retryable("still visible") }
             return nil
+        case .expectWithin(let label, let within, let present):
+            let scope = try resolveScope(within)
+            let found = allElements(from: scope).dropFirst().contains { matches($0, substring: label) }
+            guard found == present else { throw .retryable(present ? "not found" : "still visible") }
+            return nil
         case .expectAlert(let text):
             let found = allElements().contains { element in
                 attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&

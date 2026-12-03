@@ -12,14 +12,23 @@ const opener = (t: HTMLElement) =>
 
 describe('LockedScreen focus', () => {
   it('focuses the phrase field, and Escape returns focus to the opener', async () => {
+    let previous: HTMLElement | null;
+    HTMLDialogElement.prototype.showModal ??= function () {
+      previous = document.activeElement as HTMLElement;
+      this.open = true;
+      this.querySelector<HTMLElement>('[autofocus]')?.focus();
+    };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; previous?.focus(); };
     const target = document.body.appendChild(document.createElement('div'));
     const app = mount(LockedScreen, { target, props: { reason: 'wrongKey' } });
+    opener(target)!.focus();
     opener(target)!.click();
     flushSync();
     const input = target.querySelector('input')!;
     expect(document.activeElement).toBe(input);
 
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(input.closest('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('fresh-title');
+    input.closest('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
     await tick();
     await tick();
     expect(target.querySelector('[role="dialog"]')).toBeNull();

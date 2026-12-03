@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
+// @ts-expect-error Vitest runs in Node; the app's tsconfig only exposes browser types.
+import { readFileSync } from 'node:fs';
+import { mount, tick, unmount } from 'svelte';
 import { accessState } from '../license';
 
 const api = vi.hoisted(() => ({
   listSessions: vi.fn(), countSessions: vi.fn(), searchSessions: vi.fn(), getSession: vi.fn(), getPromptList: vi.fn(), listSummaryModels: vi.fn(),
   onSessionProgress: vi.fn(), cancelJob: vi.fn(), clearAllSessions: vi.fn(), deleteSession: vi.fn(), recoverSession: vi.fn(),
-  setShellMenuState: vi.fn().mockResolvedValue(undefined), openSettings: vi.fn().mockResolvedValue(undefined),
+  setShellMenuState: vi.fn().mockResolvedValue(undefined),
+  onRecordingState: vi.fn(), onSessionLevels: vi.fn(), recordingState: vi.fn(),
   progress: undefined as ((p: unknown) => void) | undefined,
 }));
 vi.mock('../api', () => ({
@@ -20,7 +23,9 @@ afterEach(() => accessState.set(null));
 beforeEach(() => {
   vi.resetAllMocks();
   api.setShellMenuState.mockResolvedValue(undefined);
-  api.openSettings.mockResolvedValue(undefined);
+  api.onRecordingState.mockResolvedValue(() => {});
+  api.onSessionLevels.mockResolvedValue(() => {});
+  api.recordingState.mockResolvedValue(null);
   api.getPromptList.mockResolvedValue({ prompts: [], activeId: null, createdId: null });
   api.listSummaryModels.mockResolvedValue([]);
 });
@@ -49,6 +54,19 @@ it('refreshes the list when a progress event names an unknown session', async ()
   await vi.waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(1));
   api.progress?.({ sessionId: 'new', state: 'failed', stepIndex: 1, stepCount: 1, message: 'Done' });
   await vi.waitFor(() => expect(target.textContent).toContain('new'));
+  unmount(app);
+});
+
+it('shows why a queued note is waiting alongside the writing badge', async () => {
+  api.listSessions.mockResolvedValue([row('Queued', 'awaitingModel')]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  const button = () => target.querySelector('[data-session-id="Queued"]');
+  await vi.waitFor(() => expect(button()).not.toBeNull());
+  const message = 'Waiting for the summary model download…';
+  api.progress!({ sessionId: 'Queued', state: 'awaitingModel', stepIndex: 0, stepCount: 1, message });
+  await vi.waitFor(() => expect(button()?.textContent).toContain(message));
+  expect(button()?.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
   unmount(app);
 });
 
@@ -131,7 +149,7 @@ it('shows an empty search result even when checking the total session count fail
   unmount(app);
 });
 
-it('shows row state actions and keeps selected detail when search hides it or fails', async () => {
+it('keeps selected detail when search hides it or fails and retries through the sidebar alert', async () => {
   const interrupted = { ...row('Interrupted', 'failed'), interrupted: true };
   const queued = row('Queued', 'awaitingModel');
   const complete = row('Complete');
@@ -142,11 +160,7 @@ it('shows row state actions and keeps selected detail when search hides it or fa
   const app = mount(SessionHistory, { target, props: { onNavigate: (_view: unknown, _opener: unknown, action?: () => void) => action?.() } });
   await vi.waitFor(() => expect(target.textContent).toContain('Complete'));
   expect(target.textContent).toContain('Recover');
-  expect(target.textContent).toContain('Writing…');
-  const actions = [...target.querySelectorAll('details')].map((node) => node.textContent);
-  expect(actions[0]).toContain('Recover');
-  expect(actions[1]).toContain('Cancel');
-  expect(actions[2]).toContain('Delete');
+  expect(target.textContent).toContain('Writing note…');
   (target.querySelectorAll('.session')[2] as HTMLButtonElement).click();
   await vi.waitFor(() => expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Complete'));
   const input = target.querySelector('input[type="search"]') as HTMLInputElement;
@@ -156,6 +170,10 @@ it('shows row state actions and keeps selected detail when search hides it or fa
   input.value = 'other'; input.dispatchEvent(new Event('input', { bubbles: true }));
   await vi.waitFor(() => expect(target.textContent).toContain('Could not update sidebar'));
   expect(target.querySelectorAll('.session')).toHaveLength(1);
+  api.searchSessions.mockResolvedValueOnce([complete]);
+  [...target.querySelectorAll<HTMLButtonElement>('[role="alert"] button')].find((button) => button.textContent === 'Retry')!.click();
+  await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).toBeNull());
+  expect(api.searchSessions).toHaveBeenLastCalledWith('other');
   input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
   await vi.waitFor(() => expect(target.querySelectorAll('.session')).toHaveLength(3));
   expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Complete');
@@ -205,7 +223,7 @@ it('opens an interrupted session on its Recover page (R16)', async () => {
   await vi.waitFor(() => expect(target.querySelector('.session')).not.toBeNull());
   (target.querySelector('.session') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(target.querySelector('[aria-label="Recover recording"]')).not.toBeNull());
-  expect(target.textContent).toContain('This recording stopped before it finished.');
+  expect(target.textContent).toContain('This recording stopped unexpectedly.');
   [...target.querySelectorAll('button')].find((b) => b.textContent === 'Recover Recording')!.click();
   await vi.waitFor(() => expect(api.recoverSession).toHaveBeenCalledWith('Lost'));
   unmount(app);
@@ -226,6 +244,8 @@ it('keeps a failed recovery error visible after the list refreshes (R16)', async
 });
 
 it('hides (keeps mounted) the session page behind the delete confirmation, and clears a vanished session', async () => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
   api.listSessions.mockResolvedValue([{ ...row('Lost', 'failed'), interrupted: true }]);
   api.getSession.mockResolvedValue({ ...row('Lost', 'failed'), error: 'interrupted', summary: '', transcript: '' });
   const target = document.createElement('div');
@@ -234,13 +254,130 @@ it('hides (keeps mounted) the session page behind the delete confirmation, and c
   (target.querySelector('.session') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(target.querySelector('[aria-label="Recover recording"]')).not.toBeNull());
   app.confirmDeleteSelected();
-  await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
+  await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"][aria-label="Delete session"]')).not.toBeNull());
   expect(target.querySelector('[aria-label="Recover recording"]')!.closest('[hidden]')).not.toBeNull();
-  (target.querySelector('[role="alertdialog"] button:last-child') as HTMLButtonElement).click();
+  const cancel = target.querySelector<HTMLButtonElement>('[role="alertdialog"] button[autofocus]')!;
+  expect(cancel.textContent).toBe('Cancel');
+  cancel.click();
   await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).toBeNull());
   expect(target.querySelector('[aria-label="Recover recording"]')?.closest('[hidden]')).toBeNull();
-  api.getSession.mockResolvedValue(null);
-  app.openSession('Lost');
+  app.confirmDeleteSelected();
+  await tick();
+  api.deleteSession.mockResolvedValue(true);
+  api.listSessions.mockResolvedValue([]);
+  target.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')!.click();
   await vi.waitFor(() => expect(target.textContent).toContain('Select a session'));
+  expect(api.deleteSession).toHaveBeenCalledWith('Lost');
   unmount(app);
+});
+
+it('includes the reported failure reason in the session button name', async () => {
+  api.listSessions.mockResolvedValueOnce([row('Short recording', 'finalizing')])
+    .mockResolvedValue([row('Short recording', 'failed')]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  const button = () => target.querySelector('button[data-session-id="Short recording"]');
+  await vi.waitFor(() => expect(button()?.getAttribute('aria-label')).toContain('finalizing'));
+
+  const message = 'Audio capture insufficient. Please record a bit more.';
+  api.progress!({ sessionId: 'Short recording', state: 'failed', stepIndex: 1, stepCount: 1, message });
+  await vi.waitFor(() => expect(button()?.getAttribute('aria-label')).toContain(`failed ${message}`));
+  unmount(app);
+});
+
+it('keeps the sidebar row names, markers and context actions available with a lapsed license', async () => {
+  accessState.set({ kind: 'licenseLapsed' });
+  api.listSessions.mockResolvedValue([
+    row('Note'),
+    { ...row('Sample'), isSample: true },
+    { ...row('Interrupted', 'failed'), interrupted: true },
+    row('Finalizing', 'finalizing'),
+    row('Queued', 'awaitingModel'),
+    row('Summarizing', 'summarizing'),
+    row('Recording', 'recording'),
+    { ...row('Copied'), copiedAt: 123 },
+    { ...row('Missing', 'failed'), interrupted: true, hasAudio: false },
+  ]);
+  const target = document.body.appendChild(document.createElement('div'));
+  const app = mount(SessionHistory, { target, props: { navigationLocked: true } });
+  await vi.waitFor(() => expect(target.querySelectorAll('.session')).toHaveLength(9));
+  const actions = (label: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    .find((item) => item.textContent === label);
+  const entries = [
+    { id: 'Note', name: 'done', items: ['Delete'] },
+    { id: 'Sample', name: 'done Sample', items: ['Delete'] },
+    { id: 'Interrupted', name: 'failed Recover', items: ['Recover', 'Delete'] },
+    { id: 'Finalizing', name: 'finalizing Writing…', items: ['Stop'] },
+    { id: 'Queued', name: 'awaitingModel Writing…', items: ['Cancel', 'Delete'] },
+    { id: 'Summarizing', name: 'summarizing Writing…', items: ['Stop', 'Delete'] },
+    { id: 'Recording', name: 'recording', items: [] },
+    { id: 'Copied', name: 'done Copied', items: ['Delete'] },
+    { id: 'Missing', name: 'failed', items: ['Audio no longer available', 'Delete'] },
+  ];
+  for (const { id, name, items } of entries) {
+    const button = target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]`)!;
+    expect(button.getAttribute('aria-label')).toContain(name);
+    expect(button.disabled).toBe(true);
+    const row = button.closest('li')!;
+    expect(row.tabIndex).toBe(0);
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await tick();
+    const menu = target.querySelector('[role="menu"]');
+    if (!items.length) {
+      expect(menu).toBeNull();
+      continue;
+    }
+    expect(menu).not.toBeNull();
+    expect(menu!.getAttribute('aria-label')).toBe(`Actions for ${id}`);
+    expect([...menu!.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(items);
+    if (items.includes('Delete')) expect(actions('Delete')?.getAttribute('aria-disabled')).toBeNull();
+    if (id === 'Interrupted') expect(actions('Recover')?.getAttribute('aria-disabled')).toBe('true');
+    menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  }
+  expect(target.querySelector('[aria-label="Copied"]')).not.toBeNull();
+  expect(target.querySelector('[data-session-id="Interrupted"]')?.textContent).toContain('Recover');
+  expect(target.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
+  expect(target.querySelector('summary[aria-label^="Actions for"]')).toBeNull();
+
+  const note = target.querySelector('[data-session-id="Note"]')!.closest('li')!;
+  note.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  actions('Delete')!.click();
+  note.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  api.deleteSession.mockResolvedValue(true);
+  actions('Confirm Delete')!.click();
+  await vi.waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('Note'));
+  unmount(app);
+  target.remove();
+}, 15_000);
+
+it('shows the active recording clock in the sidebar and holds it while paused', async () => {
+  api.listSessions.mockResolvedValue([]);
+  const state = { sessionId: 'live', status: 'recording', activeElapsedMs: 61_000 };
+  api.recordingState.mockResolvedValue(state);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target, props: { recording: true } });
+  await vi.waitFor(() => expect(target.textContent).toContain('Recording · 1:01'));
+  expect(target.querySelector('button[aria-label="New Recording"]')?.getAttribute('aria-describedby')).toBe('sidebar-recording-status');
+  expect(target.querySelector('#sidebar-recording-status')?.closest('button')).toBeNull();
+  api.onSessionLevels.mock.calls[0][0]({ sessionId: 'live', source: 'mic', activeElapsedMs: 70_000 });
+  await tick();
+  expect(target.textContent).toContain('Recording · 1:10');
+  api.onRecordingState.mock.calls[0][0]({ ...state, status: 'paused', activeElapsedMs: 71_000 });
+  api.onSessionLevels.mock.calls[0][0]({ sessionId: 'live', source: 'mic', activeElapsedMs: 80_000 });
+  await tick();
+  expect(target.textContent).toContain('Recording · 1:11');
+  unmount(app);
+});
+
+it('uses theme colors throughout the shell', () => {
+  const files = ['SessionHistory', 'TrialBadge', 'SampleBadge', 'LockedScreen', 'LicenseGate', 'UpdateAlert', 'QuitConfirm'];
+  for (const file of [...files.map((name) => `./${name}.svelte`), '../../App.svelte']) {
+    const source = readFileSync(`src/lib/components/${file}`, 'utf8');
+    expect(source, file).not.toMatch(/(?:^|[\s:'"])#[\da-f]{3,8}\b|\brgba?\(|\bCanvas(?:Text)?\b/i);
+  }
 });
