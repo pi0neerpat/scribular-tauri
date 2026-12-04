@@ -104,6 +104,8 @@ it('keeps the saved My Theme on cancel and replaces it only after confirmation',
   await vi.waitFor(() => expect(dialog.open).toBe(true));
   click('Cancel');
   await vi.waitFor(() => expect(dialog.open).toBe(false));
+  expect(target.querySelector('button[aria-label="Sage"]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(target.querySelector('button[aria-label="My Theme"] small')?.textContent).toBe('from Default');
   expect(api.setAppearance).not.toHaveBeenCalled();
 
   click('Customize…');
