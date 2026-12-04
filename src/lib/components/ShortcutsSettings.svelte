@@ -8,6 +8,7 @@
   let shortcutState = $state<ShortcutRegistrationState | null>(null);
   let bindings = $state<[string, string][]>([]);
   let error = $state('');
+  let retrySettings = $state<ShortcutRegistrationState['settings'] | null>(null);
   let capturing = $state(false);
   let held = $state('');
   let busy = $state(false);
@@ -64,13 +65,16 @@
 
   async function change(enabled: boolean, chord = shortcutState?.settings.toggleRecording ?? null) {
     if (!shortcutState || busy) return;
+    const settings = { globalShortcutsEnabled: enabled, toggleRecording: chord };
     busy = true;
     try {
-      shortcutState = await setShortcutSettings({ globalShortcutsEnabled: enabled, toggleRecording: chord });
+      shortcutState = await setShortcutSettings(settings);
+      retrySettings = null;
       error = '';
       capturing = false;
     } catch (e) {
       error = String(e);
+      retrySettings = settings;
       if (capturing) await endCapture();
     } finally {
       switchChecked = shortcutState.settings.globalShortcutsEnabled;
@@ -86,6 +90,7 @@
       const current = await captureRequest;
       if (!focused || !mounted) { await setShortcutCapture(false); return; }
       shortcutState = current; capturing = true; error = '';
+      retrySettings = null;
     } catch (e) { if (mounted) error = String(e); }
     finally { captureRequest = null; }
   }
@@ -167,8 +172,10 @@
               {/if}
               <div class="feedback-actions">
                 <Button variant="primary" disabled={busy} onclick={() => { document.getElementById('toggle-recording-shortcut')?.focus(); void beginCapture(); }}>Choose Another</Button>
-                {#if shortcutState.error}
-                  <Button disabled={busy} onclick={() => change(enabled)}>Retry</Button>
+                {#if retrySettings || shortcutState.error}
+                  <Button disabled={busy} onclick={() => retrySettings
+                    ? change(retrySettings.globalShortcutsEnabled, retrySettings.toggleRecording)
+                    : change(enabled)}>Retry</Button>
                 {/if}
               </div>
             </Callout>

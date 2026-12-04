@@ -38,7 +38,7 @@ it('displays the native Settings, Help, and navigation shortcuts as Mac glyphs',
   });
 });
 
-it('returns the background switch to off when macOS rejects enabling it', async () => {
+it('returns the switch to off and retries the attempted setting when macOS rejects enabling it', async () => {
   const settings = { globalShortcutsEnabled: false, toggleRecording: 'Ctrl+Alt+F21' };
   const rejection = 'macOS could not register that shortcut. Try another key.';
   shortcutRegistrationState.mockResolvedValueOnce({ settings, activeChord: null, error: null });
@@ -54,6 +54,14 @@ it('returns the background switch to off when macOS rejects enabling it', async 
   await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(rejection));
   expect(checkbox.checked).toBe(false);
   expect(checkbox.disabled).toBe(false);
+  const retry = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Retry')!;
+  retry.click();
+  await vi.waitFor(() => expect(checkbox.checked).toBe(true));
+  expect(setShortcutSettings.mock.calls).toEqual([
+    [{ ...settings, globalShortcutsEnabled: true }],
+    [{ ...settings, globalShortcutsEnabled: true }],
+  ]);
+  expect(target.querySelector('[role="alert"]')).toBeNull();
 });
 
 it('restores registration after cancel and saves a physical key or clear', async () => {

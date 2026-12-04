@@ -88,11 +88,14 @@ it('keeps source controls off Settings and saves only recording preferences', as
   expect(target.querySelector('select')).toBeNull();
   expect(listAudioApps).not.toHaveBeenCalled();
   const keepAudio = target.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Keep audio after the transcript is ready"]')!;
+  expect(target.textContent).toContain('Existing recordings are deleted on their own schedule.');
+  expect(target.textContent).not.toContain('deleted after 7 days');
   keepAudio.checked = true;
   keepAudio.dispatchEvent(new Event('change', { bubbles: true }));
   await vi.waitFor(() => {
     expect(setRecordingPreferences).toHaveBeenCalledTimes(1);
     expect(setRecordingPreferences).toHaveBeenCalledWith(true, false);
+    expect(target.textContent).toContain('deleted after 7 days');
   });
   expect(setRecordingSettings).not.toHaveBeenCalled();
   unmount(app);

@@ -286,11 +286,10 @@
         title="Keep audio after the transcript is ready"
         caption={settings.keepAudio
           ? 'Stored encrypted on this Mac and deleted after 7 days. Recordings are removed with the session if you delete it.'
-          : 'Stored encrypted on this Mac and deleted after 7 days.'}
+          : 'Existing recordings are deleted on their own schedule.'}
         controlNamesTitle
       >
         <Switch id="keep-audio" aria-label="Keep audio after the transcript is ready"
-          title={settings.keepAudio ? undefined : 'Existing recordings are deleted on their own schedule.'}
           bind:checked={settings.keepAudio} onchange={save} />
       </FormRow>
     </Card>
