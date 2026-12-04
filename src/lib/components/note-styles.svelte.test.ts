@@ -62,9 +62,18 @@ beforeEach(async () => {
 
 afterEach(() => { unmount(app); target.remove(); vi.clearAllMocks(); });
 
+it('focuses the single Note Styles page heading on request', () => {
+  const headings = target.querySelectorAll('h1');
+  expect(headings).toHaveLength(1);
+  expect(headings[0].textContent).toBe('Note Styles');
+  app.focusHeading();
+  expect(document.activeElement).toBe(headings[0]);
+});
+
 it('keeps saved styles readable and deletable while disabling style changes after licence lapse', async () => {
   accessState.set({ kind: 'licenseLapsed' });
   flushSync();
+  expect(target.textContent).toContain('Connect to the internet to re-verify it.');
   expect(target.textContent).toContain('You can still view your sessions and notes.');
   expect(button('New Blank Style').disabled).toBe(true);
   expect(target.querySelector<HTMLInputElement>('[role=switch]')?.disabled).toBe(true);

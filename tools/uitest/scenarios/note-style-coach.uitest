@@ -1,13 +1,11 @@
 # Automated sample-to-style flow. Use a supported Mac with the summary download available.
 launch
-expect "Welcome to Scribular"
-key escape
 click "Continue"
-expect "Start recording" timeout 60s
+expect-not "Welcome to Scribular"
 click "Note Styles"
 click "Use a Sample Note" timeout 300s
 click "DAP"
-click "Build My Style"
+click "Continue"
 expect "Should each section have 2 sentences"
 click "Skip, use your best guess"
 expect "Should Plan appear only when discussed?"
@@ -27,7 +25,7 @@ click "Use This"
 expect "Done. I’ll use that change. Anything else?" timeout 30s
 click "Continue"
 expect "Use it for my next sessions"
-press "Save" in "Note Style Coach"
+click "Save" index 3
 expect "Made with the coach"
 expect "My note style"
 quit

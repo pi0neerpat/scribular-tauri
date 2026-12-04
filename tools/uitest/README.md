@@ -55,6 +55,8 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
+For the redesigned Note Styles and coach screens, use `w5a-as11-note-style-default.uitest`, `w5a-as13-dirty-close-cancel.uitest`, and `w5a-note-style-coach.uitest`.
+
 ### Sonora AEC acceptance
 
 Use the signed debug bundle built above. The first command runs AS5 (AEC on) and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.

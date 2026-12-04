@@ -107,7 +107,7 @@
   .select-pill :global(svg) { pointer-events: none; z-index: 1; }
   .select-pill :global(svg:first-child) { justify-self: start; margin-inline-start: 8px; }
   .select-pill :global(svg:last-child) { justify-self: end; margin-inline-end: 8px; }
-  select { appearance: none; border: 0; border-radius: 999px; padding: 2px 26px; min-height: var(--control-height); background: transparent; color: inherit; }
+  .native-picker .select-pill select { appearance: none; border: 0; border-radius: 999px; padding: 2px 26px; min-height: var(--control-height); background: transparent; color: inherit; }
   details :global(.style-options) { inset-inline: auto 0; }
   details :global(.style-options::before) { inset-inline: auto 12px; }
   .choices, .coach-actions, .manage { display: grid; }

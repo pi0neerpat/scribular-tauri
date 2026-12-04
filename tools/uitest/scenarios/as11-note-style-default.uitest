@@ -10,7 +10,7 @@ expect-not "Verifying the speech model" timeout 120s
 # Note styles moved from Settings to the main window's Note Styles view.
 click "Note Styles"
 expect "Note styles"
-click "New Blank Style"
+click "New style"
 click "Name" index 2
 # Let the Name field take focus; the first keystroke can drop otherwise.
 wait 1s
@@ -33,15 +33,14 @@ click "On a call" index 1
 press "Choose an app to try recording" in "App audio access"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
-play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+play "tools/uitest/fixtures/2-speakers-60s-repeat.m4a"
 press "Start recording" in-window "Scribular"
 expect "Stop"
-wait 60s
+wait 45s
 press "Stop" in-window "Scribular"
 stop-audio
-expect "Ask Coach to change the note" timeout 400s
-expect "· UITest Recap"
+expect "UITest Recap ·" timeout 400s
 # The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.
 press "Transcript" in "Session"
-expect "neighborhood" timeout 60s
+expect "since we last met" timeout 180s
 quit

@@ -166,9 +166,11 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   expect(rpc.coachSave).toHaveBeenCalledWith('draft', 'My note style', true);
 });
 
-it('closes empty intake without asking to discard', async () => {
+it.each(['', ' \n\t '])('closes intake without asking to discard for %j', async (example) => {
   const onClose = vi.fn();
   await start({}, onClose);
+  textInput(target.querySelector('textarea')!, example);
+  expect(button('Build My Style').disabled).toBe(true);
   button('Cancel').click();
   flushSync();
   expect(onClose).toHaveBeenCalledOnce();

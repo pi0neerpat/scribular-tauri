@@ -19,7 +19,7 @@
   import LicenseGate from './LicenseGate.svelte';
   import { Badge, Button, Callout, Card, Doc, LicenseCard, SectionHeader, Sparkles } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
-  import { accessState, allows, PRICING_URL } from '../license';
+  import { accessState, allows, deniedReason, PRICING_URL } from '../license';
   import { getCoachContext } from '../coach-context';
 
   const coach = getCoachContext();
@@ -44,6 +44,7 @@
   let dialogElement = $state<HTMLDivElement | undefined>();
   let dialogOpener = $state<HTMLElement | null>(null);
   let dialogFallback = $state<HTMLElement | null>(null);
+  let heading = $state<HTMLHeadingElement>();
 
   let open = $derived(list?.prompts.find((p) => p.id === openId) ?? null);
   let dirty = $derived(
@@ -121,6 +122,10 @@
 
   export function requestLeave(action: () => void, opener?: HTMLElement) {
     guard(action, opener);
+  }
+
+  export function focusHeading() {
+    heading?.focus();
   }
 
   export function newBlank() { if (allows($accessState)) guard(() => { edit(DRAFT); void tick().then(() => document.querySelector<HTMLElement>('[data-style-name]')?.focus()); }); }
@@ -218,7 +223,7 @@
 
 <section class="styles-page theme-paper">
   <div inert={!!(pending || deleting || detachDecision)}>
-    <SectionHeader label="Note Styles">
+    <SectionHeader label="Note Styles" level="h1" bind:heading>
       {#if list}
         <div class="actions">
           <Button data-new-blank-style disabled={!allows($accessState)} onclick={(event) => guard(() => edit(DRAFT), event.currentTarget)}>New Blank Style</Button>
@@ -234,7 +239,7 @@
       <Callout role="alert">
         <div class="banner">
           <LicenseCard />
-          <p><strong>Your license has ended.</strong> You can still view your sessions and notes. Recording, rewriting notes and changing note styles are off until you renew.</p>
+          <p><strong>{deniedReason($accessState)}</strong> You can still view your sessions and notes. Recording, rewriting notes and changing note styles are unavailable while your licence is unverified.</p>
           <div class="actions">
             <Button data-renew-license onclick={() => void openSettings('License').catch((e) => (error = String(e)))}>Enter License…</Button>
             <Button variant="primary" onclick={() => void openExternalLink(PRICING_URL).catch((e) => (error = String(e)))}>Buy</Button>

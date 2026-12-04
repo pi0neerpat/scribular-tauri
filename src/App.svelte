@@ -54,7 +54,7 @@
   let quitIntent = $state<'quit' | 'restart' | null>(null);
   let welcomeOpen = $state(false);
   let welcome = $state<{ show: () => void }>();
-  let noteStyles = $state<{ requestLeave: (action: () => void, opener?: HTMLElement) => void; newBlank: () => void } | undefined>();
+  let noteStyles = $state<ReturnType<typeof NoteStyles>>();
   let history = $state<{ focusSearch: () => Promise<void>; toggleSidebar: () => void; moveSession: (direction: -1 | 1) => void; confirmDeleteAll: () => void; confirmDeleteSelected: () => void; copySelectedNote: () => Promise<void>; recoverFirst: () => void; refreshSessions: () => void; openSession: (id: string) => void; showTab: (tab: NoteTab) => void; undoNote: () => Promise<boolean>; redoNote: () => Promise<boolean> } | undefined>();
   let recordView = $state<{ toggleRecording: () => void; toggleRecordingPause: () => void; cancelDialog: () => boolean; refreshAfterDeletion: () => Promise<void> } | undefined>();
 
@@ -77,7 +77,9 @@
   setContext<CoachContext>(COACH_CONTEXT, {
     availability: () => coachAvailability,
     open: openCoach,
-    openStyles: (opener) => navigate('styles', opener),
+    openStyles: (opener) => navigate('styles', opener, () => {
+      void tick().then(() => noteStyles?.focusHeading());
+    }),
     firstNoteTip: (id) => firstNoteTipId === id,
     tipSaving: () => tipSaving,
     tipSaveFailed: () => tipSaveFailed,

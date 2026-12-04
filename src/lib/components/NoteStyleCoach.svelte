@@ -305,7 +305,7 @@
 
   async function toggleCancel() {
     if (work === 'saving') return;
-    if (step === 1 && !example && !loadingFile) {
+    if (step === 1 && !example.trim() && !loadingFile) {
       onClose();
       return;
     }
