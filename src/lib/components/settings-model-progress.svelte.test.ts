@@ -71,7 +71,7 @@ it('opens on General and keeps recording and appearance controls in their panes'
   expect(target.textContent).toContain('Background picture');
   expect(target.textContent).not.toContain('Show background animation');
   [...target.querySelectorAll('button')].find((button) => button.textContent === 'Recording')!.click();
-  await vi.waitFor(() => expect(target.querySelector('legend')?.textContent).toBe('Multi-speaker'));
+  await vi.waitFor(() => expect(target.textContent).toContain('Identify speakers'));
   unmount(app);
 });
 
@@ -82,12 +82,12 @@ it('keeps source controls off Settings and saves only recording preferences', as
   listAudioApps.mockResolvedValue([{ name: 'Zoom', sampleRate: 48000, channels: 2, icon: null }]);
   const target = document.createElement('div');
   const app = mount(Settings, { target });
-  await vi.waitFor(() => expect(target.textContent).toContain('Multi-speaker'));
+  await vi.waitFor(() => expect(target.textContent).toContain('Identify speakers'));
   expect(target.querySelector('input[value="micAndSystem"]')).toBeNull();
   expect(target.querySelector('input[value="mic"]')).toBeNull();
   expect(target.querySelector('select')).toBeNull();
   expect(listAudioApps).not.toHaveBeenCalled();
-  const keepAudio = target.querySelector<HTMLInputElement>('input[type="radio"][value="true"]')!;
+  const keepAudio = target.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Keep audio after the transcript is ready"]')!;
   keepAudio.checked = true;
   keepAudio.dispatchEvent(new Event('change', { bubbles: true }));
   await vi.waitFor(() => {
