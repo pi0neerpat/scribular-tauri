@@ -11,6 +11,7 @@
   let capturing = $state(false);
   let held = $state('');
   let busy = $state(false);
+  let switchChecked = $derived(shortcutState?.settings.globalShortcutsEnabled ?? false);
   let captureRequest: Promise<ShortcutRegistrationState> | null = null;
   let focused = false;
   let mounted = true;
@@ -71,7 +72,10 @@
     } catch (e) {
       error = String(e);
       if (capturing) await endCapture();
-    } finally { busy = false; }
+    } finally {
+      switchChecked = shortcutState.settings.globalShortcutsEnabled;
+      busy = false;
+    }
   }
 
   async function beginCapture() {
@@ -125,7 +129,7 @@
       <div class:enabled={enabled && !capturing}>
         <FormRow for="background-shortcut" title="Use shortcuts when Scribular is in the background"
           caption="When enabled, this shortcut works in every app. Start recording only with client consent." controlNamesTitle>
-          <Switch id="background-shortcut" aria-label="Enable background shortcut" checked={enabled} disabled={busy} onchange={(e) => change(e.currentTarget.checked)} />
+          <Switch id="background-shortcut" aria-label="Enable background shortcut" bind:checked={switchChecked} disabled={busy} onchange={(e) => change(e.currentTarget.checked)} />
         </FormRow>
       </div>
     </Card>

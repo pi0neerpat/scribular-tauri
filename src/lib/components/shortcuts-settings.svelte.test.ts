@@ -38,6 +38,24 @@ it('displays the native Settings, Help, and navigation shortcuts as Mac glyphs',
   });
 });
 
+it('returns the background switch to off when macOS rejects enabling it', async () => {
+  const settings = { globalShortcutsEnabled: false, toggleRecording: 'Ctrl+Alt+F21' };
+  const rejection = 'macOS could not register that shortcut. Try another key.';
+  shortcutRegistrationState.mockResolvedValueOnce({ settings, activeChord: null, error: null });
+  setShortcutSettings.mockRejectedValueOnce(rejection);
+  target = document.body.appendChild(document.createElement('div'));
+  app = mount(ShortcutsSettings, { target });
+  const checkbox = await vi.waitFor(() => {
+    const element = target.querySelector<HTMLInputElement>('#background-shortcut');
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  checkbox.click();
+  await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(rejection));
+  expect(checkbox.checked).toBe(false);
+  expect(checkbox.disabled).toBe(false);
+});
+
 it('restores registration after cancel and saves a physical key or clear', async () => {
   target = document.body.appendChild(document.createElement('div'));
   app = mount(ShortcutsSettings, { target });
