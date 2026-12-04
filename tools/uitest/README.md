@@ -56,6 +56,7 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-aft
 ```
 
 For the redesigned Note Styles and coach screens, use `w5a-as11-note-style-default.uitest`, `w5a-as13-dirty-close-cancel.uitest`, and `w5a-note-style-coach.uitest`.
+Use `w5a-as2-unavailable.uitest` to check unsupported summaries, model load failure, and lapsed-license access on those screens.
 
 ### Sonora AEC acceptance
 
