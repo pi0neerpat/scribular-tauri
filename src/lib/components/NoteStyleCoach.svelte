@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
+  import { Button, ChevronDown, Doc, Menu, Popover, Sheet, Sparkles } from '../ui';
   import { exampleError, readExample } from '../coach-example';
   import type { CoachTarget } from '../coach-context';
   import type { Check } from '../types/Check';
@@ -20,7 +21,6 @@
     onDraft: (id: string) => boolean;
   } = $props();
 
-  let dialog: HTMLDialogElement;
   let transcript = $state<HTMLDivElement>();
   let step = $state(untrack(() => target.styleId ? 2 : 1));
   let draft = $state<CoachDraft | null>(null);
@@ -62,11 +62,13 @@
   let canContinue = $derived(note && !work && !blocked && !proposal && (!draft?.isAdjustment || draft.acceptedChange));
   let pasteArea = $state<HTMLTextAreaElement>();
   let stepTitle = $state<HTMLHeadingElement>();
-  let keepGoing = $state<HTMLButtonElement>();
+  let fileInput = $state<HTMLInputElement>();
+  let nameInput = $state<HTMLInputElement>();
+  let characterCount = $derived([...example].length);
+  const saveForm = $props.id();
 
   // The event can arrive before the launch request resolves, especially with a fake engine.
   onMount(() => {
-    dialog.showModal();
     const progress = onCoachProgress((event) => {
       if (event.draftId !== draft?.id || disposed) return;
       attempt = event.attempt;
@@ -101,9 +103,9 @@
       say('Here’s the style you saved. I’ll write a practice note so you can try a change.');
       await practice();
     } else {
-      if (showSamples) void loadSamples();
       await tick();
       if (!confirmStop) pasteArea?.focus();
+      if (showSamples) void loadSamples();
     }
   }
 
@@ -121,7 +123,12 @@
     showSamples = true;
     if (samples) return;
     try { samples = await coachSamples(); }
-    catch { if (!disposed) error = 'I couldn’t open the sample notes. Try again.'; }
+    catch {
+      if (!disposed) {
+        showSamples = false;
+        error = 'I couldn’t open the sample notes. Try again.';
+      }
+    }
   }
 
   async function loadFile(input: HTMLInputElement) {
@@ -277,7 +284,7 @@
     step = 3;
     error = '';
     await tick();
-    stepTitle?.focus();
+    nameInput?.focus();
   }
 
   async function save() {
@@ -298,6 +305,10 @@
 
   async function toggleCancel() {
     if (work === 'saving') return;
+    if (step === 1 && !example && !loadingFile) {
+      onClose();
+      return;
+    }
     if (confirmStop) {
       confirmStop = false;
       await tick();
@@ -306,8 +317,6 @@
     } else {
       lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       confirmStop = true;
-      await tick();
-      keepGoing?.focus();
     }
   }
 
@@ -319,41 +328,43 @@
   let afterLines = $derived(proposal?.note.text.split('\n') ?? []);
 </script>
 
-<dialog bind:this={dialog} aria-label="Note Style Coach" oncancel={(event) => { event.preventDefault(); void toggleCancel(); }}>
+<Sheet class="note-coach-sheet" label="Note Style Coach" open onCancel={toggleCancel}>
   <div class="sheet">
-    {#if confirmStop}
-      <div class="discard">
-        <h2>Stop making this style?</h2>
-        <p>Your answers and changes won’t be kept.</p>
-        <footer>
-          <button onclick={onClose}>Stop</button>
-          <button class="primary" bind:this={keepGoing} onclick={toggleCancel}>Keep Going</button>
-        </footer>
-      </div>
-    {:else}
       <ol class="steps" aria-label="Steps">
         {#each ['Your example note', 'Check and adjust', 'Save'] as label, i (label)}
-          <li aria-current={step === i + 1 ? 'step' : undefined} class:complete={step > i + 1}>{label}</li>
+          <li aria-current={step === i + 1 ? 'step' : undefined} class:complete={step > i + 1}>
+            <span aria-hidden="true"></span>{label}
+          </li>
         {/each}
       </ol>
       {#if step === 1}
         <div class="intake">
-          <h2 bind:this={stepTitle} tabindex="-1">Your example note</h2>
-          <p>Paste a note you’d like your future notes to follow. Your example stays on this Mac.</p>
+          <div>
+            <h2 bind:this={stepTitle} tabindex="-1">Start from a note you like</h2>
+            <p>Paste a note written the way you want your notes to read. Scribular copies its layout, not its content.</p>
+          </div>
           <textarea bind:this={pasteArea} bind:value={example} aria-label="Example note" disabled={!ready || loadingFile} placeholder="Paste an example note…"></textarea>
           <div class="input-actions">
-            <label class="file-action">Open Text File…
-              <input type="file" aria-label="Open text file" accept=".txt,.md" disabled={!ready || loadingFile} onchange={(event) => void loadFile(event.currentTarget)} />
-            </label>
-            <button disabled={!ready || loadingFile} onclick={() => showSamples ? (showSamples = false) : void loadSamples()}>Use a Sample Note</button>
-          </div>
-          {#if showSamples}
-            <div class="input-actions" aria-label="Fictional sample notes">
-              {#each samples ?? [] as sample (sample.name)}
-                <button disabled={loadingFile} onclick={() => { example = sample.text; error = ''; showSamples = false; pasteArea?.focus(); }}>{sample.name}</button>
-              {/each}
+            <input type="file" hidden bind:this={fileInput} accept=".txt,.md" disabled={!ready || loadingFile} onchange={(event) => void loadFile(event.currentTarget)} />
+            <Button class="intake-button" disabled={!ready || loadingFile} onclick={() => fileInput?.click()}><Doc size={14} /> Open File…</Button>
+            <div class="sample-action">
+              <Button class="intake-button" aria-haspopup="menu" aria-expanded={showSamples && !!samples} disabled={!ready || loadingFile}
+                onclick={() => showSamples ? (showSamples = false) : void loadSamples()}>Use a Sample Note <ChevronDown size={14} /></Button>
+              <Popover open={showSamples && !!samples} class="sample-menu">
+                <Menu label="Fictional sample notes" items={(samples ?? []).map((sample) => ({
+                  label: sample.name,
+                  action: () => { example = sample.text; error = ''; pasteArea?.focus(); },
+                }))} onDismiss={() => (showSamples = false)} />
+              </Popover>
             </div>
-          {/if}
+            <span class="count">{characterCount.toLocaleString()} {characterCount === 1 ? 'character' : 'characters'}</span>
+          </div>
+          <p class="privacy">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+              <path d="M5 7V5a3 3 0 1 1 6 0v2M8 9v3"/><rect x="3.5" y="6.5" width="9" height="7" rx="1"/>
+            </svg>
+            Scribular reads how the note is laid out: its headings, length and voice. Names and details in it aren’t kept or used in your notes. Everything stays on this Mac.
+          </p>
         </div>
       {:else if step === 2}
         <h2 class="sr-only" bind:this={stepTitle} tabindex="-1">Check and adjust</h2>
@@ -420,15 +431,29 @@
           </section>
         </div>
       {:else}
-        <div class="save">
-          <h2 bind:this={stepTitle} tabindex="-1">Save your style</h2>
-          <p>Give this style a name you’ll recognize when writing your next note.</p>
-          <label>Name <input bind:value={name} maxlength="100" disabled={!!work} /></label>
-          <label><input type="checkbox" bind:checked={useNext} disabled={!!work} /> Use it for my next sessions</label>
-          <small>You can change this any time from the style menu.</small>
-          {#if draft}<p>{describe(draft)}</p>{/if}
-          <p class="adjust-hint">To make changes later, choose Adjust with the Coach… in Note Styles.</p>
-        </div>
+        <form class="save" id={saveForm} onsubmit={(event) => { event.preventDefault(); void save(); }}>
+          <div>
+            <h2 bind:this={stepTitle} tabindex="-1">Save your style</h2>
+            <p>Give it a name you’ll recognise in the style menu.</p>
+          </div>
+          <label class="name">Name: <input bind:this={nameInput} bind:value={name} maxlength="100" disabled={!!work} /></label>
+          <div>
+            <label class="use-next"><input type="checkbox" bind:checked={useNext} disabled={!!work} aria-describedby={saveForm + '-hint'} /> Use it for my next sessions</label>
+            <small id={saveForm + '-hint'}>You can change this any time from the style menu.</small>
+          </div>
+          {#if draft?.spec}
+            {@const spec = draft.spec}
+            {@const range = spec.sentenceMin === spec.sentenceMax ? spec.sentenceMin : `${spec.sentenceMin}–${spec.sentenceMax}`}
+            {@const voices = spec.voice === 'clinicianFirstPerson' ? 'From the clinician’s perspective' : 'About the client in the third person'}
+            {@const quotes = spec.quoteMax === 0 ? 'No quotes' : spec.quoteRequired ? 'Include an exact quote when available' : `Up to ${spec.quoteMax} exact ${spec.quoteMax === 1 ? 'quote' : 'quotes'}`}
+            <div class="style-summary">
+              <strong>Your style</strong>
+              <p>{spec.sections.length} {spec.sections.length === 1 ? 'section' : 'sections'}: {spec.sections.map(({ heading, required }) => required ? heading : `${heading} (only when it came up)`).join(', ')}</p>
+              <p>{range} {range === 1 ? 'sentence' : 'sentences'} in each · {voices} · {quotes}</p>
+            </div>
+          {/if}
+          <p class="adjust-hint"><Sparkles size={16} /><span>Want to change it later? Choose <strong>Adjust with the Coach…</strong> next to it in Note Styles.</span></p>
+        </form>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if availability?.message}
@@ -438,35 +463,55 @@
         </div>
       {/if}
       <footer>
-        <button onclick={toggleCancel} disabled={work === 'saving'}>Cancel</button>
+        <Button class="footer-action" onclick={toggleCancel} disabled={work === 'saving'}>Cancel</Button>
         {#if step === 1}
-          <button class="primary" onclick={build} disabled={!ready || blocked || loadingFile || !!work}>Continue</button>
+          <Button class="footer-action" variant="primary" onclick={build} disabled={!ready || blocked || loadingFile || !!work || !example.trim()}>Build My Style</Button>
         {:else if step === 2}
-          <button class="primary" onclick={continueToSave} disabled={!canContinue}>Continue</button>
+          <Button class="footer-action" variant="primary" onclick={continueToSave} disabled={!canContinue}>Continue</Button>
         {:else}
-          <button class="primary" onclick={save} disabled={blocked || !!work || !name.trim()}>Save</button>
+          <Button class="footer-action" variant="primary" type="submit" form={saveForm} disabled={blocked || !!work || !name.trim()}>Save</Button>
         {/if}
       </footer>
-    {/if}
   </div>
-</dialog>
+  {#if confirmStop}
+    <Sheet class="coach-stop-alert" label="Stop making this style?" open alert onCancel={toggleCancel}>
+      <div class="discard">
+        <span class="alert-icon"><Doc size={22} /></span>
+        <h2>Stop making this style?</h2>
+        <p>Your answers and changes won’t be kept.</p>
+        <!-- svelte-ignore a11y_autofocus (modal default action) -->
+        <Button variant="primary" autofocus onclick={toggleCancel}>Keep Going</Button>
+        <Button onclick={onClose}>Stop</Button>
+      </div>
+    </Sheet>
+  {/if}
+</Sheet>
 
 <style>
-  dialog { box-sizing: border-box; width: min(760px, calc(100vw - 32px)); height: min(640px, calc(100vh - 44px)); padding: 0; border: 1px solid color-mix(in srgb, CanvasText 22%, Canvas); border-radius: 12px; background: Canvas; color: CanvasText; box-shadow: 0 12px 44px #0005; }
-  dialog::backdrop { background: #14192365; }
+  :global(dialog.note-coach-sheet) { width: min(850px, calc(100vw - 32px)); max-width: none; height: min(650px, calc(100vh - 30px)); padding: 0; border: 0; border-radius: calc(var(--radius-sheet) + 4px); }
   .sheet { height: 100%; display: flex; flex-direction: column; }
-  .steps { display: flex; justify-content: space-around; gap: 8px; margin: 0; padding: 13px 16px; list-style: none; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); font-size: 0.9rem; }
-  .steps li { color: color-mix(in srgb, CanvasText 70%, Canvas); }
-  .steps [aria-current] { color: CanvasText; font-weight: 650; }
-  .steps .complete::before { content: '✓ '; }
-  h2 { margin: 0 0 8px; }
-  .intake, .save, .discard { flex: 1; min-height: 0; overflow: auto; padding: 20px; }
-  .intake, .save { display: flex; flex-direction: column; gap: 9px; }
-  .intake textarea { min-height: 80px; flex: 1; resize: vertical; font: inherit; padding: 8px; }
+  .steps { counter-reset: coach-step; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 13px 16px 5px; list-style: none; font-size: var(--font-size-caption); }
+  .steps li { counter-increment: coach-step; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px; color: var(--theme-secondary-text); }
+  .steps li span { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--theme-card); color: var(--theme-text); }
+  .steps li span::before { content: counter(coach-step); }
+  .steps .complete span::before { content: "✓"; }
+  .steps [aria-current] { background: var(--theme-selected-bg); color: var(--theme-heading); font-weight: 650; }
+  .steps [aria-current] span { color: var(--theme-on-accent); background: var(--theme-accent); }
+  .steps .complete span { color: var(--theme-switch-thumb); background: var(--theme-switch-on); }
+  h2 { margin: 0 0 3px; font-size: var(--font-size-page-title); }
+  .intake, .save { box-sizing: border-box; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 24px; }
+  .intake textarea, .name input { box-sizing: border-box; border: 1px solid var(--theme-separator); background: var(--theme-card); border-radius: var(--radius-card); color: var(--theme-text); }
+  .intake textarea { min-height: 90px; flex: 1; resize: none; font-size: calc(var(--font-size-body) + 2px); padding: 14px 16px; }
   .intake p, .save p { margin: 0; }
+  .intake p, .save > div:first-child p, .save small, .adjust-hint, .count { color: var(--theme-secondary-text); }
   .input-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .file-action { display: inline-flex; align-items: center; gap: 6px; }
-  .file-action input { width: 10rem; }
+  .sample-action { position: relative; }
+  .sample-action :global(.sample-menu) { inset-block: auto calc(100% + 8px); }
+  .sample-action :global(.sample-menu::before) { top: auto; bottom: -5px; rotate: 225deg; }
+  .intake :global(.intake-button) { display: inline-flex; align-items: center; gap: 4px; }
+  .count { margin-inline-start: auto; font-size: var(--font-size-caption); }
+  .privacy, .adjust-hint { display: flex; align-items: start; gap: 6px; }
+  .privacy :global(svg), .adjust-hint :global(svg) { flex: none; }
   .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
   .practice-note { border-left: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
@@ -477,6 +522,8 @@
   .progress progress { width: 100%; }
   .answers, .reply, .comparison { display: flex; gap: 5px; }
   .answers { flex-wrap: wrap; justify-content: flex-end; max-height: 30%; overflow: auto; }
+  .answers .primary { color: HighlightText; background: Highlight; border: 1px solid transparent; border-radius: 5px; padding: 3px 9px; }
+  .answers .primary:disabled { opacity: 0.5; }
   .reply input { min-width: 0; flex: 1; }
   .comparison { justify-content: center; }
   .comparison [aria-pressed='true'] { font-weight: bold; }
@@ -486,15 +533,22 @@
   del { background: #b13d3d26; }
   ins { background: #319b562e; }
   .practice-status { min-height: 2.5em; font-size: 0.8rem; }
-  .save { box-sizing: border-box; margin-inline: auto; width: min(100%, 410px); }
-  .save label:first-of-type { display: grid; gap: 4px; }
-  .save small { margin-inline-start: 1.5em; }
+  .save { margin-inline: auto; width: min(100%, 480px); }
+  .name { display: grid; gap: 4px; }
+  .name input { padding: 7px 9px; background: var(--theme-surface); }
+  .use-next { display: flex; align-items: center; gap: 5px; }
+  .save small { margin-inline-start: 1.55rem; }
+  .style-summary { padding: 10px 12px; border-radius: var(--radius-card); background: var(--theme-card); }
+  .style-summary p { margin-top: 3px; }
   .save .adjust-hint { margin-top: auto; }
-  .discard { align-content: center; margin-inline: auto; }
-  footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
-  .discard footer { padding-inline: 0; margin-top: 16px; }
-  .primary { color: HighlightText; background: Highlight; border: 1px solid transparent; border-radius: 5px; padding: 3px 9px; }
-  .primary:disabled { opacity: 0.5; }
-  .error, .availability { margin: 4px 14px; font-size: 0.9rem; }
+  :global(dialog.coach-stop-alert) { width: min(255px, calc(100vw - 36px)); border: 0; }
+  .discard { display: grid; gap: 7px; text-align: center; }
+  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-info); color: white; }
+  .discard h2 { font-size: var(--font-size-title); }
+  .discard p { margin: 0 0 4px; color: var(--theme-secondary-text); }
+  footer { display: flex; justify-content: space-between; gap: 8px; padding: 10px 24px; border-top: 1px solid var(--theme-separator); }
+  footer :global(.footer-action) { min-height: calc(var(--control-height) + 6px); padding-inline: 14px; }
+  .error, .availability { margin: 4px 24px; font-size: var(--font-size-body); }
+  .error { color: var(--theme-danger); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

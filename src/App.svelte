@@ -77,6 +77,7 @@
   setContext<CoachContext>(COACH_CONTEXT, {
     availability: () => coachAvailability,
     open: openCoach,
+    openStyles: (opener) => navigate('styles', opener),
     firstNoteTip: (id) => firstNoteTipId === id,
     tipSaving: () => tipSaving,
     tipSaveFailed: () => tipSaveFailed,
@@ -410,9 +411,7 @@
           {#snippet toolbar()}
             <div class="main-toolbar">
               <Toolbar label="Main window">
-                <div class="toolbar-title" data-tauri-drag-region>
-                  {#if view === 'styles'}<h1 data-tauri-drag-region>Note Styles</h1>{/if}
-                </div>
+                <div class="toolbar-title" data-tauri-drag-region></div>
                 <TrialBadge onclick={openLicense} />
               </Toolbar>
             </div>
@@ -472,6 +471,5 @@
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
   .main-toolbar :global([role="toolbar"]) { padding-inline-start: var(--toolbar-leading-space, 12px); }
-  .toolbar-title { flex: 1; align-self: stretch; display: flex; align-items: center; }
-  .toolbar-title h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
+  .toolbar-title { flex: 1; align-self: stretch; }
 </style>

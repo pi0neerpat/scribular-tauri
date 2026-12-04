@@ -48,13 +48,13 @@ function textInput(input: HTMLInputElement | HTMLTextAreaElement, value: string)
   flushSync();
 }
 
-async function start(coachTarget: CoachTarget = {}) {
+async function start(coachTarget: CoachTarget = {}, onClose = vi.fn()) {
   onSaved = vi.fn();
   app = mount(NoteStyleCoach, { target, props: {
-    target: coachTarget, onClose: vi.fn(), onDraft: () => true, onSaved,
+    target: coachTarget, onClose, onDraft: () => true, onSaved,
     availability: { reason: null, message: null, sessionMessage: null, retry: null },
   } });
-  if (!coachTarget.styleId) await vi.waitFor(() => expect(button('Continue').disabled).toBe(false));
+  if (!coachTarget.styleId) await vi.waitFor(() => expect(target.querySelector<HTMLTextAreaElement>('textarea')?.disabled).toBe(false));
   else await vi.waitFor(() => expect(rpc.coachPractice).toHaveBeenCalledWith('draft'));
 }
 
@@ -70,6 +70,7 @@ beforeEach(() => {
   if (!HTMLDialogElement.prototype.showModal) {
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   }
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
   rpc.coachOpen.mockResolvedValue(original);
   rpc.onCoachProgress.mockResolvedValue(() => {});
   rpc.onCoachResult.mockImplementation(async (handler) => { resultHandler = handler; return () => {}; });
@@ -88,13 +89,12 @@ it('validates intake, asks in order, and only shows formatting results in the co
   rpc.coachBuild.mockReturnValue(new Promise<CoachDraft>((resolve) => (finishReading = resolve)));
   rpc.coachAnswer.mockResolvedValue({ kind: 'answer', draft: { ...original, spec }, message: 'I’ll allow up to two exact quotes.' });
   await start();
-  button('Continue').click();
-  flushSync();
-  expect(target.querySelector('[role=alert]')?.textContent).toMatch(/Enter an example/);
+  expect(button('Build My Style').disabled).toBe(true);
   expect(rpc.coachBuild).not.toHaveBeenCalled();
   const example = 'é'.repeat(100);
   textInput(target.querySelector('textarea')!, example);
-  button('Continue').click();
+  expect(target.textContent).toContain('100 characters');
+  button('Build My Style').click();
   await vi.waitFor(() => expect(rpc.coachBuild).toHaveBeenCalledWith(example, 'draft'));
   expect(target.querySelectorAll('progress')).toHaveLength(1);
   expect(target.textContent).toContain('Reading your example');
@@ -159,7 +159,32 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   button('Continue').click();
   flushSync();
   expect(target.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
+  expect(target.textContent).toContain('1 section: Assessment');
+  expect(target.textContent).toContain('1–3 sentences in each · About the client in the third person · No quotes');
   button('Save').click();
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(rpc.coachSave).toHaveBeenCalledWith('draft', 'My note style', true);
+});
+
+it('closes empty intake without asking to discard', async () => {
+  const onClose = vi.fn();
+  await start({}, onClose);
+  button('Cancel').click();
+  flushSync();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(target.querySelector('[role=alertdialog]')).toBeNull();
+});
+
+it('keeps the example when resuming after Cancel', async () => {
+  await start();
+  const example = target.querySelector('textarea')!;
+  textInput(example, 'An example I want to keep editing.');
+  button('Cancel').click();
+  flushSync();
+  expect(target.querySelector('[role=alertdialog]')?.textContent).toContain('Stop making this style?');
+  button('Keep Going').click();
+  flushSync();
+  expect(target.querySelector('[role=alertdialog]')).toBeNull();
+  expect(target.querySelector('textarea')).toBe(example);
+  expect(example.value).toBe('An example I want to keep editing.');
 });

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Button, ChevronDown, Doc, Popover } from '../ui';
+  import { getCoachContext } from '../coach-context';
+  import CoachEntry from './CoachEntry.svelte';
   import type { Snippet } from 'svelte';
   import type { Prompt } from '../types/Prompt';
 
@@ -20,36 +23,102 @@
 
   let shown = $derived(prompts.filter((p) => p.showInStyleMenu));
   let selected = $derived(prompts.find((p) => p.id === selectedId));
-  let menu = $state<HTMLDetailsElement>();
+  const coach = getCoachContext();
+  let summary = $state<HTMLElement>();
+  let expanded = $state(false);
+
+  function dismiss(restoreFocus = false) {
+    if (restoreFocus) summary?.focus();
+    expanded = false;
+  }
+
+  function closeOnBlur(event: FocusEvent) {
+    if (event.relatedTarget instanceof Node &&
+      !(event.currentTarget as HTMLElement).contains(event.relatedTarget) &&
+      !document.querySelector('dialog[open]')) dismiss();
+  }
 </script>
 
 {#if coachEntry}
-  <details bind:this={menu}>
-    <summary>{label}{selected ? ` · ${selected.name}` : ''}</summary>
-    <div class="choices">
-      {#each shown as prompt (prompt.id)}
-        <button disabled={disabled} aria-current={selectedId === prompt.id ? 'true' : undefined} onclick={() => { onSelect(prompt.id); if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); } }}>{prompt.name}</button>
-      {/each}
-      {@render coachEntry()}
-    </div>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the disclosure handles Escape while focus is in its content) -->
+  <details bind:open={expanded}
+    onkeydown={(event) => {
+      if (expanded && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss(true);
+      }
+    }}
+    onfocusout={closeOnBlur}>
+    <summary bind:this={summary} aria-label={label + (selected ? ` · ${selected.name}` : '')}>
+      <Doc size={14} /> {selected?.name ?? label} <ChevronDown size={14} />
+    </summary>
+    <Popover open class="style-options">
+      <div class="choices">
+        <span class="menu-caption">Rewrite this note as</span>
+        {#each shown as prompt (prompt.id)}
+          <Button disabled={disabled} aria-current={selectedId === prompt.id ? 'true' : undefined}
+            onclick={() => { dismiss(true); onSelect(prompt.id); }}>
+            <span class="check" aria-hidden="true"></span>{prompt.name}
+          </Button>
+        {/each}
+        <div class="coach-actions">
+          {#if coach && selected?.styleSpec}
+            {@const style = selected}
+            <CoachEntry availability={coach.availability()} label={`Adjust “${style.name}” with the Coach…`} icon="sparkles"
+              onOpen={(opener) => coach.open({ styleId: style.id }, opener)} />
+          {/if}
+          {@render coachEntry()}
+        </div>
+        {#if coach?.openStyles}
+          <div class="manage">
+            <Button onclick={() => { dismiss(true); if (summary) coach.openStyles?.(summary); }}>Manage Note Styles…</Button>
+          </div>
+        {/if}
+      </div>
+    </Popover>
   </details>
 {:else}
-  <label>
-    {label}
-    <select value={selectedId} {disabled} onchange={(e) => onSelect(e.currentTarget.value)}>
-      {#if !shown.some((p) => p.id === selectedId)}
-        <option value={selectedId ?? ''} disabled>{selected?.name ?? 'Choose a style'}</option>
-      {/if}
-      {#each shown as prompt (prompt.id)}
-        <option value={prompt.id}>{prompt.name}</option>
-      {/each}
-    </select>
+  <label class="native-picker">
+    <span>{label}</span>
+    <span class="select-pill">
+      <Doc size={14} />
+      <select value={selectedId} {disabled} onchange={(e) => onSelect(e.currentTarget.value)}>
+        {#if !shown.some((p) => p.id === selectedId)}
+          <option value={selectedId ?? ''} disabled>{selected?.name ?? 'Choose a style'}</option>
+        {/if}
+        {#each shown as prompt (prompt.id)}
+          <option value={prompt.id}>{prompt.name}</option>
+        {/each}
+      </select>
+      <ChevronDown size={14} />
+    </span>
   </label>
 {/if}
 
 <style>
-  details { display: inline-block; vertical-align: top; margin: 4px 0; }
-  summary { cursor: pointer; }
-  .choices { display: grid; gap: 5px; justify-items: start; border: 1px solid #8885; border-radius: 5px; padding: 6px; }
-  [aria-current] { font-weight: bold; }
+  details { display: inline-block; position: relative; vertical-align: top; }
+  summary, .select-pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: var(--theme-card); color: var(--theme-text); }
+  summary { cursor: pointer; min-height: var(--control-height); padding: 0 8px; }
+  summary::-webkit-details-marker { display: none; }
+  .native-picker { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .select-pill { display: inline-grid; }
+  .select-pill > :global(*) { grid-area: 1 / 1; }
+  .select-pill :global(svg) { pointer-events: none; z-index: 1; }
+  .select-pill :global(svg:first-child) { justify-self: start; margin-inline-start: 8px; }
+  .select-pill :global(svg:last-child) { justify-self: end; margin-inline-end: 8px; }
+  select { appearance: none; border: 0; border-radius: 999px; padding: 2px 26px; min-height: var(--control-height); background: transparent; color: inherit; }
+  details :global(.style-options) { inset-inline: auto 0; }
+  details :global(.style-options::before) { inset-inline: auto 12px; }
+  .choices, .coach-actions, .manage { display: grid; }
+  .menu-caption { color: var(--theme-secondary-text); font-size: var(--font-size-caption); padding: 3px 8px; }
+  .coach-actions, .manage { border-top: 1px solid var(--theme-separator); margin-top: 3px; padding-top: 3px; }
+  .choices :global(button) { display: flex; width: 100%; align-items: center; gap: 6px; border-radius: var(--radius-control); padding-inline: 8px; background: transparent; text-align: start; }
+  .choices :global(button:hover), .choices :global(button:focus-visible) { background: var(--theme-selected-bg); }
+  .coach-actions :global(.coach-entry-description) {
+    position: static; display: block; width: auto; max-width: 17rem; height: auto; clip-path: none;
+    padding: 0 8px 4px; color: var(--theme-secondary-text); font-size: var(--font-size-caption);
+  }
+  .check { width: 10px; flex: none; }
+  :global(button[aria-current="true"]) .check::before { content: "✓"; }
 </style>
