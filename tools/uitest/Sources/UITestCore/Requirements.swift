@@ -24,10 +24,20 @@ public struct RequirementContext: Equatable {
     }
 }
 
-/// True for a bundle that Tauri wrote to `<target>/debug/bundle/...` (`npm run tauri -- build --debug`).
+/// Marker compiled into the app binary only under `#[cfg(debug_assertions)]` (`src-tauri/src/lib.rs`).
+private let debugBuildMarker = Data("SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY".utf8)
+
+/// True for a debug bundle: either located under `<target>/debug/bundle/...` (following symlinks)
+/// or whose bundle executable contains the debug-only build marker.
 public func isDebugBundle(_ appPath: String) -> Bool {
-    let parts = URL(fileURLWithPath: appPath).standardizedFileURL.pathComponents
-    return zip(parts, parts.dropFirst()).contains { $0 == "debug" && $1 == "bundle" }
+    let url = URL(fileURLWithPath: appPath).resolvingSymlinksInPath().standardizedFileURL
+    let parts = url.pathComponents
+    if zip(parts, parts.dropFirst()).contains(where: { $0 == "debug" && $1 == "bundle" }) {
+        return true
+    }
+    let executableURL = Bundle(url: url)?.executableURL ?? url.appendingPathComponent("Contents/MacOS/scribular")
+    guard let data = try? Data(contentsOf: executableURL, options: .mappedIfSafe) else { return false }
+    return data.range(of: debugBuildMarker) != nil
 }
 
 /// Why `requirement` is unmet in `context`, or nil when it holds.

@@ -63,7 +63,7 @@ Sources: PR 85 body "Pre-existing failures"; PR 84 body "Pre-existing failures";
 - `export CARGO_TARGET_DIR=/Users/admin/cargo-target/scribular-tauri-uitest-baseline`.
 - Debug bundle: `APPLE_SIGNING_IDENTITY="Scribular Local Dev" npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json` (fresh target dirs need the native library setup in `tools/uitest/README.md#build-and-run`).
 - Run: `SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest <scenario>.uitest --app <debug Scribular.app>`.
-- Preflight: `uitest doctor --no-prompt`.
+- Preflight: `swift run --package-path tools/uitest uitest doctor --no-prompt`.
 
 ## Decisions
 1. (Darby for Patrick, 2026-12-01.) Branch on PR 85 rather than `main` to avoid conflicting script edits; rebase on `main` once PR 85 merges.

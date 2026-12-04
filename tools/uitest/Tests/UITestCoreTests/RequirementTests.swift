@@ -63,3 +63,29 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     let ready = RequirementContext(appPath: debugApp, llmURL: nil, micFixtureReady: true)
     #expect(skipLine([.micFixture], context: ready) == nil)
 }
+
+@Test func detectsCopiedAndSymlinkedDebugBundles() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-req-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    // A debug bundle copied outside debug/bundle is still detected via its debug-only binary marker.
+    let copiedDebug = root.appendingPathComponent("Applications/Scribular.app", isDirectory: true)
+    let copiedExec = copiedDebug.appendingPathComponent("Contents/MacOS/scribular")
+    try FileManager.default.createDirectory(at: copiedExec.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("stub SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY binary".utf8).write(to: copiedExec)
+    #expect(isDebugBundle(copiedDebug.path))
+
+    // A release bundle outside debug/bundle without the debug marker is allowed.
+    let releaseBundle = root.appendingPathComponent("Release/Scribular.app", isDirectory: true)
+    let releaseExec = releaseBundle.appendingPathComponent("Contents/MacOS/scribular")
+    try FileManager.default.createDirectory(at: releaseExec.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("stub release binary".utf8).write(to: releaseExec)
+    #expect(!isDebugBundle(releaseBundle.path))
+
+    // A symlink outside debug/bundle pointing into debug/bundle is still detected as debug.
+    let targetDebug = root.appendingPathComponent("target/debug/bundle/macos/Scribular.app", isDirectory: true)
+    try FileManager.default.createDirectory(at: targetDebug, withIntermediateDirectories: true)
+    let symlinkApp = root.appendingPathComponent("LinkedScribular.app")
+    try FileManager.default.createSymbolicLink(at: symlinkApp, withDestinationURL: targetDebug)
+    #expect(isDebugBundle(symlinkApp.path))
+}

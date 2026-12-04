@@ -193,7 +193,7 @@ bash tools/uitest/trust-build.sh /Users/admin/cargo-target/<clone>/debug/bundle/
 ```
 
 The release bundle must continue to show `Privacy & diagnostics` and no `Developer` section.
-Run `dev-controls-release.uitest` against a release bundle: `APPLE_SIGNING_IDENTITY="Scribular Local Dev" TAURI_SIGNING_PRIVATE_KEY="<throwaway key>" npm run tauri -- build --bundles app`, then `swift run --package-path tools/uitest uitest tools/uitest/scenarios/dev-controls-release.uitest --app $CARGO_TARGET_DIR/release/bundle/macos/Scribular.app`. Against a debug bundle it reports SKIPPED (see Scenario requirements). A release build on a Mac whose trial has ended shows the trial screen instead.
+Run `dev-controls-release.uitest` against a release bundle: `APPLE_SIGNING_IDENTITY="Scribular Local Dev" TAURI_SIGNING_PRIVATE_KEY="<throwaway key>" npm run tauri -- build --bundles app`, then `target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"; swift run --package-path tools/uitest uitest tools/uitest/scenarios/dev-controls-release.uitest --app "$target_dir/release/bundle/macos/Scribular.app"`. Against a debug bundle it reports SKIPPED (see Scenario requirements). A release build on a Mac whose trial has ended shows the trial screen instead.
 
 ### Scenario requirements
 
@@ -201,7 +201,7 @@ A script can declare preconditions with `requires <name>` lines before its first
 
 | Requirement | Met when | Scenarios |
 | --- | --- | --- |
-| `release-build` | The `--app` bundle is not under a `debug/bundle/` directory (`npm run tauri -- build --debug` writes there). | `dev-controls-release` |
+| `release-build` | The `--app` bundle (following symlinks) is not under a `debug/bundle/` directory and its executable does not contain the debug-only `SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY` marker. | `dev-controls-release` |
 | `on-device-llm` | uitest passes no `SCRIBULAR_LLM_URL` to the app. Session Coach refuses a remote LLM ("Session Coach requires the on-device model."), so in a VM with the host llama-server up these scenarios skip. Run them with `SCRIBULAR_LLM_URL=` to force on-device (slow on the VM CPU). | `session-coach-pr3-as11-literal-input`, `session-coach-pr3-as11-overlap`, `session-coach-pr3-as11-overlap-ax` |
 | `mic-fixture` | The default microphone can hear `afplay` through the speakers or an audio loopback. Play `tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` and confirm the input meter in Sound settings moves with the speech. Once the route is verified, stop playback and run with `UITEST_MIC_FIXTURE=1`. The baseline VM's Apple Virtual Sound Device captured silence during fixture playback. | `keyboard-pr3-background-mic-long-audio` |
 

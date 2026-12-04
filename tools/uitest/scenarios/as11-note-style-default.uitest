@@ -27,12 +27,13 @@ type "UITest"
 wait 1s
 key enter
 expect "UITest Recap"
+# Loop keeps afplay available while selecting the app, then supersede with a fresh one-shot fixture before Start.
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 click "On a call" index 1
-# Keep the same afplay process from picker enumeration through recording. The opening phrase repeats after capture attaches.
-play "tools/uitest/fixtures/2-speakers-60s-repeat.m4a"
 press "Choose an app to try recording" in "App audio access"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
+play "tools/uitest/fixtures/2-speakers-60s-repeat.m4a"
 press "Start recording" in-window "Scribular"
 expect "Stop"
 wait 45s

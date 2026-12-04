@@ -27,6 +27,7 @@ wait 18s
 # Hide before stopping so the window is backgrounded when summarization starts.
 close-window
 open-status-menu "Scribular — Recording"
+expect "Stop Recording" timeout 30s
 click "Stop Recording"
 stop-audio
 expect-notification "Summary ready" timeout 900s
