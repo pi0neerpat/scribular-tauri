@@ -92,7 +92,7 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 
 1. Pass onboarding (`key escape`, `click "Continue"`) and wait for the speech model, then `play "fixture.wav" loop` so `afplay` is playing and appears in the App picker.
 2. On the Record screen, `click "On a call" index 1`, `click "Choose an app to try recording"`, then `pick-call-app "afplay" timeout 60s` and `expect "App: afplay"`.
-3. Run `play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"` (no `loop`) immediately before `Start recording`. Use a clip long enough to transcribe at least 10 words: this 57 s fixture is what the smoke test uses; the 12 s clip can end in "Audio capture insufficient". Capture follows the `afplay` process running at Start, and each loop restart is a new process, so recording a loop captures only the rest of the current pass.
+3. Run `play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"` (no `loop`) immediately before `Start recording`. Use a clip long enough to transcribe at least 10 words: this 57 s fixture is what the smoke test uses; the 12 s clip can end in "Audio capture insufficient". Capture follows the `afplay` process running at Start, and each loop restart is a new process, so recording a loop captures only the rest of the current pass. Capture attaches a few seconds after Start (app source enumeration), so speech in the first seconds is lost: `neighborhood` from the 57 s clip and "since we last met" from the 12 s clip both go missing on this VM. Scenarios that assert opening words, or need every word of the 12 s clip, play `tools/uitest/fixtures/2-speakers-12s-lead-in.wav` (the 12 s clip after 4 s of silence) instead.
 4. Wait a little longer than the clip, then click `Stop` and run `stop-audio`.
 5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM); it renders only once the summary is saved. `Copy Note` renders earlier, disabled, so it does not prove a summary exists. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions of the fixture (`neighborhood` for the 57 s fixture). Do not assert summary wording, which varies.
 
@@ -112,6 +112,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `launch-with-license-checks [timeout 300s]` | Launch like `launch-with-env` with `SCRIBULAR_SKIP_LICENSE=0`, so the debug app applies this Mac's real licence and trial state even when the run sets `SCRIBULAR_SKIP_LICENSE=1`. Keeps app data from earlier launches in the run. Requires a fresh launch: use `quit` first. |
 | `click "Label" [index N] [in "Scope"]` | Click the unique exact label; use a 1-based index or scope to disambiguate. |
 | `press "Label" in "Scope" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action without posting a mouse event. Use after a modified shortcut when an inherited mouse modifier could turn a click into a context-menu action. |
+| `press "Label" in-window "Title" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action scoped to a window when another element shares its label. |
 | `press-unscoped "Label" [timeout 5s]` | Invoke Accessibility press on the unique enabled actionable match across the app when there is no named container. |
 | `pick-app "afplay" timeout 60s` | Close any menu left open, refresh the App-audio list, wait 2.5 seconds, open the App picker, and wait for the menu to open and close as detected by the window server. Type-select the name, press Return, wait 1 second, verify the picker value, and retry if it differs. |
 | `pick-call-app "afplay" timeout 60s` | Click the named button in the Choose a call app dialog. If the app is missing and the source list timed out, click Refresh before retrying. |
@@ -151,12 +152,15 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `quit` | Quit the app and stop `play` playback. |
 | `force-quit` | Kill the app with SIGKILL (no clean shutdown, like a crash) and stop `play` playback. A recording in progress is left interrupted for the next `launch --keep-data`. |
 | `expect-status-item "Scribular"` | Wait for the app status item whose Accessibility help equals the text. |
-| `status-item click "Scribular"` | Press the matching app status item. Native menu items are not exposed to Accessibility. |
+| `status-item click "Scribular"` | Press the matching app status item through Accessibility. |
 | `status-item-mouse-click "Scribular"` | Mouse-click the status item whose Accessibility help matches. |
+| `open-status-menu "Scribular"` | Right-click the matching status item after verifying that it is under the pointer. Use `expect` to wait for the native menu before selecting an item. |
 | `screenshot-menubar ["name"]` | Capture the first 40 points of the main display to `menubar-<line>.png` or the named file. |
 | `screenshot-screen ["name"]` | Capture the whole main display to `screen-<line>.png` or the named file. |
 | `expect-notification "text"` | Wait until a Notification Center banner's text contains the value. |
 | `dock click "Scribular"` | Press the unique matching Dock item. |
+| `expect-dock-item "Scribular"` / `expect-no-dock-item "Scribular"` | Wait for the exact title to appear or disappear in the Dock Accessibility tree. Accepts a step timeout. |
+| `expect-checked "Show summarization complete alert"` | Wait for the named checkbox to be checked and enabled. Accepts a step timeout. |
 
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
 
@@ -166,7 +170,7 @@ For Scribular's native picture picker, wait for `Cancel`, press `key /` to open 
 
 ### Native surfaces and fallbacks
 
-Use the native UI command first, then a surface screenshot, then a log or state assertion, then simulated evidence, then mark the scenario unverified. The Scribular status item is reachable with `expect-status-item` and `status-item click`. The opened native menu's items are not exposed to Accessibility; inspect them only with `screenshot-screen`.
+Use `expect-status-item` to locate the Scribular status item and `open-status-menu` to open its menu. If a macOS version does not expose the open menu items over Accessibility, use a surface screenshot before falling back to log or state evidence.
 
 `screenshot-menubar` captures the main display's top 40 points. `screenshot-screen` captures the whole main display and is useful for the status menu or notification banner. These commands save to the current run directory and print the path; existing `screenshot` behavior is unchanged.
 
@@ -189,6 +193,17 @@ bash tools/uitest/trust-build.sh /Users/admin/cargo-target/<clone>/debug/bundle/
 ```
 
 The release bundle must continue to show `Privacy & diagnostics` and no `Developer` section.
+Run `dev-controls-release.uitest` against a release bundle: `APPLE_SIGNING_IDENTITY="Scribular Local Dev" TAURI_SIGNING_PRIVATE_KEY="<throwaway key>" npm run tauri -- build --bundles app`, then `target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"; swift run --package-path tools/uitest uitest tools/uitest/scenarios/dev-controls-release.uitest --app "$target_dir/release/bundle/macos/Scribular.app"`. Against a debug bundle it reports SKIPPED (see Scenario requirements). A release build on a Mac whose trial has ended shows the trial screen instead.
+
+### Scenario requirements
+
+A script can declare preconditions with `requires <name>` lines before its first step. uitest checks them after parsing and before acquiring the desktop lock or launching the app. If one is unmet, it prints `SKIPPED requires <name>: <reason>`, launches nothing and exits 0. Report skips with their reasons.
+
+| Requirement | Met when | Scenarios |
+| --- | --- | --- |
+| `release-build` | The `--app` bundle (following symlinks) is not under a `debug/bundle/` directory and its executable does not contain the debug-only `SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY` marker. | `dev-controls-release` |
+| `on-device-llm` | uitest passes no `SCRIBULAR_LLM_URL` to the app. Session Coach refuses a remote LLM ("Session Coach requires the on-device model."), so in a VM with the host llama-server up these scenarios skip. Run them with `SCRIBULAR_LLM_URL=` to force on-device (slow on the VM CPU). | `session-coach-pr3-as11-literal-input`, `session-coach-pr3-as11-overlap`, `session-coach-pr3-as11-overlap-ax` |
+| `mic-fixture` | The default microphone can hear `afplay` through the speakers or an audio loopback. Play `tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` and confirm the input meter in Sound settings moves with the speech. Once the route is verified, stop playback and run with `UITEST_MIC_FIXTURE=1`. The baseline VM's Apple Virtual Sound Device captured silence during fixture playback. | `keyboard-pr3-background-mic-long-audio` |
 
 To explore a screen, write a short script that navigates there and ends with `labels` and `screenshot`. Put an `expect` before `labels`: right after `launch` the web content is not loaded yet, and `labels` lists only the window and menu bar.
 

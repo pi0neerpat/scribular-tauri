@@ -60,23 +60,18 @@ private func runCLI() -> Int32 {
         print("argument error: \(error.localizedDescription)")
         return 2
     }
-    let runLock: RunLock
-    do { runLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel) }
-    catch {
-        print(error.localizedDescription)
-        return 2
-    }
-    processRunLock = runLock
     var appPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("src-tauri/target/release/bundle/macos/Scribular.app")
     if let value = cli.appPath { appPath = URL(fileURLWithPath: value) }
 
     let steps: [Step]
     let aecExpectation: AECLogExpectation?
+    let requirements: [Requirement]
     do {
         let source = try String(contentsOf: URL(fileURLWithPath: cli.scriptPath), encoding: .utf8)
         steps = try parseScript(source)
         aecExpectation = try AECLogExpectation.required(by: source, cli: cli.aecExpectation)
+        requirements = try parseRequirements(source)
     } catch let error as ScriptError {
         print("parse error line \(error.line): \(error.message)")
         return 2
@@ -84,6 +79,25 @@ private func runCLI() -> Int32 {
         print("parse error: \(error.localizedDescription)")
         return 2
     }
+
+    let requiredLLM = requirements.contains(.onDeviceLLM) ? HostLLM.resolve() : nil
+    let requirementContext = RequirementContext(
+        appPath: appPath.path,
+        llmURL: requiredLLM?.url,
+        micFixtureReady: ProcessInfo.processInfo.environment["UITEST_MIC_FIXTURE"] == "1"
+    )
+    if let line = skipLine(requirements, context: requirementContext) {
+        print(line)
+        return 0
+    }
+
+    let runLock: RunLock
+    do { runLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel) }
+    catch {
+        print(error.localizedDescription)
+        return 2
+    }
+    processRunLock = runLock
 
     let stamp = DateFormatter()
     stamp.dateFormat = "yyyy-MM-dd-HHmmss-SSS"
@@ -123,7 +137,7 @@ private func runCLI() -> Int32 {
         }
     }
 
-    let llm = HostLLM.resolve()
+    let llm = requiredLLM ?? HostLLM.resolve()
     if let line = llm.runLine { print(line) }
     let lifecycle = AppLifecycle(appPath: appPath, noTrust: cli.noTrust, llm: llm)
     let player = Player()

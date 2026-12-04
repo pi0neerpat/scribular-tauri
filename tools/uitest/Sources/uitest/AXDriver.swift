@@ -57,6 +57,14 @@ final class AXDriver: Driver {
             let element = try resolve(label, index: index, within: nil)
             guard attribute(element, kAXEnabledAttribute) as? Bool == false else { throw .retryable("enabled") }
             return nil
+        case .expectChecked(let label):
+            let element = try resolve(label, index: nil, within: nil)
+            guard attribute(element, kAXRoleAttribute) as? String == kAXCheckBoxRole,
+                  attribute(element, kAXEnabledAttribute) as? Bool == true,
+                  (attribute(element, kAXValueAttribute) as? NSNumber)?.boolValue == true else {
+                throw .retryable("\"\(label)\" is not an enabled, checked checkbox")
+            }
+            return nil
         case .expectSlider(let label, let comparison, let expected):
             let sliders = allElements().filter { matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXSliderRole }
             guard sliders.count == 1, let value = attribute(sliders[0], kAXValueAttribute) else {
@@ -104,9 +112,9 @@ final class AXDriver: Driver {
             application = nil
             keychainHandled = false
             return nil
-        case .press(let label, let within):
+        case .press(let label, let within, let windowOnly):
             try answerKeychainPrompt()
-            let matches = try scopedMatches(label, within: within)
+            let matches = try scopedMatches(label, within: within, scopeRole: windowOnly ? kAXWindowRole : nil)
             let element: AXUIElement
             switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
                 var actions: CFArray?
@@ -389,28 +397,39 @@ final class AXDriver: Driver {
             guard let rect = frame(of: item) else { throw .retryable("status item \"\(help)\" has no accessibility frame") }
             try click(at: CGPoint(x: rect.midX, y: rect.midY))
             return nil
-        case .backgroundStatusItemClick(let help):
+        case .backgroundStatusItemClick(let help), .openStatusMenu(let help):
             guard let item = statusItem(help), let rect = frame(of: item), !rect.isEmpty else {
                 throw .retryable("status item \"\(help)\" has no accessible frame")
             }
             try answerKeychainPrompt()
             guard keychainWindow() == nil else { throw .retryable("keychain prompt covers the desktop") }
-            let point = CGPoint(x: rect.midX, y: rect.midY)
             let system = AXUIElementCreateSystemWide()
-            var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
-                  let hit else { throw .retryable("could not hit-test status item \"\(help)\"") }
-            var hitPID: pid_t = 0
-            _ = AXUIElementGetPid(hit, &hitPID)
-            let owner = NSRunningApplication(processIdentifier: hitPID)
-            let role = attribute(hit, kAXRoleAttribute) as? String
-            let menuBarProxy = owner?.bundleIdentifier == "com.apple.controlcenter"
-                && role == kAXMenuBarItemRole && frame(of: hit) == rect
-            guard CFEqual(item, hit) || menuBarProxy else {
-                throw .retryable("status item \"\(help)\" is covered by \(owner?.localizedName ?? "an unknown app") (\(role ?? "unknown role"))")
+            var covered: String?
+            // A Control Center overlay can cover the center while leaving part of the status item clickable.
+            for x in [rect.midX, rect.midX + rect.width / 4, rect.midX - rect.width / 4] {
+                let point = CGPoint(x: x, y: rect.midY)
+                var hit: AXUIElement?
+                guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+                      let hit else { continue }
+                var hitPID: pid_t = 0
+                _ = AXUIElementGetPid(hit, &hitPID)
+                let owner = NSRunningApplication(processIdentifier: hitPID)
+                let role = attribute(hit, kAXRoleAttribute) as? String
+                let menuBarProxy = owner?.bundleIdentifier == "com.apple.controlcenter"
+                    && role == kAXMenuBarItemRole && frame(of: hit) == rect
+                guard CFEqual(item, hit) || menuBarProxy else {
+                    covered = covered ?? "\(owner?.localizedName ?? "an unknown app") (\(role ?? "unknown role"))"
+                    continue
+                }
+                if case .openStatusMenu = command {
+                    try postStatusMenuClick(at: point)
+                } else {
+                    try postClick(at: point)
+                }
+                return nil
             }
-            try postClick(at: point)
-            return nil
+            if let covered { throw .retryable("status item \"\(help)\" is covered by \(covered)") }
+            throw .retryable("could not hit-test status item \"\(help)\"")
         case .expectNotification(let text):
             guard notificationTexts().contains(where: { $0.localizedCaseInsensitiveContains(text) }) else { throw .retryable("notification text not found: \"\(text)\"") }
             return nil
@@ -443,15 +462,20 @@ final class AXDriver: Driver {
             if found { throw .fatal("unexpected notification matching \"\(text)\"") }
             return nil
         case .dockClick(let title):
-            let items = processElements(bundleID: "com.apple.dock").filter {
-                attribute($0, kAXRoleAttribute) as? String == "AXDockItem"
-            }
+            let items = dockItems()
             let matches = items.filter { attribute($0, kAXTitleAttribute) as? String == title }
             guard matches.count == 1 else {
                 let titles = (matches.isEmpty ? items : matches).compactMap { attribute($0, kAXTitleAttribute) as? String }
                 throw .fatal("Dock item \"\(title)\" matched \(matches.count) items; matching titles: \(titles)")
             }
             guard AXUIElementPerformAction(matches[0], "AXPress" as CFString) == .success else { throw .fatal("could not press Dock item \"\(title)\"") }
+            return nil
+        case .expectDockItem(let title, let present):
+            let titles = dockItems().compactMap { attribute($0, kAXTitleAttribute) as? String }
+            guard titles.contains(where: { !$0.isEmpty }) else { throw .retryable("Dock exposes no item titles over Accessibility") }
+            guard titles.contains(title) == present else {
+                throw .retryable("Dock item \"\(title)\" is \(present ? "missing" : "still present")")
+            }
             return nil
         case .screenshotMenubar(let name):
             return try surfaceScreenshot(name: name ?? "menubar", menubar: true)
@@ -618,6 +642,12 @@ final class AXDriver: Driver {
         return banners.flatMap { allElements(from: $0) }.compactMap { element in
             guard attribute(element, kAXRoleAttribute) as? String == "AXStaticText" else { return nil }
             return attribute(element, kAXValueAttribute) as? String
+        }
+    }
+
+    private func dockItems() -> [AXUIElement] {
+        processElements(bundleID: "com.apple.dock").filter {
+            attribute($0, kAXRoleAttribute) as? String == "AXDockItem"
         }
     }
 
@@ -821,10 +851,12 @@ final class AXDriver: Driver {
         frame(of: element) != nil && labelValues(element).contains { $0.localizedCaseInsensitiveContains(label) }
     }
 
-    private func scopedMatches(_ label: String, within: String?) throws(DriverError) -> [AXUIElement] {
+    private func scopedMatches(_ label: String, within: String?, scopeRole: String? = nil) throws(DriverError) -> [AXUIElement] {
         var elements = allElements()
         if let within {
-            let labelled = elements.filter { matches($0, exact: within) }
+            let labelled = elements.filter {
+                matches($0, exact: within) && (scopeRole == nil || attribute($0, kAXRoleAttribute) as? String == scopeRole)
+            }
             // A container and its own heading often share a label (aria-label + <p>); keep the outermost
             let scopes = labelled.filter { scope in
                 !labelled.contains { other in !CFEqual(other, scope) && allElements(from: other).contains { CFEqual($0, scope) } }
@@ -948,6 +980,18 @@ final class AXDriver: Driver {
                 throw .fatal("could not create mouse event")
             }
             event.post(tap: .cghidEventTap)
+        }
+    }
+
+    private func postStatusMenuClick(at point: CGPoint) throws(DriverError) {
+        // The status item can accept a synthetic left click without opening its native menu.
+        for type in [CGEventType.mouseMoved, .rightMouseDown, .rightMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .right) else {
+                throw .fatal("could not create status item mouse event")
+            }
+            if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
+            event.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.1)
         }
     }
 

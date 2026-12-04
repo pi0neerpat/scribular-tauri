@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import UITestCore
 
@@ -19,12 +20,22 @@ import UITestCore
 
 @Test func unscopedAccessibilityPressParsesLabelAndRetryTimeout() throws {
     let step = try #require(parseScript(#"press-unscoped "Stop" timeout 5s"#).first)
-    guard case let .press(label, scope) = step.command else {
+    guard case let .press(label, scope, windowOnly) = step.command else {
         Issue.record("Expected an accessibility press")
         return
     }
     #expect(label == "Stop")
     #expect(scope == nil)
+    #expect(!windowOnly)
     #expect(step.timeout == 5)
     #expect(throws: ScriptError.self) { try parseScript(#"press-unscoped "Stop" in "Scribular""#) }
+}
+
+@Test func noteStyleDefaultScenarioParsesWindowScopedRecordingControls() throws {
+    let scenario = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("scenarios/as11-note-style-default.uitest")
+    let commands = try parseScript(String(contentsOf: scenario, encoding: .utf8)).map(\.command)
+    #expect(commands.contains(.press(label: "Start recording", within: "Scribular", windowOnly: true)))
+    #expect(commands.contains(.press(label: "Stop", within: "Scribular", windowOnly: true)))
 }

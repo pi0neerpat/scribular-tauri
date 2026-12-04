@@ -8,16 +8,27 @@ click "Note Styles"
 click "New Recording"
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
+# Confirm speakers appears only when Identify speakers is on (off in a fresh profile).
+key cmd+,
+click "Recording" in "Settings categories"
+expect "Identify speakers" timeout 120s
+click "Identify speakers" index 1
+key cmd+w
+expect-not "Scribular Settings"
 wait 30s
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 click "On a call" index 1
-click "Choose an app to try recording"
+press "Choose an app to try recording" in "App audio access"
+expect "Choose a call app"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
 play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
 click "Start recording"
 wait 35s
 click "Stop"
+# With Identify speakers on, Stop asks for the speaker count; the fixture has two speakers.
+expect "How many people spoke?"
+click "2 people"
 stop-audio
 expect "Ask Coach to change the note" timeout 400s
 labels

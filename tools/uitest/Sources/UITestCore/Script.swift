@@ -23,7 +23,7 @@ public enum Command: Equatable {
     case expectDisabled(label: String, index: Int?)
     case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
-    case press(label: String, within: String?)
+    case press(label: String, within: String?, windowOnly: Bool = false)
     case pickApp(String)
     case pickCallApp(String)
     case type(String)
@@ -56,6 +56,7 @@ public enum Command: Equatable {
     case statusItemClick(String)
     case statusItemMouseClick(String)
     case backgroundStatusItemClick(String)
+    case openStatusMenu(String)
     case expectNotification(String)
     case expectFrontmost(String)
     case expectActiveApp(String)
@@ -64,6 +65,8 @@ public enum Command: Equatable {
     case releaseFixtureDatabaseWriter
     case fixtureBackground(hide: Bool)
     case dockClick(String)
+    case expectDockItem(String, present: Bool)
+    case expectChecked(String)
     case play(path: String, loop: Bool)
     case stopAudio
     case quit
@@ -120,6 +123,12 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         var args = Array(tokens.dropFirst())
 
         func fail(_ message: String) -> ScriptError { ScriptError(line: lineNumber, message: message) }
+        if first.text == "requires", !first.quoted {
+            guard steps.isEmpty else { throw fail("requires must come before the first step") }
+            guard args.allSatisfy({ !$0.quoted }) else { throw fail("requires takes an unquoted name") }
+            _ = try requirementLine(source, line: lineNumber)
+            continue
+        }
         func quoted(_ token: Token?) -> String? { token?.quoted == true ? token?.text : nil }
         func seconds(_ token: Token) throws(ScriptError) -> Double {
             let duration = token.text
@@ -178,10 +187,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             command = .expectDisabled(label: label, index: args.count == 3 ? Int(args[2].text) : nil)
         case "press":
             guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
-                  !args[1].quoted, args[1].text == "in", let scope = quoted(args[2]), !scope.isEmpty else {
-                throw fail("usage: press \"Label\" in \"Scope\"")
+                  !args[1].quoted, ["in", "in-window"].contains(args[1].text),
+                  let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: press \"Label\" in \"Scope\" or press \"Label\" in-window \"Title\"")
             }
-            command = .press(label: label, within: scope)
+            command = .press(label: label, within: scope, windowOnly: args[1].text == "in-window")
         case "press-unscoped":
             guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
                 throw fail("usage: press-unscoped \"Label\"")
@@ -319,16 +329,22 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: status-item-mouse-click \"help\"")
             }
             command = .statusItemMouseClick(label)
-        case "background-status-item-click":
+        case "background-status-item-click", "open-status-menu":
             guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
-                throw fail("usage: background-status-item-click \"help\"")
+                throw fail("usage: \(first.text) \"help\"")
             }
-            command = .backgroundStatusItemClick(label)
+            command = first.text == "open-status-menu" ? .openStatusMenu(label) : .backgroundStatusItemClick(label)
         case "dock":
             guard args.count == 2, args[0].text == "click", let title = quoted(args[1]), !title.isEmpty else {
                 throw fail("usage: dock click \"title\"")
             }
             command = .dockClick(title)
+        case "expect-checked", "expect-dock-item", "expect-no-dock-item":
+            guard args.count == 1, let title = quoted(args[0]), !title.isEmpty else {
+                throw fail("usage: \(first.text) \"title\"")
+            }
+            command = first.text == "expect-checked" ? .expectChecked(title)
+                : .expectDockItem(title, present: first.text == "expect-dock-item")
         case "wait", "pause", "pace":
             guard args.count == 1, !args[0].quoted else { throw fail("usage: \(first.text) 3s or \(first.text) 500ms") }
             let duration = try seconds(args[0])
@@ -381,7 +397,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-alert",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
-                "expect-frontmost", "expect-active-app", "close-window",
+                "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
                 "drop-file", "paste-file-path", "type-file-path", "expect-slider",
                 "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped", "expect-within", "expect-not-within",
