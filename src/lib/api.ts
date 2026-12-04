@@ -472,8 +472,8 @@ export function setRecordingSource(source: RecordingSource): Promise<void> {
 }
 
 /** Apps playing audio right now, for the system-audio picker. */
-export function listAudioApps(): Promise<AudioApp[]> {
-  return invoke<AudioApp[]>('list_audio_apps');
+export function listAudioApps(promptForPermission = false): Promise<AudioApp[]> {
+  return invoke<AudioApp[]>('list_audio_apps', { promptForPermission });
 }
 
 /**

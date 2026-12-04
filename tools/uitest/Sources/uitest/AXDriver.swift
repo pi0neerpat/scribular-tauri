@@ -325,6 +325,19 @@ final class AXDriver: Driver {
             let found = allElements(from: scope).dropFirst().contains { matches($0, substring: label) }
             guard found == present else { throw .retryable(present ? "not found" : "still visible") }
             return nil
+        case .expectInWindowBounds(let label):
+            let element = try resolveScope(label)
+            guard let elementFrame = frame(of: element),
+                  let app = appElement(),
+                  let window = axElement(attribute(element, kAXWindowAttribute))
+                    ?? axElement(attribute(app, kAXFocusedWindowAttribute)),
+                  let windowFrame = frame(of: window) else {
+                throw .retryable("could not read the element and window frames")
+            }
+            guard windowFrame.contains(elementFrame) else {
+                throw .retryable("element frame \(elementFrame) extends beyond window frame \(windowFrame)")
+            }
+            return "\(label) fits within the window"
         case .expectAlert(let text):
             let found = allElements().contains { element in
                 attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&

@@ -38,6 +38,7 @@ public enum Command: Equatable {
     case expect(String)
     case expectNot(String)
     case expectWithin(String, within: String, present: Bool)
+    case expectInWindowBounds(String)
     case expectAlert(String)
     case expectClipboardMatches(String)
     case wait(seconds: Double)
@@ -276,6 +277,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: \(first.text) \"label\" in \"Scope\"")
             }
             command = .expectWithin(value, within: scope, present: first.text == "expect-within")
+        case "expect-in-window-bounds":
+            guard args.count == 1, let label = quoted(args.first), !label.isEmpty else {
+                throw fail("usage: expect-in-window-bounds \"label\"")
+            }
+            command = .expectInWindowBounds(label)
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)
@@ -395,7 +401,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         if timeout != nil {
             let retrying = [
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
-                "expect-alert",
+                "expect-alert", "expect-in-window-bounds",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",

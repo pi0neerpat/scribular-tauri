@@ -97,7 +97,9 @@ async function clickButton(target: HTMLElement, name: string) {
 }
 
 describe('recording speaker-count prompt', () => {
-  it('shows the first-call sheet once, saves it, and returns to mic without capture', async () => {
+  it('requests app audio and reopens the sheet when access is still denied', async () => {
+    listAudioApps.mockRejectedValueOnce(new Error('system audio recording permission denied'));
+    deniedPrivacy.mockReturnValueOnce('systemAudio');
     const { target, app } = await renderRecordView();
     await vi.waitFor(() => expect((target.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(false));
     expect(target.querySelector('input[value="system"]')).toBeNull();
@@ -105,6 +107,7 @@ describe('recording speaker-count prompt', () => {
     call.click();
     await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
     expect(markAppAudioExplainerShown).toHaveBeenCalledOnce();
+    expect(listAudioApps).toHaveBeenCalledExactlyOnceWith(true);
     expect(openPrivacySettings).not.toHaveBeenCalled();
     expect(target.textContent).toContain('Permission unconfirmed');
     await clickButton(target, 'Open System Settings');
@@ -114,9 +117,11 @@ describe('recording speaker-count prompt', () => {
     expect(setRecordingSource).toHaveBeenCalledWith({ location: 'inRoom', targetApp: null });
     expect(target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].checked).toBe(true);
     expect(call.checked).toBe(false);
+    listAudioApps.mockRejectedValueOnce(new Error('system audio recording permission denied'));
+    deniedPrivacy.mockReturnValueOnce('systemAudio');
     call.click();
-    await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).not.toBeNull());
-    expect(target.querySelector('[aria-label="App audio access"]')).toBeNull();
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
+    expect(markAppAudioExplainerShown).toHaveBeenCalledOnce();
     expect(call.checked).toBe(true);
     expect(target.querySelector<HTMLButtonElement>('button[aria-label="Start recording"]')?.disabled).toBe(true);
     expect(startRecording).not.toHaveBeenCalled();
@@ -175,10 +180,10 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
     expect(target.textContent).not.toContain('Retry app audio');
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'permissionRequired' });
-    await vi.waitFor(() => expect(target.textContent).toContain('Retry app audio'));
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain('App audio permission is required or unconfirmed.');
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('App audio permission is required or unconfirmed.'));
+    expect(target.textContent).not.toContain('Retry app audio');
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'capturing' });
-    await vi.waitFor(() => expect(target.textContent).not.toContain('Retry app audio'));
+    await vi.waitFor(() => expect(target.textContent).not.toContain('App audio permission is required or unconfirmed.'));
     unmount(app);
     target.remove();
   });
@@ -186,8 +191,10 @@ describe('recording speaker-count prompt', () => {
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     const { target, app } = await renderRecordView();
     await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
+    await vi.waitFor(() => expect(target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].disabled).toBe(false));
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();
     await vi.waitFor(() => expect(target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].checked).toBe(true));
+    await vi.waitFor(() => expect(target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].disabled).toBe(false));
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
     await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
     window.dispatchEvent(new CustomEvent('tray-start-recording', { detail: 7 }));
@@ -282,22 +289,23 @@ describe('recording speaker-count prompt', () => {
     target.remove();
   });
 
-  it('clears system audio denial after app discovery succeeds', async () => {
+  it('dismisses the picker on an outside click and clears the permission notice in the room', async () => {
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect((target.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(false));
-    const call = target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
-    call.click();
-    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
-    await clickButton(target, 'Choose an app to try recording');
+    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
+    await clickButton(target, 'App: Zoom');
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).not.toBeNull());
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).toBeNull());
+
+    await clickButton(target, 'App: Zoom');
     listAudioApps.mockRejectedValueOnce(new Error('system audio recording permission denied'));
     deniedPrivacy.mockReturnValueOnce('systemAudio');
     await clickButton(target, 'Refresh');
-    await vi.waitFor(() => expect(target.textContent).toContain('Retry app audio'));
-    await clickButton(target, 'Retry app audio');
-    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
-    expect(openPrivacySettings).not.toHaveBeenCalled();
-    await clickButton(target, 'Open System Settings');
-    expect(openPrivacySettings).toHaveBeenCalledWith('systemAudio');
+    await vi.waitFor(() => expect(target.textContent).toContain('App audio permission is required or unconfirmed.'));
+    expect(target.textContent).not.toContain('Retry app audio');
+    target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();
+    await vi.waitFor(() => expect(target.textContent).not.toContain('App audio permission is required or unconfirmed.'));
     unmount(app);
     target.remove();
   });

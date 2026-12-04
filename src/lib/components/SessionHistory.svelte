@@ -54,6 +54,8 @@
     sessions; $accessState;
     void setShellMenuState({ selected: view === 'history' && !!selected && canDelete(selected.status), hasNote: view === 'history' && !!selected?.summary && !working(selected.status), recording, recoverable, locked: navigationLocked }).catch(() => {});
   });
+  const shortTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   let groups = $derived.by(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
@@ -252,17 +254,17 @@
     <div class="sidebar">
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
-        <div class="record-entry" class:recording>
+        <div class="record-entry" class:recording class:selected={view === 'record'}>
           <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
             aria-describedby={recording ? 'sidebar-recording-status' : undefined}
             selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
-            <span class="record-dot"><RecordDot size={18} /></span>
+            <span class="record-dot"><RecordDot size={16} /></span>
             <strong>New Recording</strong>
           </SidebarRow>
           {#if recording}<span id="sidebar-recording-status" class="recording-status">Recording · {elapsedText}</span>{/if}
         </div>
         <SidebarRow onclick={(e) => onNavigate('styles', e.currentTarget)} selected={view === 'styles'}>
-          <Doc size={16} /> <strong>Note Styles</strong>
+          <span class="styles-icon"><Doc size={14} /></span> <strong>Note Styles</strong>
         </SidebarRow>
       </nav>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll the history.) -->
@@ -274,7 +276,8 @@
               {#each group.rows as item (item.id)}
                 {@const event = progress[item.id]}
                 {@const title = item.title || new Date(item.createdAt).toLocaleString()}
-                {@const date = new Date(item.createdAt).toLocaleDateString('en-US')}
+                {@const date = (group.label === 'Earlier' ? shortDate : shortTime).format(item.createdAt)}
+                {@const minutes = item.durationMs === null ? null : Math.round(item.durationMs / 60_000)}
                 {@const recoverable = canRecover(item)}
                 {@const writing = working(item.status) && item.status !== 'recording'}
                 {@const name = [title, date, item.status, item.isSample && 'Sample', recoverable && 'Recover', writing && 'Writing…', item.copiedAt !== null && 'Copied', event?.message].filter(Boolean).join(' ')}
@@ -290,17 +293,23 @@
                     selected={view === 'history' && selected?.id === item.id}
                     onclick={(e) => { if (!e.ctrlKey) open(item, e.currentTarget); }}>
                     <span class="row-copy">
-                      <span class="row-title"><strong>{title}</strong>{#if item.isSample}<SampleBadge />{/if}</span>
-                      <time>{date}</time>
-                      {#if recoverable || writing || item.status === 'failed' || event?.message}
+                      <span class="row-title">
+                        <strong>{title}</strong>
+                        {#if item.isSample}<SampleBadge />{/if}
+                        {#if recoverable}<Badge class="recover-badge">Recover</Badge>{/if}
+                      </span>
+                      <span class="row-details">
+                        {#if group.label === 'Earlier' || !title.startsWith('Session at ')}<time>{date}</time>{#if minutes !== null} · {/if}{/if}
+                        {#if minutes !== null}{minutes < 1 ? '<1' : minutes} min{/if}
+                      </span>
+                      {#if writing || (item.status === 'failed' && !recoverable) || event?.message}
                         <span class="row-status">
                           {#if writing}
                             <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
                           {/if}
-                          {#if event?.message || item.status === 'failed'}
+                          {#if event?.message || (item.status === 'failed' && !recoverable)}
                             <span>{event?.message ?? item.status}</span>
                           {/if}
-                          {#if recoverable}<Badge tone="blue">Recover</Badge>{/if}
                         </span>
                       {/if}
                     </span>
@@ -381,7 +390,7 @@
 
 <style>
   /* Fill the window while the shared frame still handles the loading and locked screens. */
-  .shell { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); }
+  .shell { position: absolute; inset: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
   .sidebar-hidden .content { --toolbar-leading-space: 96px; }
   aside {
@@ -390,29 +399,48 @@
     backdrop-filter: blur(16px);
     border-inline-end: 1px solid var(--theme-separator);
   }
-  aside:not([hidden]) { display: grid; grid-template-rows: 52px minmax(0, 1fr); }
+  aside:not([hidden]) { display: grid; grid-template-rows: 38px minmax(0, 1fr); }
   .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
   .content-body.theme-paper { padding: 1rem; }
-  .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 8px; }
-  nav { display: grid; gap: 2px; }
+  .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
+  nav { display: grid; gap: 1px; }
+  .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }
+  .sidebar :global(button.session), nav :global(button) { padding: 5px 9px; border-radius: 8px; }
+  nav strong, .row-title strong { font-weight: 500; }
+  .styles-icon { display: flex; color: var(--theme-accent); }
+  nav :global([aria-current='page'] .styles-icon) { color: inherit; }
   .sessions { flex: 1; overflow-y: auto; min-height: 0; }
   .sidebar-footer { border-top: 1px solid var(--theme-separator); padding-top: 8px; }
   .sidebar-footer :global(.delete-all) { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border-radius: var(--radius-control); }
-  ul { padding: 0; margin: 0 0 10px; list-style: none; }
-  li + li { margin-top: 2px; }
+  .sessions :global(header h2) { padding: 12px 10px 4px; font-size: var(--font-size-caption); font-weight: 600; color: var(--theme-secondary-text); }
+  ul { padding: 0; margin: 0; list-style: none; }
+  li + li { margin-top: 1px; }
   li :global(button.session:disabled) { pointer-events: none; }
   .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .row-title { display: flex; align-items: center; gap: 4px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-copy time, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .row-details, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .row-details:empty { display: none; }
+  .sidebar :global([aria-current='page'] .row-details),
+  .sidebar :global([aria-current='page'] .row-status),
+  .record-entry.selected .recording-status {
+    color: color-mix(in srgb, var(--theme-on-accent) 88%, var(--theme-accent));
+  }
+  .row-title :global(.recover-badge) {
+    color: var(--theme-warning);
+    background: color-mix(in srgb, var(--theme-warning) 16%, var(--theme-surface));
+  }
+  .row-title :global(span:is(.recover-badge, .sample-badge)) { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; }
+  .row-title :global(.sample-badge) { color: var(--theme-secondary-text); background: color-mix(in srgb, var(--theme-text) 8%, var(--theme-surface)); }
   .record-entry { position: relative; }
   .record-entry.recording > :global(button) { padding-bottom: calc(var(--font-size-caption) + 9px); }
   .recording-status { position: absolute; bottom: 5px; inset-inline-start: 35px; pointer-events: none; }
   .row-status, .writing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .record-dot { display: flex; color: var(--theme-record); }
   .writing :global(svg) { width: 13px; height: 13px; }
-  .copied { flex: none; color: var(--theme-text); }
+  .copied { flex: none; color: var(--theme-switch-on); }
+  .sidebar :global([aria-current='page'] .copied) { color: inherit; }
   .context-menu { position: fixed; z-index: 2; min-width: 11rem; padding: 4px; border: 1px solid var(--theme-separator); border-radius: var(--radius-card); background: var(--theme-surface); box-shadow: var(--shadow-popover); }
   article {
     display: flex; flex-direction: column; align-items: center; justify-content: center;

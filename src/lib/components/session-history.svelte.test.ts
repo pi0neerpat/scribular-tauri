@@ -32,6 +32,20 @@ beforeEach(() => {
 
 const row = (id: string, status = 'done') => ({ id, title: id, createdAt: Date.now(), status, durationMs: null, hasAudio: true, snippet: '', interrupted: false, isSample: false, copiedAt: null as number | null });
 
+it('shows the time for recent sessions and a short date for older sessions', async () => {
+  const recent = row('Renamed session');
+  const earlier = new Date(2020, 10, 4, 13, 30);
+  api.listSessions.mockResolvedValue([recent, { ...row('Older session'), createdAt: earlier.getTime(), durationMs: 20_000 }]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  await vi.waitFor(() => expect(target.querySelectorAll('time')).toHaveLength(2));
+  const [recentTime, earlierDate] = target.querySelectorAll('time');
+  expect(recentTime.textContent).toBe(new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(recent.createdAt));
+  expect(earlierDate.textContent).toBe(new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(earlier));
+  expect(earlierDate.parentElement?.textContent).toContain('<1 min');
+  unmount(app);
+});
+
 it('shows the saved copy marker after reopening and clears it when the list changes', async () => {
   api.listSessions.mockResolvedValue([{ ...row('Copied note'), copiedAt: 123 }]);
   const target = document.createElement('div');

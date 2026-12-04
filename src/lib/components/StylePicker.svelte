@@ -35,7 +35,7 @@
   </details>
 {:else}
   <label>
-    {label}
+    <span>{label}</span>
     <select value={selectedId} {disabled} onchange={(e) => onSelect(e.currentTarget.value)}>
       {#if !shown.some((p) => p.id === selectedId)}
         <option value={selectedId ?? ''} disabled>{selected?.name ?? 'Choose a style'}</option>

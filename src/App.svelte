@@ -408,14 +408,16 @@
       {:else if gate === 'open'}
         <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
           {#snippet toolbar()}
-            <div class="main-toolbar">
-              <Toolbar label="Main window">
-                <div class="toolbar-title" data-tauri-drag-region>
-                  {#if view === 'styles'}<h1 data-tauri-drag-region>Note Styles</h1>{/if}
-                </div>
-                <TrialBadge onclick={openLicense} />
-              </Toolbar>
-            </div>
+            {#if view !== 'record'}
+              <div class="main-toolbar">
+                <Toolbar label="Main window">
+                  <div class="toolbar-title" data-tauri-drag-region>
+                    {#if view === 'styles'}<h1 data-tauri-drag-region>Note Styles</h1>{/if}
+                  </div>
+                  <TrialBadge onclick={openLicense} />
+                </Toolbar>
+              </div>
+            {/if}
             {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
@@ -430,7 +432,9 @@
               active={view === 'record'}
               onEnterLicense={openLicense}
               onStopped={(id) => go('history', undefined, () => history?.openSession(id))}
-            />
+            >
+              {#snippet toolbarTrailing()}<TrialBadge onclick={openLicense} />{/snippet}
+            </RecordView>
           </div>
           {#if view === 'styles'}<NoteStyles bind:this={noteStyles} />{/if}
         </SessionHistory>
@@ -473,5 +477,5 @@
   .frame-content > .theme-paper { padding: .5rem 1rem; }
   .main-toolbar :global([role="toolbar"]) { padding-inline-start: var(--toolbar-leading-space, 12px); }
   .toolbar-title { flex: 1; align-self: stretch; display: flex; align-items: center; }
-  .toolbar-title h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
+  .toolbar-title h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--theme-heading); }
 </style>

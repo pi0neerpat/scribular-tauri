@@ -98,6 +98,8 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 
 `theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal deadline is 10 seconds.
 
+`launch-with-env "SCRIBULAR_UITEST_APP_AUDIO_PERMISSION=denied"` simulates denied app audio access in a debug build. It leaves macOS privacy settings alone and exercises the sheet and app picker in the running app.
+
 The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that device with `ffmpeg -f avfoundation -list_devices true -i ""` if screen capture does not start. Keychain typing and the Accessibility labels still need verification in a live desktop session after a rebuild.
 
 ## Script commands
@@ -129,6 +131,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s` | Wait for an exact, enabled button in the named scope and immediately send the key without the extra wait after `expect`. Use `pace 0s` when driving a transient state. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
+| `expect-in-window-bounds "label" [timeout 5s]` | Wait until the exact accessible element fits entirely inside its window. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
 | `wait-for-app-exit [timeout 15s]` | After `quit`, wait for macOS to remove Scribular from its running-app list before touching fixture files. |
