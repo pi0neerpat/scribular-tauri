@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import type { SessionProgress } from '../types/SessionProgress';
 import type { Session } from '../types/Session';
 import type { SessionLevel } from '../types/SessionLevel';
@@ -160,6 +160,49 @@ describe('recording speaker-count prompt', () => {
     unmount(app);
     target.remove();
   });
+  it('keeps a helper timeout visible after permission polling and retries the helper', async () => {
+    listAudioApps.mockRejectedValueOnce('AudioCapCLI list timed out');
+    const { target, app } = await renderRecordView();
+    await vi.waitFor(() => expect(target.querySelector('input:enabled[value="onCall"]')).not.toBeNull());
+    target.querySelector<HTMLInputElement>('input[value="onCall"]')!.click();
+    const sheet = await vi.waitFor(() => {
+      const dialog = target.querySelector<HTMLElement>('[aria-label="App audio access"]');
+      expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain('AudioCapCLI list timed out');
+      return dialog!;
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(systemAudioPermissionStatus).toHaveBeenCalledTimes(2));
+    expect(sheet.textContent).toContain('AudioCapCLI list timed out');
+    expect(sheet.textContent).not.toContain('Waiting for you to turn it on');
+    await clickButton(sheet, 'Retry');
+    await vi.waitFor(() => expect(sheet.textContent).toContain('App audio access: Granted'));
+    expect(sheet.querySelector('[role="alert"]')).toBeNull();
+    expect(listAudioApps.mock.calls).toEqual([[true], [true]]);
+    unmount(app);
+    target.remove();
+  });
+
+  it('ignores an old helper failure after leaving and reopening the sheet', async () => {
+    let rejectOldRequest!: (message: string) => void;
+    listAudioApps.mockReturnValueOnce(new Promise<never>((_, reject) => { rejectOldRequest = reject; }));
+    const { target, app } = await renderRecordView();
+    await vi.waitFor(() => expect(target.querySelector('input:enabled[value="onCall"]')).not.toBeNull());
+    const call = target.querySelector<HTMLInputElement>('input[value="onCall"]')!;
+    call.click();
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
+    await clickButton(target, 'Not Now');
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).toBeNull());
+    listAudioApps.mockRejectedValueOnce('system audio recording permission denied');
+    deniedPrivacy.mockReturnValueOnce('systemAudio');
+    call.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Permission unconfirmed'));
+    rejectOldRequest('Stale helper timeout');
+    await tick();
+    expect(target.textContent).not.toContain('Stale helper timeout');
+    unmount(app);
+    target.remove();
+  });
+
   it('clears a transient permission-status read error on retry', async () => {
     systemAudioPermissionStatus.mockRejectedValueOnce(new Error('status unavailable'));
     const { target, app } = await renderRecordView();

@@ -139,6 +139,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `pause 3s` | Pause for reading without changing the configured action pace. |
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |
 | `<step> timeout 300s` | End a `launch`, `click`, `pick-app`, `expect`, `expect-not`, `expect-clipboard-matches`, `expect-status-item`, `expect-notification` or `close-window` step with this to retry it for that long instead of the default 10s (e.g. while a model downloads). `pick-app` reports the last failure and attempt count if it times out. |
+| `expect-in-window-bounds` step `timeout 30s` | Override the default 10s while waiting for the element to fit inside its window. |
 | `launch-with-env`, `launch-with-license-checks`, `click-child`, `expect-disabled` or `expect-playhead` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
 | `press`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled control or verified input. |
 | `drop-file`, `paste-file-path`, `type-file-path` step `timeout 30s` | Override the retry window for transient focus or Finder delays. |

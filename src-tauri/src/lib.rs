@@ -380,9 +380,6 @@ pub fn run() {
                 );
             }
             let store = Arc::new(opened?);
-            if let Ok(appearance) = store.appearance() {
-                commands::apply_native_appearance(app.handle(), &appearance);
-            }
             store.seed_samples_if_needed()?;
             let panic_pending = log_dir.join("panic.pending");
             if panic_pending.exists() {

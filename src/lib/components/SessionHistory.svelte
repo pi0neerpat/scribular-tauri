@@ -302,12 +302,12 @@
                         {#if group.label === 'Earlier' || !title.startsWith('Session at ')}<time>{date}</time>{#if minutes !== null} · {/if}{/if}
                         {#if minutes !== null}{minutes < 1 ? '<1' : minutes} min{/if}
                       </span>
-                      {#if writing || (item.status === 'failed' && !recoverable) || event?.message}
+                      {#if writing || item.status === 'failed' || event?.message}
                         <span class="row-status">
                           {#if writing}
                             <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
                           {/if}
-                          {#if event?.message || (item.status === 'failed' && !recoverable)}
+                          {#if event?.message || item.status === 'failed'}
                             <span>{event?.message ?? item.status}</span>
                           {/if}
                         </span>

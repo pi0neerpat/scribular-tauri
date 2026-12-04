@@ -235,6 +235,8 @@ it('opens an interrupted session on its Recover page (R16)', async () => {
   const target = document.createElement('div');
   const app = mount(SessionHistory, { target, props: { view: 'history', onNavigate: (_view: unknown, _opener: unknown, action?: () => void) => action?.() } });
   await vi.waitFor(() => expect(target.querySelector('.session')).not.toBeNull());
+  expect(target.querySelector('.session')?.textContent).toContain('Recover');
+  expect(target.querySelector('.session .row-status')?.textContent).toContain('failed');
   (target.querySelector('.session') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(target.querySelector('[aria-label="Recover recording"]')).not.toBeNull());
   expect(target.textContent).toContain('This recording stopped unexpectedly.');

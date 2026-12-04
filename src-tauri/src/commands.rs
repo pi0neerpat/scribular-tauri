@@ -1634,25 +1634,8 @@ pub fn set_appearance(
     appearance: Appearance,
 ) -> Result<Appearance, String> {
     let saved = backgrounds.save(&store, &appearance)?;
-    apply_native_appearance(&app, &saved);
     let _ = app.emit(APPEARANCE_CHANGED_EVENT, &saved);
     Ok(saved)
-}
-
-pub(crate) fn apply_native_appearance(app: &AppHandle, appearance: &Appearance) {
-    let mode = match appearance.selected {
-        Selection::ScribularV1 => Mode::Dark,
-        Selection::MyTheme => appearance
-            .my_theme
-            .as_ref()
-            .map_or(Mode::Automatic, |theme| theme.values.mode),
-        _ => appearance.mode,
-    };
-    app.set_theme(match mode {
-        Mode::Light => Some(tauri::Theme::Light),
-        Mode::Dark => Some(tauri::Theme::Dark),
-        Mode::Automatic => None,
-    });
 }
 
 /// Largest reported width and height across connected displays (taken
@@ -1684,7 +1667,6 @@ async fn import_picture(
     })
     .await
     .map_err(|_| crate::backgrounds::SAVE_FAILED.to_string())??;
-    apply_native_appearance(&app, &saved);
     let _ = app.emit(APPEARANCE_CHANGED_EVENT, &saved);
     Ok(saved)
 }

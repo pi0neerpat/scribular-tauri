@@ -142,6 +142,7 @@
   let explainerError = $state<string | null>(null);
   let permissionStatus = $state<SystemAudioPermissionStatus>('unknown');
   let statusError = $state<string | null>(null);
+  let helperError = $state<string | null>(null);
   let apps = $state<string[]>([]);
   let level = $state<Partial<Record<'mic' | 'system', SessionLevel>>>({});
   let capture = $state<RecordingState | null>(null);
@@ -319,8 +320,11 @@
   }
 
   async function showCallExplainer() {
-    firstCall = true;
-    permissionStatus = 'unknown';
+    if (!firstCall) {
+      firstCall = true;
+      permissionStatus = 'unknown';
+      statusError = helperError = null;
+    }
     if (!explainerShown) {
       try {
         await markAppAudioExplainerShown();
@@ -470,11 +474,7 @@
           source = next;
           void showCallExplainer();
           // Listing apps asks the bundled helper to request native audio access.
-          const access = refreshApps(false, true);
-          const request = appRequest;
-          void access.then((result) => {
-            if (request === appRequest && firstCall && result === 'granted') permissionStatus = 'granted';
-          });
+          void refreshApps(false, true);
           return;
         }
         const access = await refreshApps();
@@ -549,14 +549,22 @@
       const listed = await listAudioApps(promptForPermission);
       if (request === appRequest) {
         apps = [...new Set(listed.map((app) => app.name))];
+        if (promptForPermission && firstCall && active) {
+          permissionStatus = 'granted';
+          helperError = null;
+        }
         if (reportError && pickerOpen) denied = error = null;
       }
       return 'granted';
     } catch (e) {
-      const pane = deniedPrivacy(String(e));
-      if (request === appRequest && reportError && pickerOpen) {
-        denied = pane;
-        error = String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      const pane = deniedPrivacy(message);
+      if (request === appRequest) {
+        if (promptForPermission && firstCall && active) helperError = pane === 'systemAudio' ? null : message;
+        if (reportError && pickerOpen) {
+          denied = pane;
+          error = message;
+        }
       }
       return pane;
     }
@@ -765,7 +773,7 @@
 </section>
 
 {#if firstCall}
-  <Sheet class="app-audio-sheet theme-dialog" label="App audio access" open={firstCall} onCancel={() => void notNow()}>
+  <Sheet class="app-audio-sheet" label="App audio access" open={firstCall} onCancel={() => void notNow()}>
     <Card>
       <div class="settings-preview" aria-hidden="true" inert>
         <strong>System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording</strong>
@@ -779,15 +787,15 @@
       {#if callPermissionStatus === 'granted'}
         <span class="permission-tick" aria-hidden="true">✓</span>
         <span role="status">App audio access: Granted</span>
-      {:else}
+      {:else if !helperError}
         <span aria-hidden="true"><Spinner label="Waiting for you to turn it on…" /></span>
         <span role="status">Waiting for you to turn it on… <span class="sr-only">Permission unconfirmed — check System Settings or try recording.</span></span>
       {/if}
     </p>
-    {#if explainerError || statusError}
+    {#if explainerError || helperError || statusError}
       <Callout tone="error" role="alert">
-        {explainerError ?? statusError}
-        <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
+        {explainerError ?? helperError ?? statusError}
+        <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : helperError ? () => refreshApps(false, true) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
       </Callout>
     {/if}
     {#if selectedApp}
@@ -927,7 +935,6 @@
   .picker-footer { display: flex; justify-content: space-between; border-block-start: 1px solid var(--theme-separator); }
   .idle :global(.closed-app) { max-width: 36ch; text-align: start; }
   @container (max-width: 520px) {
-    .picker-anchor :global(.picker-popover) { inset-inline-start: 50%; translate: -50% 0; }
     .picker-anchor :global(.picker-popover)::before { inset-inline-start: calc(50% - 4px); }
   }
 

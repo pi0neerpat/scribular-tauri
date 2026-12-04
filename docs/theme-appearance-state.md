@@ -33,7 +33,7 @@ Shipped in PR #49 (PR1 of the theme work). Spec: `plans/2026-11-16-theme-spec.md
   - Scribular V1: always dark (the global mode is ignored and `modeEditable` is false), blue accent resolved to `#057dcd`, no tint, Stars background with motion; dark tint `#000000`, text `#e8eef1`.
   - Sage: follows the global mode, green accent resolved to `#59a682` (dark) or `#467c63` (light), Sage tint, no background.
   - My Theme: uses its own `values`, including its own mode. It keeps its `origin` palette for the V1 and Sage accent, tint, and text tweaks above.
-  - Automatic mode follows the Mac's dark setting. The system accent comes from the CSS `AccentColor`. Tints change only the surface color; text and the record color (`#e53935`) do not change.
+  - Automatic mode follows the Mac's dark setting. The system accent comes from the CSS `AccentColor`. Tints change only the surface color; text and the record color (`#ff3b30`) do not change.
 - **My Theme helpers** (`src/lib/appearance.ts`):
   - `selectPreset` switches the selection and never discards `myTheme`. Selecting `myTheme` with none saved is a no-op.
   - `customize(state, preset, replaceConfirmed)` copies a preset into My Theme. If My Theme already exists and replacement is not confirmed, state is unchanged.
