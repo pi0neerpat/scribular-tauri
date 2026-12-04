@@ -4,6 +4,9 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
 click "Note Styles"
 click "Use a Sample Note" timeout 300s
 click "DAP"

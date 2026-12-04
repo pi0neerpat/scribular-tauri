@@ -3,11 +3,12 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
 # Note styles moved from Settings to the main window's Note Styles view.
 click "Note Styles"
 expect "Note styles"
-# wait for the first-run section to go (speech model re-downloads each run) so it cannot shift the layout mid-click
-expect-not "Getting Scribular ready" timeout 300s
 click "New Blank Style"
 click "Name" index 2
 # Let the Name field take focus; the first keystroke can drop otherwise.
