@@ -7,9 +7,9 @@ click "Continue"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-press "Settings" in "More"
+key cmd+,
 press "Recording" in "Settings categories"
-click "On" index 1 in "Audio recording"
+click "Keep audio after the transcript is ready" in "Recording preferences"
 expect "Recordings are removed with the session if you delete it."
 close-window
 expect-not "Recording settings"

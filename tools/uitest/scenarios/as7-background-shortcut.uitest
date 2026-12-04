@@ -55,7 +55,7 @@ key escape
 key cmd+,
 expect "Keyboard Shortcuts" timeout 60s
 click "Keyboard Shortcuts"
-click "Start/stop recording" index 3
+click "Start/stop recording"
 expect "Press a shortcut…"
 key ctrl+option+cmd+t
 expect "Active: ⌃⌥⌘T" timeout 30s
