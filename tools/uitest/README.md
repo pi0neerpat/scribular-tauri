@@ -161,6 +161,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `dock click "Scribular"` | Press the unique matching Dock item. |
 | `expect-dock-item "Scribular"` / `expect-no-dock-item "Scribular"` | Wait for the exact title to appear or disappear in the Dock Accessibility tree. Accepts a step timeout. |
 | `expect-checked "Show summarization complete alert"` | Wait for the named checkbox to be checked and enabled. Accepts a step timeout. |
+| `expect-unchecked "Enable background shortcut"` | Wait for the named checkbox to be unchecked and enabled. Accepts a step timeout. |
 
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
 

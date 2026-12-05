@@ -89,8 +89,9 @@
       captureRequest = setShortcutCapture(true);
       const current = await captureRequest;
       if (!focused || !mounted) { await setShortcutCapture(false); return; }
-      shortcutState = current; capturing = true; error = '';
-      retrySettings = null;
+      shortcutState = current;
+      capturing = true;
+      if (!retrySettings) error = '';
     } catch (e) { if (mounted) error = String(e); }
     finally { captureRequest = null; }
   }

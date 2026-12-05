@@ -38,10 +38,12 @@ it('displays the native Settings, Help, and navigation shortcuts as Mac glyphs',
   });
 });
 
-it('returns the switch to off and retries the attempted setting when macOS rejects enabling it', async () => {
+it.each(['Escape', 'blur'])('keeps the switch off and retries the attempted setting after capture ends with %s', async (cancel) => {
   const settings = { globalShortcutsEnabled: false, toggleRecording: 'Ctrl+Alt+F21' };
   const rejection = 'macOS could not register that shortcut. Try another key.';
-  shortcutRegistrationState.mockResolvedValueOnce({ settings, activeChord: null, error: null });
+  const disabledState = { settings, activeChord: null, error: null };
+  shortcutRegistrationState.mockResolvedValueOnce(disabledState);
+  setShortcutCapture.mockResolvedValueOnce(disabledState).mockResolvedValueOnce(disabledState);
   setShortcutSettings.mockRejectedValueOnce(rejection);
   target = document.body.appendChild(document.createElement('div'));
   app = mount(ShortcutsSettings, { target });
@@ -54,6 +56,15 @@ it('returns the switch to off and retries the attempted setting when macOS rejec
   await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(rejection));
   expect(checkbox.checked).toBe(false);
   expect(checkbox.disabled).toBe(false);
+  const chooseAnother = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Choose Another')!;
+  chooseAnother.click();
+  const field = target.querySelector<HTMLButtonElement>('#toggle-recording-shortcut')!;
+  await vi.waitFor(() => expect(field.getAttribute('aria-label')).toBe('Press a shortcut…'));
+  if (cancel === 'blur') field.blur();
+  else field.dispatchEvent(new KeyboardEvent('keydown', { key: cancel, bubbles: true }));
+  await vi.waitFor(() => expect(setShortcutCapture).toHaveBeenCalledWith(false));
+  await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent ?? '').toContain(rejection));
+  expect(checkbox.checked).toBe(false);
   const retry = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Retry')!;
   retry.click();
   await vi.waitFor(() => expect(checkbox.checked).toBe(true));

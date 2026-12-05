@@ -65,6 +65,14 @@ final class AXDriver: Driver {
                 throw .retryable("\"\(label)\" is not an enabled, checked checkbox")
             }
             return nil
+        case .expectUnchecked(let label):
+            let element = try resolve(label, index: nil, within: nil)
+            guard attribute(element, kAXRoleAttribute) as? String == kAXCheckBoxRole,
+                  attribute(element, kAXEnabledAttribute) as? Bool == true,
+                  (attribute(element, kAXValueAttribute) as? NSNumber)?.intValue == 0 else {
+                throw .retryable("\"\(label)\" is not an enabled, unchecked checkbox")
+            }
+            return nil
         case .expectSlider(let label, let comparison, let expected):
             let sliders = allElements().filter { matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXSliderRole }
             guard sliders.count == 1, let value = attribute(sliders[0], kAXValueAttribute) else {
