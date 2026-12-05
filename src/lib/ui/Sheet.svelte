@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { label, labelledBy, open, onCancel, alert = false, children }: {
-    open: boolean; onCancel: () => void; alert?: boolean; children: Snippet;
+  let { label, labelledBy, open, onCancel, alert = false, class: extra, children }: {
+    open: boolean; onCancel: () => void; alert?: boolean; class?: string; children: Snippet;
   } & ({ label: string; labelledBy?: string } | { label?: string; labelledBy: string }) = $props();
   let dialog: HTMLDialogElement;
 
@@ -14,7 +14,7 @@
   });
 </script>
 
-<dialog data-system-dialog bind:this={dialog} role={alert ? 'alertdialog' : 'dialog'} aria-label={label} aria-labelledby={labelledBy} aria-modal="true"
+<dialog class={extra} data-system-dialog bind:this={dialog} role={alert ? 'alertdialog' : 'dialog'} aria-label={label} aria-labelledby={labelledBy} aria-modal="true"
   oncancel={(event) => { event.preventDefault(); onCancel(); }}>
   {#if open}{@render children()}{/if}
 </dialog>

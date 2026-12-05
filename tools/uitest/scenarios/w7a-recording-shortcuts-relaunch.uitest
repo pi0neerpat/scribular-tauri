@@ -1,0 +1,47 @@
+# W7a: keep the Recording preference across relaunch, then recover from shortcut rejection.
+launch-with-unavailable-hotkey
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Search sessions" timeout 120s
+key cmd+,
+expect "Scribular Settings"
+click "Recording" in "Settings categories"
+expect "Existing recordings are deleted on their own schedule."
+click "Keep audio after the transcript is ready" in "Recording preferences"
+expect-checked "Keep audio after the transcript is ready"
+expect "Stored encrypted on this Mac and deleted after 7 days."
+key cmd+w
+expect-not "Scribular Settings"
+key cmd+,
+expect "Scribular Settings"
+click "Recording" in "Settings categories"
+expect-checked "Keep audio after the transcript is ready"
+quit
+
+launch-with-unavailable-hotkey
+expect "Search sessions" timeout 120s
+expect-not "Continue"
+key cmd+,
+expect "Scribular Settings"
+click "Recording" in "Settings categories"
+expect-checked "Keep audio after the transcript is ready"
+click "Keyboard Shortcuts" in "Settings categories"
+click "Enable background shortcut"
+expect "macOS could not register that shortcut. Try another key."
+expect-unchecked "Enable background shortcut"
+click "Choose Another"
+expect "Press a shortcut…"
+key escape
+expect "macOS could not register that shortcut. Try another key."
+press "Retry" in-window "Scribular Settings"
+expect "macOS could not register that shortcut. Try another key."
+expect-unchecked "Enable background shortcut"
+click "Choose Another"
+expect "Press a shortcut…"
+key ctrl+option+cmd+t
+expect-disabled "Start/stop recording"
+press "Enable background shortcut" in-window "Scribular Settings"
+expect "Active: ⌃⌥⌘T" timeout 30s
+expect-checked "Enable background shortcut"
+quit

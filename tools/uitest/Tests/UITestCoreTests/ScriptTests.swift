@@ -248,6 +248,13 @@ import Testing
     #expect(throws: ScriptError.self) { try parseScript(#"expect-checked """#) }
 }
 
+@Test func parsesUncheckedCheckboxAssertion() throws {
+    let steps = try parseScript(#"expect-unchecked "Enable background shortcut" timeout 5s"#)
+    #expect(steps.first?.command == .expectUnchecked("Enable background shortcut"))
+    #expect(steps.first?.timeout == 5)
+    #expect(throws: ScriptError.self) { try parseScript(#"expect-unchecked """#) }
+}
+
 @Test func parsesClaimHotkey() throws {
     let steps = try parseScript("claim-hotkey ctrl+option+cmd+r")
     #expect(steps.map(\.command) == [.claimHotkey(KeyCombo(modifiers: [.ctrl, .option, .cmd], key: "r"))])
