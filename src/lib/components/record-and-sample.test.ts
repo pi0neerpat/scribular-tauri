@@ -39,7 +39,7 @@ describe('recording and sample components', () => {
     const { body } = render(PermissionNotice, { props: { pane } });
     expect(body).toContain('role="alert"');
     expect(body).toContain('Microphone access is off.');
-    expect(body).toContain('Open System Settings');
+    expect(body).toContain('Open Microphone Settings');
   });
 
   it('keeps Start recording disabled until the speech model is ready', () => {

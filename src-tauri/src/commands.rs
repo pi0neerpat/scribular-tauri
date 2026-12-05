@@ -269,6 +269,11 @@ pub fn mark_app_audio_explainer_shown(store: State<Arc<Store>>) -> Result<(), St
 }
 
 #[tauri::command]
+pub fn microphone_permission_blocked() -> bool {
+    crate::audio::mic::permission_blocked()
+}
+
+#[tauri::command]
 pub fn system_audio_permission_status() -> SystemAudioPermissionStatus {
     #[cfg(debug_assertions)]
     if uitest_app_audio_denied() {
@@ -1370,6 +1375,26 @@ pub fn quit_app(app: AppHandle) {
 pub(crate) fn request_quit_confirmation(app: &AppHandle, restart_for_update: bool) {
     if let Some(window) = crate::shell::show_main(app) {
         let _ = window.emit(QUIT_REQUESTED_EVENT, restart_for_update);
+    }
+}
+
+#[tauri::command]
+pub async fn show_quit_alert(app: AppHandle) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(crate::shell::native_choice(
+            app,
+            "Work is in progress",
+            || Ok(Some("Quitting will interrupt the work in progress. Scribular will keep what it has recorded so far.".into())),
+            ["Cancel", "Quit"],
+            true,
+        )
+        .await? == Some(true))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Native alerts require macOS".into())
     }
 }
 

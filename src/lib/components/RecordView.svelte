@@ -13,6 +13,7 @@
     listAudioApps,
     getOnboardingState,
     markAppAudioExplainerShown,
+    microphonePermissionBlocked,
     systemAudioPermissionStatus,
     openPrivacySettings,
     recordingState,
@@ -100,7 +101,7 @@
   export function toggleRecording() {
     if (busy || askSpeakerCount) return;
     if (recording) void stop();
-    else if (denied !== 'microphone' && (source.location !== 'onCall' || source.targetApp) && allows($accessState)) void start();
+    else if (!microphoneBlocked && (source.location !== 'onCall' || source.targetApp) && allows($accessState)) void start();
   }
   export function toggleRecordingPause() {
     if (recording && !busy && !askSpeakerCount) void togglePause();
@@ -128,6 +129,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let denied = $state<Privacy | null>(null);
+  let microphoneBlockedBySystem = $state(false);
+  let microphoneBlocked = $derived(microphoneBlockedBySystem || denied === 'microphone');
   let startedAt = $state(0);
   // Two sources show speaker labels.
   let labeled = $state(false);
@@ -219,6 +222,21 @@
     ? (capture.status === 'paused' ? capture.activeElapsedMs : (level.mic?.activeElapsedMs ?? capture.activeElapsedMs))
     : Math.max(0, now - startedAt));
   let elapsed = $derived(Math.floor(elapsedMs / 1000));
+
+  $effect(() => {
+    if (!active || recording) return;
+    let request = 0;
+    const refresh = async () => {
+      const latest = ++request;
+      const blocked = await microphonePermissionBlocked().catch(() => undefined);
+      if (latest !== request || typeof blocked !== 'boolean') return;
+      microphoneBlockedBySystem = blocked;
+      if (!blocked && denied === 'microphone') denied = error = null;
+    };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => { request++; window.removeEventListener('focus', refresh); };
+  });
 
   $effect(() => {
     if (!active || !sourceReady || changingSource || recording || source.location !== 'onCall' || firstCall || pickerOpen) return;
@@ -578,6 +596,11 @@
     } catch (e) { explainerError = String(e); }
   }
 
+  function chooseCallApp() {
+    firstCall = false;
+    void openPicker();
+  }
+
   async function chooseApp(name: string) {
     if (busy) return;
     const next = { location: 'onCall' as const, targetApp: name };
@@ -674,11 +697,11 @@
   {:else}
     <LicenseGate access={$accessState} onEnter={onEnterLicense} />
     <div class="idle">
-      <div class="record-ring" class:verifying={speech?.state === 'verifying' && !modelFailure} style:--speech-progress={`${speechPercent}%`}>
+      <div class="record-ring" class:verifying={speech?.state === 'verifying' && !modelFailure}>
         {#if !speechReady && !modelFailure}
           <div class="progress-ring" aria-hidden="true"><Ring label="Speech model progress" value={speech?.state === 'verifying' ? 28 : speechPercent} /></div>
         {/if}
-        <button class="disc start-button" aria-label="Start recording" title="Click to record, or press ⌘R" aria-describedby={speechReady ? undefined : modelStatusId} onclick={() => void start()} disabled={busy || changingSource || !sourceReady || denied === 'microphone' || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
+        <button class="disc start-button" aria-label="Start recording" title="Click to record, or press ⌘R" aria-describedby={speechReady ? undefined : modelStatusId} onclick={() => void start()} disabled={busy || changingSource || !sourceReady || microphoneBlocked || (source.location === 'onCall' && !source.targetApp) || !speechReady || !allows($accessState)}>
           <RecordDot size={90} />
           <span class="sr-only" aria-hidden="true">Start recording</span>
         </button>
@@ -755,7 +778,7 @@
   {/if}
 
   <div class="record-notices" inert={askSpeakerCount}>
-    {#if denied === 'microphone'}
+    {#if !recording && microphoneBlocked}
       <PermissionNotice pane="microphone" />
     {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
       <PermissionNotice pane="systemAudio" />
@@ -798,16 +821,22 @@
         <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : helperError ? () => refreshApps(false, true) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
       </Callout>
     {/if}
-    {#if selectedApp}
-      <Button variant="link" disabled={!explainerShown} onclick={continueWithApp}>
-        {callPermissionStatus === 'granted' ? 'Continue with selected app' : 'Try recording'}
-      </Button>
+    {#if callPermissionStatus !== 'granted'}
+      {#if selectedApp}
+        <Button variant="link" disabled={!explainerShown} onclick={continueWithApp}>Try recording</Button>
+      {:else}
+        <Button variant="link" disabled={!explainerShown} onclick={chooseCallApp}>Choose an app to try recording</Button>
+      {/if}
     {:else}
-      <Button variant="link" disabled={!explainerShown} onclick={() => { firstCall = false; void openPicker(); }}>Choose an app to try recording</Button>
+      <p aria-hidden="true">Choose an app to try recording</p>
     {/if}
     <div class="sheet-actions">
       <Button onclick={notNow}>Not Now</Button>
-      <Button variant="primary" disabled={!explainerShown} onclick={openCallSettings}>Open System Settings</Button>
+      {#if callPermissionStatus === 'granted'}
+        <Button variant="primary" aria-label="Choose an app to try recording" disabled={!explainerShown} onclick={chooseCallApp}>Choose an app</Button>
+      {:else}
+        <Button variant="primary" disabled={!explainerShown} onclick={openCallSettings}>Open System Settings</Button>
+      {/if}
     </div>
   </Sheet>
 {/if}
@@ -859,7 +888,8 @@
   .style-note { margin-block-start: 12px; }
   .style-note strong { color: var(--theme-text); }
 
-  .record-ring { position: relative; display: grid; place-items: center; }
+  .record-ring { display: grid; place-items: center; }
+  .record-ring > * { grid-area: 1 / 1; }
   .disc {
     display: grid;
     place-items: center;
@@ -875,9 +905,9 @@
   .disc:not(:disabled):active { transform: scale(.96); }
   .start-button { width: 88px; height: 88px; border-width: 0.5px; }
   .start-button:disabled { color: var(--theme-separator); }
-  .progress-ring { position: absolute; inset: 0; pointer-events: none; }
-  .progress-ring :global(svg) { display: block; width: 100%; height: 100%; overflow: visible; stroke-width: .65; }
-  .progress-ring :global(circle) { transform-box: view-box; transform-origin: center; scale: 1.29; stroke-linecap: round; }
+  .progress-ring { pointer-events: none; }
+  .progress-ring :global(svg) { display: block; width: 128px; height: 128px; stroke-width: .65; }
+  .progress-ring :global(circle) { stroke-linecap: round; }
   .verifying .progress-ring { animation: ring-turn 1.1s linear infinite; }
   @keyframes ring-turn { to { rotate: 360deg; } }
   @media (prefers-reduced-motion: reduce) { .verifying .progress-ring { animation: none; } }

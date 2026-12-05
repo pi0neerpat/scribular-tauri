@@ -11,6 +11,7 @@ const getRecordingSettings = vi.fn();
 const getRecordingSource = vi.fn();
 const getOnboardingState = vi.fn();
 const markAppAudioExplainerShown = vi.fn();
+const microphonePermissionBlocked = vi.fn();
 const systemAudioPermissionStatus = vi.fn();
 const openPrivacySettings = vi.fn();
 const setRecordingSource = vi.fn();
@@ -34,7 +35,7 @@ let emitTranscriptWaiting: ((state: { sessionId: string; waiting: boolean }) => 
 vi.mock('../api', () => ({
   accessDenied: () => null, cancelJob, cancelTrayStart: vi.fn(async () => {}), currentRecording, deniedPrivacy, getRecordingSettings, getSession,
   getRecordingSource, setRecordingSource, getOnboardingState, markAppAudioExplainerShown,
-  systemAudioPermissionStatus, recordingState, onRecordingState, onSessionLevels,
+  microphonePermissionBlocked, systemAudioPermissionStatus, recordingState, onRecordingState, onSessionLevels,
   listAudioApps, openPrivacySettings, pauseRecording: vi.fn(), resumeRecording: vi.fn(),
   onSessionProgress, onSessionTranscriptWaiting, onSessionSegments, startRecording, stopRecording,
   getPromptList: vi.fn(() => new Promise(() => {})), listSummaryModels: vi.fn(async () => []), setActivePrompt: vi.fn(),
@@ -58,6 +59,7 @@ beforeEach(() => {
   getRecordingSource.mockResolvedValue({ location: 'inRoom', targetApp: null });
   getOnboardingState.mockResolvedValue({ completed: true, appAudioExplainerShown: false, firstNoteTipDismissed: false });
   markAppAudioExplainerShown.mockResolvedValue(undefined);
+  microphonePermissionBlocked.mockResolvedValue(false);
   systemAudioPermissionStatus.mockResolvedValue('unknown');
   openPrivacySettings.mockResolvedValue(undefined);
   recordingState.mockResolvedValue(null);
@@ -150,12 +152,17 @@ describe('recording speaker-count prompt', () => {
     unmount(second.app);
     second.target.remove();
   });
-  it('reports a macOS grant without starting capture', async () => {
+  it('makes the app picker the primary action once macOS grants access', async () => {
     systemAudioPermissionStatus.mockResolvedValue('granted');
     const { target, app } = await renderRecordView();
     await vi.waitFor(() => expect((target.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(false));
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
     await vi.waitFor(() => expect(target.textContent).toContain('App audio access: Granted'));
+    const primary = target.querySelector<HTMLButtonElement>('.sheet-actions button:last-child')!;
+    expect(primary.textContent?.trim()).toBe('Choose an app');
+    primary.click();
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).not.toBeNull());
+    expect(target.querySelector('[aria-label="App audio access"]')).toBeNull();
     expect(startRecording).not.toHaveBeenCalled();
     unmount(app);
     target.remove();
@@ -281,6 +288,23 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('Microphone access is off.'));
     expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(target.textContent).not.toContain('microphone permission denied');
+    unmount(app);
+    target.remove();
+  });
+  it('shows a blocked microphone on launch and checks again on return from Settings', async () => {
+    microphonePermissionBlocked.mockResolvedValue(true);
+    const { target, app } = await renderRecordView();
+    const start = target.querySelector<HTMLButtonElement>('button[aria-label="Start recording"]')!;
+    await vi.waitFor(() => expect(target.textContent).toContain('Microphone access is off.'));
+    expect(start.disabled).toBe(true);
+    await clickButton(target, 'Open Microphone Settings');
+    expect(openPrivacySettings).toHaveBeenCalledExactlyOnceWith('microphone');
+    expect(startRecording).not.toHaveBeenCalled();
+
+    microphonePermissionBlocked.mockResolvedValue(false);
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(start.disabled).toBe(false));
+    expect(target.textContent).not.toContain('Microphone access is off.');
     unmount(app);
     target.remove();
   });

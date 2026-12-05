@@ -6,7 +6,7 @@
   let { pane }: { pane: Privacy } = $props();
 </script>
 
-<Callout role="alert" tone={pane === 'microphone' ? 'error' : 'warning'}>
+<Callout role="alert" tone="warning">
   {pane === 'microphone' ? 'Microphone access is off.' : 'App audio permission is required or unconfirmed.'}
-  <Button onclick={() => openPrivacySettings(pane)}>{pane === 'systemAudio' ? 'Reopen System Audio Settings' : 'Open System Settings'}</Button>
+  <Button onclick={() => openPrivacySettings(pane)}>{pane === 'systemAudio' ? 'Reopen System Audio Settings' : 'Open Microphone Settings'}</Button>
 </Callout>

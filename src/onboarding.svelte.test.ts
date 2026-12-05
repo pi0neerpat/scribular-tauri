@@ -232,8 +232,12 @@ describe('AS1 welcome on first launch', () => {
     expect(consent).toBe('off');
   });
 
-  it('keeps the welcome in front of a tray start and lets quit confirmation take focus', async () => {
+  it.each([false, true])('suspends welcome while the native quit alert is open (confirm=%s)', async (confirm) => {
     snapshot = Promise.resolve([speech('ready', 100)]);
+    let respond!: (answer: boolean) => void;
+    const alert = new Promise<boolean>((resolve) => { respond = resolve; });
+    const defaultInvoke = invoke.getMockImplementation()!;
+    invoke.mockImplementation((command, args) => command === 'show_quit_alert' ? alert : defaultInvoke(command, args));
     launch();
     await vi.waitFor(() => expect(next().disabled || start().disabled).toBe(false));
     reopenFromHelp();
@@ -243,10 +247,13 @@ describe('AS1 welcome on first launch', () => {
     expect(target.querySelectorAll('dialog[open]')).toHaveLength(1);
 
     emit('quit-requested', false);
-    await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
-    expect(dialog()).toBeNull();
-    button('Cancel').click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    emit('quit-requested', false);
+    expect(calls('show_quit_alert')).toHaveLength(1);
+    expect(calls('confirm_quit')).toHaveLength(0);
+    respond(confirm);
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(calls('confirm_quit')).toEqual(confirm ? [['confirm_quit', { restartForUpdate: false }]] : []);
     expect(calls('complete_onboarding')).toHaveLength(1);
   });
 
@@ -340,7 +347,7 @@ describe('AS3 Record model download', () => {
     emit('models://progress', speech('downloading', 65));
     reply([speech('missing'), summary]);
     await vi.waitFor(() => expect(target.textContent).toContain('Downloading the speech model (65%)'));
-    expect(target.querySelector<HTMLElement>('.record-ring')?.style.getPropertyValue('--speech-progress')).toBe('65%');
+    expect(target.querySelector('.record-ring [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('65');
     expect(start().disabled).toBe(true);
     expect(button('New Recording').disabled).toBe(true);
     expect(target.querySelector<HTMLButtonElement>('button.session')?.disabled).toBe(true);

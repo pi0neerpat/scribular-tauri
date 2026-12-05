@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, setContext, tick } from 'svelte';
-  import { cancelTrayStart, checkForUpdates, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
+  import { cancelTrayStart, checkForUpdates, confirmQuit, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, showQuitAlert, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
   import RecordView from './lib/components/RecordView.svelte';
   import LockedScreen from './lib/components/LockedScreen.svelte';
   import NoteStyles from './lib/components/NoteStyles.svelte';
@@ -258,9 +258,15 @@
       }
     });
     setMainWindowVisible(true).catch(() => {});
-    const quitRequest = onQuitRequested((restart) => {
-      if (typeof gate === 'object') void quitApp();
-      else quitIntent = restart ? 'restart' : 'quit';
+    const quitRequest = onQuitRequested(async (restart) => {
+      if (typeof gate === 'object') { void quitApp(); return; }
+      if (quitIntent) return;
+      quitIntent = restart ? 'restart' : 'quit';
+      if (restart) return;
+      try {
+        if (await showQuitAlert()) await confirmQuit(false);
+      } catch (e) { error = String(e); }
+      finally { quitIntent = null; }
     });
     const trayStart = onTrayStartRecording((request) => {
       if (!welcomeOpen && recordView) {
@@ -441,7 +447,7 @@
       {/if}
     </div>
     {#if gate === 'open'}
-      {#if quitIntent}<QuitConfirm restart={quitIntent === 'restart'} close={() => (quitIntent = null)} />{/if}
+      {#if quitIntent === 'restart'}<QuitConfirm close={() => (quitIntent = null)} />{/if}
       <WelcomeSheet bind:this={welcome} bind:open={welcomeOpen} suspended={!!quitIntent} />
     {/if}
   </svelte:element>
