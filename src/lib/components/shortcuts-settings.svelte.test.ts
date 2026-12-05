@@ -6,7 +6,12 @@ import type { ShortcutSettings } from '../types/ShortcutSettings';
 const saved: ShortcutSettings = { globalShortcutsEnabled: true, toggleRecording: 'control+alt+super+KeyR' };
 let active: string | null = saved.toggleRecording;
 const shortcutRegistrationState = vi.fn(async () => ({ settings: saved, activeChord: active, error: null }));
-const getShortcutBindings = vi.fn(async () => [['shell-record', 'CmdOrCtrl+R']]);
+const getShortcutBindings = vi.fn(async () => [
+  ['shell-record', 'CmdOrCtrl+R'],
+  ['shell-settings', 'CmdOrCtrl+,'],
+  ['shell-help', 'CmdOrCtrl+Shift+/'],
+  ['shell-previous', 'Alt+CmdOrCtrl+Up'],
+]);
 const setShortcutCapture = vi.fn(async (capturing: boolean) => {
   active = capturing ? null : saved.toggleRecording;
   return { settings: saved, activeChord: active, error: null };
@@ -22,6 +27,53 @@ const { default: ShortcutsSettings } = await import('./ShortcutsSettings.svelte'
 let app: ReturnType<typeof mount>;
 let target: HTMLDivElement;
 afterEach(() => { if (app) unmount(app); target?.remove(); vi.clearAllMocks(); saved.toggleRecording = 'control+alt+super+KeyR'; active = saved.toggleRecording; });
+
+it('displays the native Settings, Help, and navigation shortcuts as Mac glyphs', async () => {
+  target = document.body.appendChild(document.createElement('div'));
+  app = mount(ShortcutsSettings, { target });
+  await vi.waitFor(() => {
+    const glyphs = Array.from(target.querySelectorAll('kbd'), (key) => key.textContent);
+    expect(glyphs).toEqual(expect.arrayContaining(['⌘,', '⌘?', '⌥⌘↑']));
+    expect(target.textContent).toContain('Scribular Help');
+  });
+});
+
+it.each(['Escape', 'blur'])('keeps the switch off and retries the attempted setting after capture ends with %s', async (cancel) => {
+  const settings = { globalShortcutsEnabled: false, toggleRecording: 'Ctrl+Alt+F21' };
+  const rejection = 'macOS could not register that shortcut. Try another key.';
+  const disabledState = { settings, activeChord: null, error: null };
+  shortcutRegistrationState.mockResolvedValueOnce(disabledState);
+  setShortcutCapture.mockResolvedValueOnce(disabledState).mockResolvedValueOnce(disabledState);
+  setShortcutSettings.mockRejectedValueOnce(rejection);
+  target = document.body.appendChild(document.createElement('div'));
+  app = mount(ShortcutsSettings, { target });
+  const checkbox = await vi.waitFor(() => {
+    const element = target.querySelector<HTMLInputElement>('#background-shortcut');
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  checkbox.click();
+  await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(rejection));
+  expect(checkbox.checked).toBe(false);
+  expect(checkbox.disabled).toBe(false);
+  const chooseAnother = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Choose Another')!;
+  chooseAnother.click();
+  const field = target.querySelector<HTMLButtonElement>('#toggle-recording-shortcut')!;
+  await vi.waitFor(() => expect(field.getAttribute('aria-label')).toBe('Press a shortcut…'));
+  if (cancel === 'blur') field.blur();
+  else field.dispatchEvent(new KeyboardEvent('keydown', { key: cancel, bubbles: true }));
+  await vi.waitFor(() => expect(setShortcutCapture).toHaveBeenCalledWith(false));
+  await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent ?? '').toContain(rejection));
+  expect(checkbox.checked).toBe(false);
+  const retry = [...target.querySelectorAll('button')].find((button) => button.textContent === 'Retry')!;
+  retry.click();
+  await vi.waitFor(() => expect(checkbox.checked).toBe(true));
+  expect(setShortcutSettings.mock.calls).toEqual([
+    [{ ...settings, globalShortcutsEnabled: true }],
+    [{ ...settings, globalShortcutsEnabled: true }],
+  ]);
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+});
 
 it('restores registration after cancel and saves a physical key or clear', async () => {
   target = document.body.appendChild(document.createElement('div'));

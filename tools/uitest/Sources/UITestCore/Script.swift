@@ -67,6 +67,7 @@ public enum Command: Equatable {
     case dockClick(String)
     case expectDockItem(String, present: Bool)
     case expectChecked(String)
+    case expectUnchecked(String)
     case play(path: String, loop: Bool)
     case stopAudio
     case quit
@@ -339,6 +340,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: dock click \"title\"")
             }
             command = .dockClick(title)
+        case "expect-unchecked":
+            guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
+                throw fail("usage: expect-unchecked \"label\"")
+            }
+            command = .expectUnchecked(label)
         case "expect-checked", "expect-dock-item", "expect-no-dock-item":
             guard args.count == 1, let title = quoted(args[0]), !title.isEmpty else {
                 throw fail("usage: \(first.text) \"title\"")
@@ -396,6 +402,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             let retrying = [
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
                 "expect-alert",
+                "expect-unchecked",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
