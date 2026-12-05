@@ -39,32 +39,30 @@ async function render(appearance: Appearance) {
   flushSync();
   return {
     target,
-    mode: target.querySelector('select')!,
-    click: (name: string) => [...target.querySelectorAll('button')].find((button) => button.textContent === name)!.click(),
+    mode: (name: string) => target.querySelector<HTMLInputElement>(`input[type=radio][value=${name}]`)!,
+    click: (name: string) => [...target.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === name)!.click(),
   };
 }
 
 it('makes V1 dark-only and leaves its picture and colors read-only', async () => {
   const { target, mode, click } = await render({ ...defaultAppearance, selected: 'scribularV1' });
-  expect(mode.value).toBe('dark');
-  expect(target.querySelectorAll('input:enabled, select:enabled')).toHaveLength(0);
-  click('Customize');
-  await vi.waitFor(() => expect(mode.disabled).toBe(false));
-  expect(mode.value).toBe('dark');
+  expect(mode('dark').checked).toBe(true);
+  expect(target.querySelectorAll('input:enabled, .swatch:enabled')).toHaveLength(0);
+  click('Customize…');
+  await vi.waitFor(() => expect(mode('dark').matches(':enabled')).toBe(true));
+  expect(mode('dark').checked).toBe(true);
 });
 
 it('restores a failed native selection to its committed value and shows only safe error text', async () => {
   const { target, mode } = await render(customize(defaultAppearance, 'default'));
   api.setAppearance.mockRejectedValueOnce(new Error('/private/data'));
-  mode.value = 'dark';
-  mode.dispatchEvent(new Event('change', { bubbles: true }));
+  mode('dark').click();
   await vi.waitFor(() => expect(target.querySelector('[role=alert]')?.textContent).toBe('Could not save Appearance. Try again.'));
-  expect(mode.value).toBe('automatic');
+  expect(mode('automatic').checked).toBe(true);
 
-  mode.value = 'dark';
-  mode.dispatchEvent(new Event('change', { bubbles: true }));
+  mode('dark').click();
   await vi.waitFor(() => expect(target.querySelector('[role=alert]')).toBeNull());
-  expect(mode.value).toBe('dark');
+  expect(mode('dark').checked).toBe(true);
 });
 
 it.each(['The background picture is missing. Choose it again.', 'Choose valid appearance settings.'])('shows the actionable save error: %s', async (message) => {
@@ -77,4 +75,44 @@ it.each(['The background picture is missing. Choose it again.', 'Choose valid ap
 it('uses the system RGB accent as the starting color for a custom accent', async () => {
   const { target } = await render(customize(defaultAppearance, 'default'));
   expect(target.querySelector<HTMLInputElement>('input[type=color]')?.value).toBe('#af52de');
+});
+
+it('selects Stars with motion enabled and resets My Theme to its source preset', async () => {
+  const { target, click } = await render(customize(defaultAppearance, 'default'));
+  const picture = (name: string) => target.querySelector(`fieldset:nth-of-type(3) button[aria-label="${name}"]`);
+  click('Stars');
+  await vi.waitFor(() => expect(picture('Stars')?.getAttribute('aria-pressed')).toBe('true'));
+  expect(target.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
+  expect(target.querySelector('input[type=range]')).toBeNull();
+
+  click('Dawn');
+  await vi.waitFor(() => expect(target.querySelectorAll('input[type=range]')).toHaveLength(2));
+  expect(target.querySelector('input[type=checkbox]')).toBeNull();
+
+  click('Reset to Default');
+  await vi.waitFor(() => expect(picture('None')?.getAttribute('aria-pressed')).toBe('true'));
+  expect(target.querySelector('button[aria-label="My Theme"]')?.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('keeps the saved My Theme on cancel and replaces it only after confirmation', async () => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const { target, click } = await render({ ...customize(defaultAppearance, 'default'), selected: 'sage' });
+  const dialog = target.querySelector('dialog')!;
+
+  click('Customize…');
+  await vi.waitFor(() => expect(dialog.open).toBe(true));
+  click('Cancel');
+  await vi.waitFor(() => expect(dialog.open).toBe(false));
+  expect(target.querySelector('button[aria-label="Sage"]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(target.querySelector('button[aria-label="My Theme"] small')?.textContent).toBe('from Default');
+  expect(api.setAppearance).not.toHaveBeenCalled();
+
+  click('Customize…');
+  await vi.waitFor(() => expect(dialog.open).toBe(true));
+  click('Replace');
+  await vi.waitFor(() => expect(target.querySelector('button[aria-label="My Theme"]')?.getAttribute('aria-pressed')).toBe('true'));
+  expect(api.setAppearance).toHaveBeenCalledWith(expect.objectContaining({
+    selected: 'myTheme', myTheme: expect.objectContaining({ origin: 'sage' }),
+  }));
 });
