@@ -270,6 +270,10 @@ pub fn mark_app_audio_explainer_shown(store: State<Arc<Store>>) -> Result<(), St
 
 #[tauri::command]
 pub fn system_audio_permission_status() -> SystemAudioPermissionStatus {
+    #[cfg(debug_assertions)]
+    if uitest_app_audio_denied() {
+        return SystemAudioPermissionStatus::Unknown;
+    }
     #[cfg(target_os = "macos")]
     {
         #[link(name = "CoreGraphics", kind = "framework")]
@@ -282,6 +286,11 @@ pub fn system_audio_permission_status() -> SystemAudioPermissionStatus {
     }
     // shortcut: preflight cannot distinguish denied from unrequested, upgrade if macOS exposes a richer read-only status API.
     SystemAudioPermissionStatus::Unknown
+}
+
+#[cfg(debug_assertions)]
+fn uitest_app_audio_denied() -> bool {
+    std::env::var("SCRIBULAR_UITEST_APP_AUDIO_PERMISSION").as_deref() == Ok("denied")
 }
 
 #[tauri::command]
@@ -1424,13 +1433,26 @@ pub fn take_encryption_notice(store: State<'_, Arc<Store>>) -> Result<bool, Stri
 
 /// Apps playing audio now. Runs AudioCapCLI, so off the main thread.
 #[tauri::command]
-pub async fn list_audio_apps(recorder: State<'_, Arc<Recorder>>) -> Result<Vec<AudioApp>, String> {
+pub async fn list_audio_apps(
+    recorder: State<'_, Arc<Recorder>>,
+    prompt_for_permission: Option<bool>,
+) -> Result<Vec<AudioApp>, String> {
+    #[cfg(debug_assertions)]
+    if uitest_app_audio_denied() {
+        return Err(
+            crate::audio::AudioError::PermissionDenied(crate::audio::Privacy::SystemAudio)
+                .to_string(),
+        );
+    }
     let recorder = Arc::clone(&recorder);
     tauri::async_runtime::spawn_blocking(move || {
-        recorder
-            .system_audio()
-            .list_apps()
-            .map_err(|e| e.to_string())
+        let system = recorder.system_audio();
+        if prompt_for_permission.unwrap_or(false) {
+            system.list_apps_for_permission()
+        } else {
+            system.list_apps()
+        }
+        .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

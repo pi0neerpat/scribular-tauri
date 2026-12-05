@@ -8,6 +8,15 @@ private struct PaceDriver: Driver {
     func screenshot(to url: URL) throws {}
 }
 
+@Test func windowBoundsExpectationSettlesAfterAnAction() throws {
+    let steps = try parseScript("click \"Choose an app\"\nexpect-in-window-bounds \"Choose a call app\"\nclick \"Zoom\"")
+    var sleeps = [Double]()
+    #expect(runSteps(steps, driver: PaceDriver(),
+                     options: RunOptions(runDir: URL(fileURLWithPath: "/tmp/run"), recordingPath: "none", pace: 2.5, sleep: { sleeps.append($0) }),
+                     out: { _ in }))
+    #expect(sleeps == [2.5, 1, 2.5])
+}
+
 @Test func parsesPacingCommandsAndRecordingDefaults() throws {
     let steps = try parseScript("pause 3s\npace 2s\npause 500ms")
     #expect(steps.map(\.command) == [.pause(seconds: 3), .pace(seconds: 2), .pause(seconds: 0.5)])

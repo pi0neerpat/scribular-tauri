@@ -165,16 +165,14 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         case .click, .clickChild, .press, .pickApp, .pickCallApp, .type, .key, .closeWindow, .handleKeychain, .statusItemClick, .statusItemMouseClick, .dockClick: true
         default: false
         }
+        let settles = switch step.command {
+        case .expect, .expectNot, .expectWithin, .expectInWindowBounds: true
+        default: false
+        }
         if changed {
             if pace > 0 { options.sleep(pace) }
             visibleChange = true
-        } else if case .expect = step.command, visibleChange {
-            options.sleep(1)
-            visibleChange = false
-        } else if case .expectNot = step.command, visibleChange {
-            options.sleep(1)
-            visibleChange = false
-        } else if case .expectWithin = step.command, visibleChange {
+        } else if settles && visibleChange {
             options.sleep(1)
             visibleChange = false
         }

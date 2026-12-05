@@ -73,7 +73,7 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
   const separator = v1 ? '#2a2a2a' : dark ? '#424245' : '#d1d1d6';
   const mixTint = (amount: number) => `color-mix(in srgb, ${tint}, ${dark ? '#fff' : '#000'} ${amount}%)`;
   return {
-    dark, modeEditable: preset !== 'scribularV1', accent, tint, text, record: '#e53935',
+    dark, modeEditable: preset !== 'scribularV1', accent, tint, text, record: '#ff3b30',
     sidebar: v1 ? '#1a1a1a' : preset === 'sage' && !dark ? '#f1efe9' : tintSurfaces ? mixTint(5) : dark ? '#29292b' : '#f0f0f0',
     page: v1 ? '#0d0d0d' : tintSurfaces || !dark ? tint : '#242426',
     pageBorder: separator,

@@ -6,5 +6,18 @@
 </script>
 
 {#if $accessState}
-  <Button {onclick} data-testid="license-badge">{badgeText($accessState)}</Button>
+  <Button class="trial-pill" {onclick} data-testid="license-badge">{badgeText($accessState)}</Button>
 {/if}
+
+<style>
+  :global(button.trial-pill) {
+    min-height: 28px;
+    padding-inline: 12px;
+    border-color: color-mix(in srgb, var(--theme-text) 12%, transparent);
+    background: var(--theme-surface);
+    color: var(--theme-secondary-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+</style>
