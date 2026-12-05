@@ -72,7 +72,7 @@ launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
 expect "Start recording" timeout 60s
 key cmd+option+down
 expect "Copy Note" timeout 30s
-labels
+expect-read-only-text "Note"
 click "Copy Note"
 expect "Copied"
 click "Note style · Therapy (DORA)" index 1

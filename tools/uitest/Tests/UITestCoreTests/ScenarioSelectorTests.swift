@@ -20,7 +20,11 @@ import Testing
 
     let variants = try commands("recording-pr3-as11-variants")
     let currentVariants = try commands("recording-pr3-as11-variants-menu")
-    #expect(currentVariants == variants.map {
+    var expectedVariants = variants.map {
         $0 == .expectDisabled(label: "Therapy (DORA)", index: 1) ? .expectDisabled(label: "Therapy (DORA)", index: 2) : $0
-    })
+    }
+    let lapsed = try #require(expectedVariants.firstIndex(of: .launchWithEnv(["SCRIBULAR_UITEST_LICENSE": "lapsed"])))
+    let labels = try #require(expectedVariants.indices.dropFirst(lapsed).first { expectedVariants[$0] == .labels })
+    expectedVariants[labels] = .expectReadOnlyText("Note")
+    #expect(currentVariants == expectedVariants)
 }

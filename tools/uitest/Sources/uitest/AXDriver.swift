@@ -372,6 +372,20 @@ final class AXDriver: Driver {
                 throw .retryable("clipboard differs from the full text")
             }
             return nil
+        case .expectReadOnlyText(let label):
+            let elements = allElements().filter { matches($0, exact: label) }
+            guard !elements.contains(where: {
+                let role = attribute($0, kAXRoleAttribute) as? String
+                return role == kAXTextAreaRole || role == kAXTextFieldRole
+            }) else { throw .retryable("found a text input named \"\(label)\"") }
+            guard elements.contains(where: { element in
+                guard let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement], !children.isEmpty else { return false }
+                return children.allSatisfy {
+                    attribute($0, kAXRoleAttribute) as? String == kAXStaticTextRole &&
+                        !(attribute($0, kAXValueAttribute) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            }) else { throw .retryable("no static text in \"\(label)\"") }
+            return nil
         case .wait(let seconds):
             Thread.sleep(forTimeInterval: seconds)
             return nil

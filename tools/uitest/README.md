@@ -142,6 +142,7 @@ When several elements have the same label, an unindexed `click` can use the sole
 | `key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s` | Wait for an exact, enabled button in the named scope and immediately send the key without the extra wait after `expect`. Use `pace 0s` when driving a transient state. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
+| `expect-read-only-text "Label"` | Require static text under the exact accessible label and fail if a text input has that label. |
 | `expect-in-window-bounds "label" [timeout 5s]` | Wait until the exact accessible element fits entirely inside its window. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |

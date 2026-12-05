@@ -41,6 +41,7 @@ public enum Command: Equatable {
     case expectWithin(String, within: String, present: Bool)
     case expectInWindowBounds(String)
     case expectAlert(String)
+    case expectReadOnlyText(String)
     case expectClipboardMatches(String)
     case wait(seconds: Double)
     case pause(seconds: Double)
@@ -292,6 +293,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)
+        case "expect-read-only-text":
+            guard args.count == 1, let label = quoted(args.first), !label.isEmpty else {
+                throw fail("usage: expect-read-only-text \"label\"")
+            }
+            command = .expectReadOnlyText(label)
         case "expect-slider":
             guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
                   !args[1].quoted, let comparison = SliderComparison(rawValue: args[1].text),
