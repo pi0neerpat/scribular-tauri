@@ -42,6 +42,21 @@ private func step(_ line: Int, _ command: Command, source: String) -> Step {
     #expect(output == ["✓ 1 launch", "✓ 2 quit", "PASS 2/2 steps — recording: r.mp4"])
 }
 
+@Test func unpacedHoverSettlesBeforeTheNextStep() throws {
+    let driver = FakeDriver()
+    driver.results = [.success(nil)]
+    let steps = try parseScript("hover \"Style\"\nscreenshot-screen \"tooltip\"")
+    var delays = [Double]()
+    let passed = runSteps(steps, driver: driver,
+                          options: RunOptions(runDir: URL(fileURLWithPath: "/tmp/run"), recordingPath: "no recording",
+                                              sleep: { delays.append($0) },
+                                              onStep: { step, _ in
+                                                  if case .screenshotScreen = step.command { #expect(delays == [0.25]) }
+                                              }),
+                          out: { _ in })
+    #expect(passed)
+}
+
 @Test func retryableThenSucceeds() {
     let driver = FakeDriver()
     driver.results = [.failure(.retryable("not there yet")), .failure(.retryable("not there yet")), .success(nil)]

@@ -18,6 +18,7 @@ const updatePrompt = vi.fn();
 const createPrompt = vi.fn();
 const deletePrompt = vi.fn();
 const retrySummaryModel = vi.fn();
+const setPromptVisibility = vi.fn();
 const ready: CoachAvailability = { reason: null, retry: null, message: null, sessionMessage: null };
 const availability = writable(ready);
 const openCoach = vi.fn();
@@ -33,7 +34,7 @@ const coach: CoachContext = {
 
 vi.mock('../api', () => ({
   getPromptList, updatePrompt, createPrompt, deletePrompt, duplicatePrompt: vi.fn(),
-  setPromptVisibility: vi.fn(),
+  setPromptVisibility,
   openSettings: vi.fn(), openExternalLink: vi.fn(), retrySummaryModel,
 }));
 const { default: NoteStyles } = await import('./NoteStyles.svelte');
@@ -44,7 +45,7 @@ let app: ReturnType<typeof NoteStyles>;
 
 const button = (label: string) =>
   [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || ['Edit', 'View'].some((action) => b.getAttribute('aria-label') === `${action} ${label}`))!;
-const input = () => target.querySelector<HTMLInputElement>('li input')!;
+const input = () => target.querySelector<HTMLInputElement>('li [data-style-name]')!;
 const dialog = () => target.querySelector('[role="dialog"]');
 
 beforeEach(async () => {
@@ -61,12 +62,21 @@ beforeEach(async () => {
 
 afterEach(() => { unmount(app); target.remove(); vi.clearAllMocks(); });
 
+it('focuses the single Note Styles page heading on request', () => {
+  const headings = target.querySelectorAll('h1');
+  expect(headings).toHaveLength(1);
+  expect(headings[0].textContent).toBe('Note Styles');
+  app.focusHeading();
+  expect(document.activeElement).toBe(headings[0]);
+});
+
 it('keeps saved styles readable and deletable while disabling style changes after licence lapse', async () => {
   accessState.set({ kind: 'licenseLapsed' });
   flushSync();
-  expect(target.textContent).toContain('Your existing notes are still available.');
-  expect(button('New style').disabled).toBe(true);
-  expect(target.querySelector<HTMLButtonElement>('[role=switch]')?.disabled).toBe(true);
+  expect(target.textContent).toContain('Connect to the internet to re-verify it.');
+  expect(target.textContent).toContain('You can still view your sessions and notes.');
+  expect(button('New Blank Style').disabled).toBe(true);
+  expect(target.querySelector<HTMLInputElement>('[role=switch]')?.disabled).toBe(true);
   expect(button('Make default')).toBeUndefined();
   expect(input().readOnly).toBe(true);
   expect(button('Delete').disabled).toBe(false);
@@ -75,9 +85,9 @@ it('keeps saved styles readable and deletable while disabling style changes afte
 it('shares coach availability and only offers retry for recoverable failures', () => {
   availability.set({ reason: 'unsupported', retry: null, message: "Summaries aren't available on this Mac.", sessionMessage: null });
   flushSync();
-  expect(button('New Style from Example Note…').getAttribute('aria-disabled')).toBe('true');
-  expect(target.textContent).toContain("Summaries aren't available on this Mac.");
-  expect(button('New Style from Example Note…').parentElement?.title).toBe("Summaries aren't available on this Mac.");
+  expect(button('New from Example Note…').getAttribute('aria-disabled')).toBe('true');
+  expect(target.textContent).toContain("Summaries aren’t available on this Mac.");
+  expect(button('New from Example Note…').parentElement?.title).toBe("Summaries aren't available on this Mac.");
   expect(button('Try Again')).toBeUndefined();
   availability.set({ reason: 'loadFailed', retry: 'tryAgain', message: "Summaries couldn't load.", sessionMessage: null });
   flushSync();
@@ -85,7 +95,7 @@ it('shares coach availability and only offers retry for recoverable failures', (
   expect(button('Alpha')).toBeDefined();
   availability.set(ready);
   flushSync();
-  button('New Style from Example Note…').click();
+  button('New from Example Note…').click();
   expect(openCoach).toHaveBeenCalled();
 });
 
@@ -96,7 +106,7 @@ it('AS7 offers both coach entry points until a hand-made style is saved', async 
   app = mount(NoteStyles, { target, context: new Map([[COACH_CONTEXT, coach]]) });
   const invitation = () => target.querySelector('aside');
   await vi.waitFor(() => expect(invitation()?.textContent).toContain('Make notes that look like yours'));
-  expect(invitation()?.textContent).toContain('Your example stays on this Mac.');
+  expect(invitation()?.textContent).toContain('Everything stays on this Mac.');
   const example = button('New Style from Example Note…');
   const sample = button('Use a Sample Note');
   expect(invitation()?.contains(example)).toBe(true);
@@ -123,7 +133,7 @@ it('AS7 offers both coach entry points until a hand-made style is saved', async 
   expect(openCoach.mock.calls).toEqual([[{}, example], [{ samples: true }, sample]]);
 
   createPrompt.mockResolvedValueOnce({ ...builtIns, createdId: 'b', prompts: [...builtIns.prompts, prompt('b', 'By hand')] });
-  button('New style').click();
+  button('New Blank Style').click();
   flushSync();
   const text = target.querySelector('textarea')!;
   text.value = 'Hand-written instructions';
@@ -133,6 +143,21 @@ it('AS7 offers both coach entry points until a hand-made style is saved', async 
   await vi.waitFor(() => expect(button('By hand')).toBeDefined());
   expect(invitation()).toBeNull();
   expect(button('Use a Sample Note')).toBeUndefined();
+});
+
+it('updates the switch only after visibility is saved', async () => {
+  const control = target.querySelector<HTMLInputElement>('[aria-label="Show Beta in style menu"]')!;
+  setPromptVisibility.mockRejectedValueOnce(new Error('Could not save visibility'));
+  control.click();
+  await vi.waitFor(() => expect(target.textContent).toContain('Could not save visibility'));
+  expect(control.checked).toBe(true);
+
+  setPromptVisibility.mockResolvedValueOnce({
+    ...list, prompts: [list.prompts[0], { ...list.prompts[1], showInStyleMenu: false }],
+  });
+  control.click();
+  await vi.waitFor(() => expect(control.checked).toBe(false));
+  expect(setPromptVisibility).toHaveBeenLastCalledWith('b', false);
 });
 
 it('clears a coach retry error on the next attempt and when availability changes', async () => {
@@ -175,7 +200,7 @@ it('opens another style without a dialog when nothing changed', () => {
 
 it('shows visibility in the new style draft and keeps one control for saved styles', () => {
   expect(target.querySelectorAll('[role=switch][aria-label="Show in style menu"]')).toHaveLength(0);
-  button('New style').click();
+  button('New Blank Style').click();
   flushSync();
   expect(target.querySelectorAll('[role=switch][aria-label="Show in style menu"]')).toHaveLength(1);
   expect(target.querySelector('[aria-label="Edit Alpha"]')).toBeTruthy();
@@ -249,7 +274,7 @@ it('moves focus to a remaining style action after deleting the style that opened
   button('Delete').click();
   flushSync();
   button('Delete').click();
-  await vi.waitFor(() => expect(button('New Style from Example Note…')).toBe(document.activeElement));
+  await vi.waitFor(() => expect(button('New Blank Style')).toBe(document.activeElement));
 });
 
 it('traps focus in the discard dialog and restores its opener on close', async () => {
@@ -370,7 +395,7 @@ it('guards leaving Settings while a style is dirty', () => {
 it('sends only one create request when Save is clicked twice', async () => {
   let finish!: (value: typeof list) => void;
   createPrompt.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-  button('New style').click();
+  button('New Blank Style').click();
   flushSync();
   const textarea = target.querySelector('textarea')!;
   textarea.value = 'New text';
@@ -415,7 +440,7 @@ it('keeps coach origin for a name change and confirms before detaching changed t
   flushSync();
   button('Save').click();
   flushSync();
-  expect(dialog()?.textContent).toContain('Save as a hand-edited style?');
+  expect(dialog()?.textContent).toContain('Edit “Renamed” by hand?');
   button('Cancel').click();
   await vi.waitFor(() => expect(button('Save').disabled).toBe(false));
   expect(updatePrompt).toHaveBeenCalledTimes(1);
@@ -423,7 +448,7 @@ it('keeps coach origin for a name change and confirms before detaching changed t
   updatePrompt.mockResolvedValueOnce({ ...list, prompts: [{ ...made, name: 'Renamed', text: 'Hand edited', styleSpec: null }, list.prompts[1]] });
   button('Save').click();
   flushSync();
-  button('Save text change').click();
+  button('Edit by Hand').click();
   await vi.waitFor(() => expect(updatePrompt).toHaveBeenLastCalledWith('a', 'Renamed', 'Hand edited', true, true));
   await vi.waitFor(() => expect(button('Adjust with the Coach…')).toBeUndefined());
 });

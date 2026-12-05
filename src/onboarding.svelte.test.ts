@@ -168,8 +168,6 @@ describe('AS6 first-note tip', () => {
       await vi.waitFor(() => expect(dialog()?.textContent).toContain('Close it and try again.'));
       expect(calls('dismiss_first_note_tip')).toHaveLength(0);
       dialog()!.dispatchEvent(new Event('cancel', { cancelable: true }));
-      await vi.waitFor(() => expect(button('Stop', dialog()!)).toBeDefined());
-      button('Stop', dialog()!).click();
       await vi.waitFor(() => expect(dialog()).toBeNull());
       fail = undefined;
       coachAction().click();

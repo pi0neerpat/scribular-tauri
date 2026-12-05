@@ -1,12 +1,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { label, children }: { label: string; children?: Snippet } = $props();
+  let { label, level = 'h2', heading = $bindable(), children }: {
+    label: string;
+    level?: 'h1' | 'h2';
+    heading?: HTMLHeadingElement;
+    children?: Snippet;
+  } = $props();
 </script>
 
-<header><h2>{label}</h2>{@render children?.()}</header>
+<header>
+  <svelte:element this={level} class="heading" bind:this={heading} tabindex={level === 'h1' ? -1 : undefined}>{label}</svelte:element>
+  {@render children?.()}
+</header>
 
 <style>
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  h2 { margin: 0; color: var(--theme-heading); font-size: var(--font-size-title); }
+  .heading { margin: 0; color: var(--theme-heading); font-size: var(--font-size-title); }
 </style>

@@ -1,0 +1,47 @@
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+# wait for the first-run section to go (speech model re-downloads each run) so it cannot shift the layout mid-click
+expect-not "Getting Scribular ready" timeout 300s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+# Note styles moved from Settings to the main window's Note Styles view.
+click "Note Styles"
+expect "Note styles"
+click "New Blank Style"
+click "Name" index 2
+# Let the Name field take focus; the first keystroke can drop otherwise.
+wait 1s
+type "UITest Recap"
+key tab
+type "Bullet points only."
+click "Save" index 1
+expect "Show UITest Recap in style menu"
+click "New Recording"
+# "Make default" became the record view's Note style menu: the chosen style is the one used for new recordings.
+click "Therapy (DORA)" in "Record"
+wait 1s
+type "UITest"
+wait 1s
+key enter
+expect "UITest Recap"
+# Loop keeps afplay available while selecting the app, then supersede with a fresh one-shot fixture before Start.
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+press "Choose an app to try recording" in "App audio access"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+press "Start recording" in-window "Scribular"
+expect "Stop"
+wait 60s
+press "Stop" in-window "Scribular"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+expect "· UITest Recap"
+# The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.
+press "Transcript" in "Session"
+expect "neighborhood" timeout 60s
+quit
