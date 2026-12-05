@@ -22,4 +22,11 @@ Patrick, 2026-12-02. Save for a follow-up session that fixes these together **be
 - The "App audio permission is required or unconfirmed" alert and "Retry app audio" button should hide when "In the room" is selected.
 - Clicking back to "On a call" while permission is still missing should show the app-audio sheet again; then remove the "Retry app audio" button (it only opens that sheet).
 
+## Product review feedback: PR 94 at c072372 (GitHub review 6200538329, 2026-12-05)
+- AS4 (first-time native system-audio prompt): confirmed. No change.
+- AS5 (app-audio sheet): the sheet text should read "Choose an app to try recording", not "Continue with selected app". Once access is granted, the sheet's PRIMARY button should read "Choose an app" and replace the hyperlink-style text shown there now.
+- AS10a ("Work is in progress" alert): make it look like a standard macOS alert: a native/system alert on the system palette, following the same rule as commit 91f53f2 ("Keep main-window alerts on the system palette").
+- AS10b (model-download ring): during "Getting ready… NN%", the progress ring must be centred around the record button. Today the blue arc sits below and offset from the button and overlaps the caption. Screenshot: `<task dir>/reports/pr94-product-review-2026-12-04.png`.
+- AS12 (new requirement, microphone denied): when Microphone access is turned off in System Settings > Privacy & Security > Microphone, the app fails silently on relaunch; the prompt only reappears after `tccutil reset Microphone`. In the primary recording journey, detect denied or restricted microphone access and show a clear indication instead: a warning with a button that opens the Microphone privacy pane. Add an automated check where feasible, using a simulated denial like the AS4 app-audio path (`followup-denied.uitest`).
+
 Source: https://github.com/pi0neerpat/scribular-tauri/pull/84 (Patrick's follow-up comment) and Patrick's PR 85 product review.
