@@ -345,7 +345,10 @@ describe('AS3 Record model download', () => {
     emit('models://progress', speech('downloading', 65));
     reply([speech('missing'), summary]);
     await vi.waitFor(() => expect(target.textContent).toContain('Downloading the speech model (65%)'));
-    expect(target.querySelector('.record-ring [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('65');
+    const ring = start().parentElement!;
+    expect(ring.querySelector(':scope > .progress-ring [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('65');
+    expect(ring.textContent).not.toContain('Getting ready');
+    expect(target.textContent).toContain('Getting ready… 65%');
     expect(start().disabled).toBe(true);
     expect(button('New Recording').disabled).toBe(true);
     expect(target.querySelector<HTMLButtonElement>('button.session')?.disabled).toBe(true);
@@ -353,6 +356,7 @@ describe('AS3 Record model download', () => {
 
     emit('models://progress', speech('ready', 100));
     await vi.waitFor(() => expect(start().disabled).toBe(false));
+    expect(ring.querySelector('[role="progressbar"]')).toBeNull();
     expect(button('New Recording').disabled).toBe(true);
     expect(start().hasAttribute('aria-describedby')).toBe(false);
     expect(dialog()).toBeNull();

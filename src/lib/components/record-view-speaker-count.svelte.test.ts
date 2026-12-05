@@ -158,7 +158,10 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect((target.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(false));
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
     await vi.waitFor(() => expect(target.textContent).toContain('App audio access: Granted'));
-    const primary = target.querySelector<HTMLButtonElement>('.sheet-actions button:last-child')!;
+    const sheet = target.querySelector<HTMLElement>('[aria-label="App audio access"]')!;
+    expect(sheet.querySelector('p[aria-hidden="true"]')?.textContent).toBe('Choose an app to try recording');
+    expect([...sheet.querySelectorAll('button')].filter((button) => button.textContent?.includes('Choose an app'))).toHaveLength(1);
+    const primary = sheet.querySelector<HTMLButtonElement>('.sheet-actions button:last-child')!;
     expect(primary.textContent?.trim()).toBe('Choose an app');
     primary.click();
     await vi.waitFor(() => expect(target.querySelector('[aria-label="Choose a call app"]')).not.toBeNull());

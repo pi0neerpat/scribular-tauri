@@ -903,7 +903,7 @@
   }
   .disc:not(:disabled) { cursor: pointer; }
   .disc:not(:disabled):active { transform: scale(.96); }
-  .start-button { width: 88px; height: 88px; border-width: 0.5px; }
+  .start-button { width: 88px; height: 88px; border-width: 0.5px; place-content: center; }
   .start-button:disabled { color: var(--theme-separator); }
   .progress-ring { pointer-events: none; }
   .progress-ring :global(svg) { display: block; width: 128px; height: 128px; stroke-width: .65; }
