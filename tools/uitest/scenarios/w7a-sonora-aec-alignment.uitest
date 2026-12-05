@@ -1,0 +1,38 @@
+# AS5: verify render alignment, Client transcript, and audio playback.
+# expect-aec aligned
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+key cmd+,
+press "Recording" in "Settings categories"
+click "Keep audio after the transcript is ready" in "Recording preferences"
+expect "Recordings are removed with the session if you delete it."
+close-window
+expect-not "Recording settings"
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+press "On a call" in "Recording source"
+press "Choose an app to try recording" in "App audio access"
+# AXPress avoids a posted mouse click reporting success while the chooser stays open.
+press "afplay" in "Choose a call app" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Stop"
+# Allow for VM source attachment within the 57-second one-shot fixture.
+wait 48s
+# Posted mouse clicks can report success while recording continues.
+press-unscoped "Stop"
+expect-not "Microphone level"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+press "Transcript" in "Session"
+expect "Client:"
+press "Audio" in "Session"
+expect "Playback position" timeout 30s
+press "Play" in "Audio player"
+expect "Pause"
+quit

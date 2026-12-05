@@ -25,6 +25,10 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 - On a slow VM, allow at least 400 seconds for the summary.
 - Concurrent uitest runs queue on the desktop lock; do not run other GUI automation at the same time.
 
+For builds with the restyled Recording and Keyboard Shortcuts panes, run the `w7a-` variants of
+`as7-background-shortcut`, `recording-pr3-as11*`, `recording-pr3-as15-playhead`,
+`sonora-aec-alignment`, and `sonora-aec-on-call*` with the same runner flags as the original scenarios.
+
 ## Build and run
 
 Verify runs use a signed debug build and launch with `SCRIBULAR_SKIP_LICENSE=1`. Release builds ignore that variable. Build the app separately; `launch` never builds. `launch` runs `trust-build.sh` first: a self-signed cert has no Team ID, so macOS gates keychain items by the build's cdhash (their partition list), which changes each build. The script adds the new cdhash to Scribular's keychain items, so the rebuilt app reads its key without a prompt. `launch` fails with a clear message if no password is stored.
