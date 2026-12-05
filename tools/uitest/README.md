@@ -25,6 +25,11 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 - On a slow VM, allow at least 400 seconds for the summary.
 - Concurrent uitest runs queue on the desktop lock; do not run other GUI automation at the same time.
 
+For current builds, use these scenarios in place of the historical versions:
+
+- `w7a-settings-palette.uitest` targeted the former Appearance mode control. The current scenario checks the disabled Dark radio. [w7a-settings-palette-radio.uitest](scenarios/w7a-settings-palette-radio.uitest)
+- `recording-pr3-as11-variants.uitest` matched the displayed note style. The current scenario checks the disabled rewrite button in all three variants. [recording-pr3-as11-variants-menu.uitest](scenarios/recording-pr3-as11-variants-menu.uitest)
+
 ## Build and run
 
 Verify runs use a signed debug build and launch with `SCRIBULAR_SKIP_LICENSE=1`. Release builds ignore that variable. Build the app separately; `launch` never builds. `launch` runs `trust-build.sh` first: a self-signed cert has no Team ID, so macOS gates keychain items by the build's cdhash (their partition list), which changes each build. The script adds the new cdhash to Scribular's keychain items, so the rebuilt app reads its key without a prompt. `launch` fails with a clear message if no password is stored.

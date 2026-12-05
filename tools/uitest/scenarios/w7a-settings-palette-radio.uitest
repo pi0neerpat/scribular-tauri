@@ -1,0 +1,19 @@
+# W7a: capture both Settings panes with a custom main-window theme active.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Search sessions" timeout 120s
+key cmd+,
+expect "Scribular Settings"
+click "Appearance" in "Settings categories"
+click "Scribular V1" in "Theme"
+# The disabled control is the Dark radio inside the Appearance mode group.
+expect-disabled "Dark" index 1
+click "Recording" in "Settings categories"
+expect "Existing recordings are deleted on their own schedule."
+screenshot "w7a-recording"
+click "Keyboard Shortcuts" in "Settings categories"
+expect "Menu shortcuts"
+screenshot "w7a-shortcuts"
+quit
