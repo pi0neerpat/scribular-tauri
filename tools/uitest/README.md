@@ -55,6 +55,9 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
+For the redesigned Note Styles and coach screens, use `w5a-as11-note-style-default.uitest`, `w5a-as13-dirty-close-cancel.uitest`, and `w5a-note-style-coach.uitest`.
+Use `w5a-as2-unavailable.uitest` to check unsupported summaries, model load failure, and lapsed-license access on those screens.
+
 ### Sonora AEC acceptance
 
 Use the signed debug bundle built above. The first command runs AS5 (AEC on) and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.
@@ -113,6 +116,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `launch-with-env "SCRIBULAR_UITEST_NAME=value" ...` | Launch like `launch` with debug-build test hooks set (only `SCRIBULAR_UITEST_*` names). `SCRIBULAR_UITEST_SUMMARY=unsupported` or `=loadFailed` pins summary availability; `SCRIBULAR_UITEST_LICENSE=lapsed` puts access in read-only (lapsed). Release builds ignore both. App data from earlier launches in the run is kept, so a session recorded first can be reopened in each state. Requires a fresh launch: use `quit` first. |
 | `launch-with-license-checks [timeout 300s]` | Launch like `launch-with-env` with `SCRIBULAR_SKIP_LICENSE=0`, so the debug app applies this Mac's real licence and trial state even when the run sets `SCRIBULAR_SKIP_LICENSE=1`. Keeps app data from earlier launches in the run. Requires a fresh launch: use `quit` first. |
 | `click "Label" [index N] [in "Scope"]` | Click the unique exact label; use a 1-based index or scope to disambiguate. |
+| `hover "Label" [timeout 5s]` | Move the pointer to a unique accessible control, including a disabled control, after checking that its point is exposed. |
 | `press "Label" in "Scope" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action without posting a mouse event. Use after a modified shortcut when an inherited mouse modifier could turn a click into a context-menu action. |
 | `press "Label" in-window "Title" [timeout 5s]` | Invoke the unique enabled control's Accessibility press action scoped to a window when another element shares its label. |
 | `press-unscoped "Label" [timeout 5s]` | Invoke Accessibility press on the unique enabled actionable match across the app when there is no named container. |
@@ -165,6 +169,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `dock click "Scribular"` | Press the unique matching Dock item. |
 | `expect-dock-item "Scribular"` / `expect-no-dock-item "Scribular"` | Wait for the exact title to appear or disappear in the Dock Accessibility tree. Accepts a step timeout. |
 | `expect-checked "Show summarization complete alert"` | Wait for the named checkbox to be checked and enabled. Accepts a step timeout. |
+| `expect-unchecked "Enable background shortcut"` | Wait for the named checkbox to be unchecked and enabled. Accepts a step timeout. |
 
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
 

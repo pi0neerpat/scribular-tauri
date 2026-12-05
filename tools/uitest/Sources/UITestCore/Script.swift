@@ -23,6 +23,7 @@ public enum Command: Equatable {
     case expectDisabled(label: String, index: Int?)
     case expectSlider(label: String, comparison: SliderComparison, value: Double)
     case click(label: String, index: Int?, within: String?)
+    case hover(String)
     case press(label: String, within: String?, windowOnly: Bool = false)
     case pickApp(String)
     case pickCallApp(String)
@@ -68,6 +69,7 @@ public enum Command: Equatable {
     case dockClick(String)
     case expectDockItem(String, present: Bool)
     case expectChecked(String)
+    case expectUnchecked(String)
     case play(path: String, loop: Bool)
     case stopAudio
     case quit
@@ -234,6 +236,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: \(first.text) \"text\" in \"Scope\"")
             }
             command = first.text == "paste-verified" ? .pasteVerified(value, within: scope) : .typeVerified(value, within: scope)
+        case "hover":
+            guard args.count == 1, let label = quoted(args.first), !label.isEmpty else {
+                throw fail(#"usage: hover "label""#)
+            }
+            command = .hover(label)
         case "type-file-path":
             guard args.count == 1, let path = quoted(args.first), !path.isEmpty else { throw fail("usage: type-file-path \"path\"") }
             command = .typeFilePath(path)
@@ -345,6 +352,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: dock click \"title\"")
             }
             command = .dockClick(title)
+        case "expect-unchecked":
+            guard args.count == 1, let label = quoted(args[0]), !label.isEmpty else {
+                throw fail("usage: expect-unchecked \"label\"")
+            }
+            command = .expectUnchecked(label)
         case "expect-checked", "expect-dock-item", "expect-no-dock-item":
             guard args.count == 1, let title = quoted(args[0]), !title.isEmpty else {
                 throw fail("usage: \(first.text) \"title\"")
@@ -401,11 +413,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         if timeout != nil {
             let retrying = [
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
-                "expect-alert", "expect-in-window-bounds",
+                "expect-alert", "expect-in-window-bounds", "expect-unchecked",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",
-                "drop-file", "paste-file-path", "type-file-path", "expect-slider",
+                "drop-file", "paste-file-path", "type-file-path", "expect-slider", "hover",
                 "key-while-button", "type-verified", "paste-verified", "press", "press-unscoped", "expect-within", "expect-not-within",
             ]
             guard retrying.contains(first.text) else {

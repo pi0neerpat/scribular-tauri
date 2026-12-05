@@ -65,6 +65,14 @@ final class AXDriver: Driver {
                 throw .retryable("\"\(label)\" is not an enabled, checked checkbox")
             }
             return nil
+        case .expectUnchecked(let label):
+            let element = try resolve(label, index: nil, within: nil)
+            guard attribute(element, kAXRoleAttribute) as? String == kAXCheckBoxRole,
+                  attribute(element, kAXEnabledAttribute) as? Bool == true,
+                  (attribute(element, kAXValueAttribute) as? NSNumber)?.intValue == 0 else {
+                throw .retryable("\"\(label)\" is not an enabled, unchecked checkbox")
+            }
+            return nil
         case .expectSlider(let label, let comparison, let expected):
             let sliders = allElements().filter { matches($0, exact: label) && attribute($0, kAXRoleAttribute) as? String == kAXSliderRole }
             guard sliders.count == 1, let value = attribute(sliders[0], kAXValueAttribute) else {
@@ -146,6 +154,17 @@ final class AXDriver: Driver {
             if AXUIElementPerformAction(element, "AXScrollToVisible" as CFString) == .success { Thread.sleep(forTimeInterval: 0.2) }
             guard let frame = frame(of: element) else { throw .retryable("not found") }
             return try click(element, at: CGPoint(x: frame.midX, y: frame.midY))
+        case .hover(let label):
+            let element = try resolve(label, index: nil, within: nil)
+            if AXUIElementPerformAction(element, "AXScrollToVisible" as CFString) == .success { Thread.sleep(forTimeInterval: 0.2) }
+            guard let frame = frame(of: element) else { throw .retryable("not found") }
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            try guardClick(at: point, target: element)
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left) else {
+                throw .fatal("could not create mouse move event")
+            }
+            event.post(tap: .cghidEventTap)
+            return nil
         case .pickApp(let app):
             if allElements().contains(where: { matches($0, exact: "Choose a call app") }) {
                 return try perform(.pickCallApp(app))

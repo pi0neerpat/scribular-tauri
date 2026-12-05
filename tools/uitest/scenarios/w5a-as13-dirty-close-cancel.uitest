@@ -1,0 +1,31 @@
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
+# Note styles moved from Settings to the main window's Note Styles view.
+click "Note Styles"
+expect "Note styles"
+click "New Blank Style"
+click "Name" index 2
+# Let the Name field take focus; the first keystroke can drop otherwise.
+wait 1s
+type "UITest Draft"
+key tab
+type "Initial prompt"
+click "Save" index 1
+expect-not "Unsaved changes"
+click "Note Style Text" index 2
+key cmd+a
+type "Changed prompt"
+expect "Unsaved changes"
+close-window
+expect "Discard changes?"
+click "Cancel" in "Discard changes?"
+expect-not "Discard changes?"
+expect "Note styles"
+expect "Changed prompt"
+quit

@@ -9,6 +9,7 @@ export interface CoachTarget {
 
 export interface CoachContext {
   availability: () => CoachAvailability | null;
+  openStyles?: (opener: HTMLElement) => void;
   open: (target: CoachTarget, opener: HTMLElement, onOpen?: () => void) => void;
   firstNoteTip: (id: string) => boolean;
   tipSaving: () => boolean;

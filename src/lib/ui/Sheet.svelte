@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { label, labelledBy, open, onCancel, alert = false, children, class: extra }: {
-    open: boolean; onCancel: () => void; alert?: boolean; children: Snippet; class?: string;
+  let { label, labelledBy, open, onCancel, alert = false, class: extra, children }: {
+    open: boolean; onCancel: () => void; alert?: boolean; class?: string; children: Snippet;
   } & ({ label: string; labelledBy?: string } | { label?: string; labelledBy: string }) = $props();
   let dialog: HTMLDialogElement;
 

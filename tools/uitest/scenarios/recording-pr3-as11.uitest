@@ -7,7 +7,7 @@ click "Continue"
 expect "Start recording" timeout 60s
 key cmd+,
 click "Recording"
-click "On" index 1
+click "Keep audio after the transcript is ready" in "Recording preferences"
 labels
 click "New Recording"
 expect "Start recording" timeout 30s

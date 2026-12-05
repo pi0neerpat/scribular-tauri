@@ -54,7 +54,7 @@
   let quitIntent = $state<'quit' | 'restart' | null>(null);
   let welcomeOpen = $state(false);
   let welcome = $state<{ show: () => void }>();
-  let noteStyles = $state<{ requestLeave: (action: () => void, opener?: HTMLElement) => void; newBlank: () => void } | undefined>();
+  let noteStyles = $state<ReturnType<typeof NoteStyles>>();
   let history = $state<{ focusSearch: () => Promise<void>; toggleSidebar: () => void; moveSession: (direction: -1 | 1) => void; confirmDeleteAll: () => void; confirmDeleteSelected: () => void; copySelectedNote: () => Promise<void>; recoverFirst: () => void; refreshSessions: () => void; openSession: (id: string) => void; showTab: (tab: NoteTab) => void; undoNote: () => Promise<boolean>; redoNote: () => Promise<boolean> } | undefined>();
   let recordView = $state<{ toggleRecording: () => void; toggleRecordingPause: () => void; cancelDialog: () => boolean; refreshAfterDeletion: () => Promise<void> } | undefined>();
 
@@ -77,6 +77,9 @@
   setContext<CoachContext>(COACH_CONTEXT, {
     availability: () => coachAvailability,
     open: openCoach,
+    openStyles: (opener) => navigate('styles', opener, () => {
+      void tick().then(() => noteStyles?.focusHeading());
+    }),
     firstNoteTip: (id) => firstNoteTipId === id,
     tipSaving: () => tipSaving,
     tipSaveFailed: () => tipSaveFailed,
@@ -417,9 +420,7 @@
             {#if view !== 'record'}
               <div class="main-toolbar">
                 <Toolbar label="Main window">
-                  <div class="toolbar-title" data-tauri-drag-region>
-                    {#if view === 'styles'}<h1 data-tauri-drag-region>Note Styles</h1>{/if}
-                  </div>
+                  <div class="toolbar-title" data-tauri-drag-region></div>
                   <TrialBadge onclick={openLicense} />
                 </Toolbar>
               </div>
@@ -482,6 +483,5 @@
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
   .main-toolbar :global([role="toolbar"]) { padding-inline-start: var(--toolbar-leading-space, 12px); }
-  .toolbar-title { flex: 1; align-self: stretch; display: flex; align-items: center; }
-  .toolbar-title h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--theme-heading); }
+  .toolbar-title { flex: 1; align-self: stretch; }
 </style>

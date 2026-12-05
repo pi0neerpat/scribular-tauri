@@ -41,7 +41,7 @@
   import type { SummaryAvailability } from '../types/SummaryAvailability';
   import { updateStatus } from './update-status';
   import { navigationLockedBy } from '../navigation';
-  import { Button, Callout, Card, FormRow, Gear, Keyboard, LicenseCard, Mic, Paintbrush, SectionLabel, Switch } from '../ui';
+  import { Button, Callout, Card, FormRow, Gear, Keyboard, LicenseCard, Mic, Paintbrush, ProgressBar, SectionLabel, Switch } from '../ui';
 
   let { navigationLocked: lockedProp = false }: { navigationLocked?: boolean } = $props();
   onMount(() => {
@@ -257,49 +257,42 @@
       <Button disabled={summaryAvailabilityRetrying} onclick={() => retrySummaryAvailability?.()}>Check again</Button>
     </Callout>
   {/if}
-  {#if settings}
-  {#if category === 'Recording'}
-    <fieldset>
-      <legend>Multi-speaker</legend>
-      <p>Identify different speakers after recording. The speaker model downloads once and stays on this Mac.</p>
+  {#if category === 'Recording' && settings}
+    <Card>
       {#if speakerModel?.state === 'ready'}
-        <label><input type="checkbox" bind:checked={settings.multiSpeaker} onchange={save} /> Identify speakers</label>
+        <FormRow for="identify-speakers" title="Identify speakers" caption="Ask how many people spoke when stopping any session." controlNamesTitle>
+          <Switch id="identify-speakers" aria-label="Identify speakers" bind:checked={settings.multiSpeaker} onchange={save} />
+        </FormRow>
       {:else}
-        <button onclick={() => downloadModel(SPEAKER_MODEL)} disabled={speakerModel?.state === 'downloading' || speakerModel?.state === 'verifying'}>
-          {speakerModel?.state === 'downloading' || speakerModel?.state === 'verifying' ? 'Downloading speaker model…' : 'Download speaker model'}
-        </button>
+        {@const downloading = speakerModel?.state === 'downloading' || speakerModel?.state === 'verifying'}
+        <FormRow title="Identify speakers" caption="The speaker model downloads once and stays on this Mac.">
+          <Button onclick={() => downloadModel(SPEAKER_MODEL)} disabled={downloading}>
+            {downloading ? 'Downloading speaker model…' : 'Download speaker model'}
+          </Button>
+        </FormRow>
         {#if speakerModel?.state === 'downloading'}
-          <progress aria-label="Speaker model download progress" value={speakerModel.downloadedBytes} max={speakerModel.totalBytes}></progress>
+          <FormRow>
+            <ProgressBar aria-label="Speaker model download progress" value={speakerModel.downloadedBytes} max={speakerModel.totalBytes} />
+          </FormRow>
         {/if}
-        {#if speakerModel?.error}<p role="alert">{speakerModel.error}</p>{/if}
+        {#if speakerModel?.error}
+          <Callout tone="error" role="alert">{speakerModel.error}</Callout>
+        {/if}
       {/if}
-    </fieldset>
-
-  {/if}
-
-  {#if category === 'Recording'}
-    <fieldset>
-      <legend>Audio recording</legend>
-      <p>
-        Save session audio. Recordings are stored encrypted on this Mac and deleted automatically
-        7 days after the session. Off by default. Turn on only if you need to check a transcript
-        against the recording.
-      </p>
-      <label>
-        <input type="radio" bind:group={settings.keepAudio} value={false} onchange={save} />
-        Off
-      </label>
-      <label>
-        <input type="radio" bind:group={settings.keepAudio} value={true} onchange={save} />
-        On
-      </label>
-      {#if settings.keepAudio}
-        <p>Recordings are removed with the session if you delete it.</p>
-      {:else}
-        <p>Existing recordings are deleted on their own schedule.</p>
-      {/if}
-    </fieldset>
-  {/if}
+    </Card>
+    <Card>
+      <FormRow
+        for="keep-audio"
+        title="Keep audio after the transcript is ready"
+        caption={settings.keepAudio
+          ? 'Stored encrypted on this Mac and deleted after 7 days. Recordings are removed with the session if you delete it.'
+          : 'Existing recordings are deleted on their own schedule.'}
+        controlNamesTitle
+      >
+        <Switch id="keep-audio" aria-label="Keep audio after the transcript is ready"
+          bind:checked={settings.keepAudio} onchange={save} />
+      </FormRow>
+    </Card>
   {/if}
 
   {#if category === 'Appearance'}<AppearancePane />{/if}
