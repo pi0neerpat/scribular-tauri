@@ -28,6 +28,9 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 For builds with the restyled Recording and Keyboard Shortcuts panes, run the `w7a-` variants of
 `as7-background-shortcut`, `recording-pr3-as11*`, `recording-pr3-as15-playhead`,
 `sonora-aec-alignment`, and `sonora-aec-on-call*` with the same runner flags as the original scenarios.
+The original scenarios remain available for earlier layouts. To check that a pull request preserves
+the base scenarios and assertions, run `bash tools/uitest/scripts/check-additive.sh origin/main` for
+a PR targeting `main`, as the UITest workflow does.
 
 ## Build and run
 
@@ -61,11 +64,11 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-aft
 
 ### Sonora AEC acceptance
 
-Use the signed debug bundle built above. The first command runs AS5 (AEC on) and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.
+Use the signed debug bundle built above. The first command runs AS5 (AEC on) with the restyled Recording pane and stops via Accessibility. The second runs AS6 (AEC off in both recording modes) and clicks Stop.
 
 ```sh
 target_dir="${CARGO_TARGET_DIR:-src-tauri/target}"
-env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-alignment.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
+env -u SCRIBULAR_AEC SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/w7a-sonora-aec-alignment.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
 SCRIBULAR_AEC=0 SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest --scratch-path "$target_dir/uitest" uitest tools/uitest/scenarios/sonora-aec-modes.uitest --app "$target_dir/debug/bundle/macos/Scribular.app"
 ```
 
