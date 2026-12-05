@@ -109,6 +109,8 @@ The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that 
 
 One command per line. Blank lines and `#` comments are ignored; text values use double quotes.
 
+When several elements have the same label, an unindexed `click` can use the sole element that supports Accessibility press.
+
 | Command | Meaning |
 | --- | --- |
 | `launch [--keep-data]` | Start the built app. By default, move its app data into the run folder first. |

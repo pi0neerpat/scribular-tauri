@@ -631,7 +631,7 @@
   if (pickerOpen && event.target instanceof Node && !pickerAnchor?.contains(event.target)) closePicker(false);
 }} />
 
-<section class="record-plate">
+<section class="record-plate" aria-label="Record">
   <div inert={askSpeakerCount}>
     <Toolbar label="Main window">
       <h2>{recording ? 'Recording' : 'New Recording'}</h2>
@@ -870,7 +870,7 @@
     color: var(--theme-text);
   }
   @container (max-width: 460px) {
-    .style-pill :global(label > span) { position: absolute; clip-path: inset(50%); }
+    .style-pill :global(label > span:first-child) { position: absolute; clip-path: inset(50%); }
   }
   .idle {
     display: grid;

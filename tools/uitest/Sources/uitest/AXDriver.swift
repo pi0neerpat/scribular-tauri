@@ -124,11 +124,7 @@ final class AXDriver: Driver {
             try answerKeychainPrompt()
             let matches = try scopedMatches(label, within: within, scopeRole: windowOnly ? kAXWindowRole : nil)
             let element: AXUIElement
-            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
-                var actions: CFArray?
-                return AXUIElementCopyActionNames($0, &actions) == .success
-                    && (actions as? [String])?.contains(kAXPressAction) == true
-            }) {
+            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: supportsPress) {
             case .found(let value): element = value
             case .none: throw .retryable("no enabled AXPress match for \"\(label)\"")
             case .ambiguous(let count): throw .fatal("ambiguous: \(count) enabled AXPress matches for \"\(label)\"")
@@ -147,7 +143,7 @@ final class AXDriver: Driver {
             return nil
         case .click(let label, let index, let within):
             try answerKeychainPrompt()
-            let element = try resolve(label, index: index, within: within)
+            let element = try resolve(label, index: index, within: within, preferPressable: true)
             // a click on a disabled button is silently dropped; wait for it like any other UI state
             if attribute(element, kAXEnabledAttribute) as? Bool == false { throw .retryable("disabled") }
             // WebKit reports frames for off-screen content; scroll first so the click lands on the element
@@ -904,8 +900,18 @@ final class AXDriver: Driver {
         return elements.filter { matches($0, exact: label) }
     }
 
-    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
-        switch pick(try scopedMatches(label, within: within), index: index) {
+    private func supportsPress(_ element: AXUIElement) -> Bool {
+        var actions: CFArray?
+        return AXUIElementCopyActionNames(element, &actions) == .success
+            && (actions as? [String])?.contains(kAXPressAction) == true
+    }
+
+    private func resolve(_ label: String, index: Int?, within: String?, preferPressable: Bool = false) throws(DriverError) -> AXUIElement {
+        let matches = try scopedMatches(label, within: within)
+        let result = preferPressable
+            ? pickClick(matches, index: index, supportsPress: supportsPress)
+            : pick(matches, index: index)
+        switch result {
         case .found(let value): return value
         case .none: throw .retryable("not found")
         case .ambiguous(let count): throw .fatal("ambiguous: \(count) matches for \"\(label)\" — add index N or in \"…\"")
