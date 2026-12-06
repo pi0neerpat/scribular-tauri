@@ -52,6 +52,11 @@ private func keychainPassword() -> String? {
 private func runCLI() -> Int32 {
     setvbuf(stdout, nil, _IOLBF, 0)  // one line per step as it happens, even when piped to a log or agent
     let args = Array(CommandLine.arguments.dropFirst())
+    if args == ["__session-ready"] {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        let locked = session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        return (session != nil && !locked && CGDisplayIsAsleep(CGMainDisplayID()) == 0) ? 0 : 1
+    }
     if args.first == "doctor", !FileManager.default.fileExists(atPath: args[0]) { return runDoctor(Array(args.dropFirst())) }
     let cli: UITestOptions
     do { cli = try UITestOptions.parse(args) }
@@ -91,6 +96,21 @@ private func runCLI() -> Int32 {
         return 0
     }
 
+    let recordingsBase = recordingDirectory(cli.recordingDirectory)
+    if let recordingName = cli.recordingName {
+        let precheck = RecordingFinalizer(name: recordingName, directory: recordingsBase,
+                                          scenario: URL(fileURLWithPath: cli.scriptPath).lastPathComponent,
+                                          appBuildTime: appBuildTime(appPath), stepCount: steps.count)
+        do { try precheck.validateAvailable() }
+        catch {
+            print("preflight error: \(error.localizedDescription)")
+            return 2
+        }
+    }
+    if let isolated = IsolatedRunner.resolve() {
+        return isolated.runScenario(args: args, cli: cli, steps: steps, appPath: appPath, recordingsBase: recordingsBase)
+    }
+
     let runLock: RunLock
     do { runLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel) }
     catch {
@@ -104,7 +124,6 @@ private func runCLI() -> Int32 {
     let runName = stamp.string(from: Date())
     let runDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("runs/\(runName)", isDirectory: true)
-    let recordingsBase = recordingDirectory(cli.recordingDirectory)
     Recorder.reapOrphans(in: [URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("runs", isDirectory: true), recordingsBase])
     let finalizer = cli.recordingName.map {
         RecordingFinalizer(name: $0, directory: recordingsBase,
@@ -251,6 +270,7 @@ private func copyAppLog(to runDir: URL) {
 }
 
 private func runDoctor(_ args: [String]) -> Int32 {
+    let rawArgs = args
     var args = args[...]
     var noPrompt = false
     var appPath: String?
@@ -264,6 +284,9 @@ private func runDoctor(_ args: [String]) -> Int32 {
             print("usage: uitest doctor [--no-prompt] [--app <path>]")
             return 2
         }
+    }
+    if let isolated = IsolatedRunner.resolve() {
+        return isolated.runDoctor(args: rawArgs, requestedAppPath: appPath)
     }
     let probes = DoctorProbes(
         accessibility: { AXIsProcessTrusted() },
@@ -283,7 +306,8 @@ private func runDoctor(_ args: [String]) -> Int32 {
     let report = doctorReport(probes: probes, noPrompt: noPrompt, appCheck: appCheck, hostLLM: HostLLM.resolve().doctorLine)
     report.lines.forEach { print($0) }
     if let appPath {
-        let quotedAppPath = "'\(appPath.replacingOccurrences(of: "'", with: "'\\''"))'"
+        let displayPath = ProcessInfo.processInfo.environment["UITEST_DISPLAY_APP_PATH"] ?? appPath
+        let quotedAppPath = "'\(displayPath.replacingOccurrences(of: "'", with: "'\\''"))'"
         print("info after each rebuild run: bash tools/uitest/trust-build.sh \(quotedAppPath)")
     }
     return report.exitCode

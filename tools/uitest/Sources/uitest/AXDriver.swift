@@ -159,7 +159,7 @@ final class AXDriver: Driver {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left) else {
                 throw .fatal("could not create mouse move event")
             }
-            event.post(tap: .cghidEventTap)
+            event.post(tap: .cgSessionEventTap)
             return nil
         case .pickApp(let app):
             if allElements().contains(where: { matches($0, exact: "Choose a call app") }) {
@@ -282,8 +282,8 @@ final class AXDriver: Driver {
                 var units = Array(String(character).utf16)
                 down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
                 up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
-                down.post(tap: .cghidEventTap)
-                up.post(tap: .cghidEventTap)
+                down.post(tap: .cgSessionEventTap)
+                up.post(tap: .cgSessionEventTap)
             }
             return nil
         case .key(let combo):
@@ -300,8 +300,8 @@ final class AXDriver: Driver {
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { throw .fatal("could not create keyboard event") }
             down.flags = flags
             up.flags = flags
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            down.post(tap: .cgSessionEventTap)
+            up.post(tap: .cgSessionEventTap)
             return nil
         case .keyWhileButton(let combo, let label, let within):
             let scope = try resolveScope(within)
@@ -586,7 +586,7 @@ final class AXDriver: Driver {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else { return false }
             event.flags = []
             event.setIntegerValueField(.mouseEventClickState, value: 1)
-            event.post(tap: .cghidEventTap)
+            event.post(tap: .cgSessionEventTap)
             return true
         }
         let dragPasteboard = NSPasteboard(name: .drag)
@@ -1031,7 +1031,7 @@ final class AXDriver: Driver {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
                 throw .fatal("could not create mouse event")
             }
-            event.post(tap: .cghidEventTap)
+            event.post(tap: .cgSessionEventTap)
         }
     }
 
@@ -1042,7 +1042,7 @@ final class AXDriver: Driver {
                 throw .fatal("could not create status item mouse event")
             }
             if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
-            event.post(tap: .cghidEventTap)
+            event.post(tap: .cgSessionEventTap)
             Thread.sleep(forTimeInterval: 0.1)
         }
     }

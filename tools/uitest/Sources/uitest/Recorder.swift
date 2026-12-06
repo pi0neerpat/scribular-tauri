@@ -21,6 +21,7 @@ final class Recorder {
         guard let ffmpeg = Preflight.executable("ffmpeg") else { return "0" }
         probe.executableURL = ffmpeg
         probe.arguments = ["-f", "avfoundation", "-list_devices", "true", "-i", ""]
+        probe.standardInput = FileHandle.nullDevice
         probe.standardError = pipe
         probe.standardOutput = FileHandle.nullDevice
         guard (try? probe.run()) != nil else { return "0" }
