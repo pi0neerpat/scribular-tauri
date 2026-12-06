@@ -2,18 +2,67 @@ import Darwin
 import Foundation
 
 public final class RunLock {
-    private let descriptor: Int32
+    private let descriptors: [Int32]
 
-    private init(descriptor: Int32) { self.descriptor = descriptor }
-    deinit { close(descriptor) }
+    private init(descriptors: [Int32]) { self.descriptors = descriptors }
+    deinit { descriptors.reversed().forEach { close($0) } }
 
-    public static func acquire(timeout: Double, label: String, url: URL? = nil, out: (String) -> Void = { print($0) }) throws -> RunLock {
-        let url = url ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/scribular-uitest", isDirectory: true)
+    public static func homeLockURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/Caches/scribular-uitest", isDirectory: true)
             .appendingPathComponent("uitest.lock")
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let descriptor = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
+    }
+
+    public static func sharedLockURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let override = environment["UITEST_SHARED_LOCK_PATH"], !override.isEmpty {
+            return URL(fileURLWithPath: override)
+        }
+        return URL(fileURLWithPath: "/Users/Shared/scribular-uitest", isDirectory: true)
+            .appendingPathComponent("uitest.lock")
+    }
+
+    /// Acquires the per-user desktop lock and, unless a custom single-file `url` was requested without `sharedURL`,
+    /// also acquires the cross-user shared lock in fixed order (home lock → shared lock) so local and isolated
+    /// Aqua-session runs never execute concurrently and never deadlock.
+    public static func acquire(
+        timeout: Double,
+        label: String,
+        url: URL? = nil,
+        sharedURL: URL? = nil,
+        out: (String) -> Void = { print($0) }
+    ) throws -> RunLock {
+        let primary = url ?? homeLockURL()
+        let secondaryCandidate = sharedURL ?? (url == nil ? sharedLockURL() : nil)
+        let secondary = secondaryCandidate.flatMap {
+            $0.standardizedFileURL == primary.standardizedFileURL ? nil : $0
+        }
+
+        let start = ProcessInfo.processInfo.systemUptime
+        let first = try acquireDescriptor(at: primary, shared: false, timeout: timeout, label: label, out: out)
+        guard let secondary else { return RunLock(descriptors: [first]) }
+        let remaining = timeout == 0 ? 0 : max(0, timeout - (ProcessInfo.processInfo.systemUptime - start))
+        do {
+            let second = try acquireDescriptor(at: secondary, shared: true, timeout: remaining, label: label, out: out)
+            return RunLock(descriptors: [first, second])
+        } catch {
+            close(first)
+            throw error
+        }
+    }
+
+    private static func acquireDescriptor(
+        at url: URL,
+        shared: Bool,
+        timeout: Double,
+        label: String,
+        out: (String) -> Void
+    ) throws -> Int32 {
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if shared { _ = chmod(directory.path, 0o1777) }
+        let mode: mode_t = shared ? 0o666 : (S_IRUSR | S_IWUSR)
+        let descriptor = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, mode)
         guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        if shared { _ = fchmod(descriptor, 0o666) }
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var lastHolder: String?
         while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
@@ -43,7 +92,6 @@ public final class RunLock {
             close(descriptor)
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
-        return RunLock(descriptor: descriptor)
+        return descriptor
     }
 }
-
