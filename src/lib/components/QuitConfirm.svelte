@@ -3,8 +3,8 @@
   import { confirmQuit } from '../api';
   import { Alert, Callout } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
-  let { close, restart = false }: { close: () => void; restart?: boolean } = $props();
-  let title = $derived(restart ? 'Restart to update?' : 'Work is in progress');
+  let { close }: { close: () => void } = $props();
+  const title = 'Restart to update?';
   let error = $state<string | null>(null);
   let confirming = $state(false);
   let dialog: HTMLDivElement;
@@ -40,15 +40,15 @@
     confirming = true;
     error = null;
     dialog.focus();
-    try { await confirmQuit(restart); }
+    try { await confirmQuit(true); }
     catch (e) { error = String(e); }
     finally { confirming = false; }
   }
 </script>
 
 <Alert open label={title}
-  message={`${restart ? 'Restarting' : 'Quitting'} will interrupt the work in progress. Scribular will keep what it has recorded so far.`}
-  confirmLabel={restart ? 'Restart Now' : 'Quit'} onCancel={close} onConfirm={confirm} cancelDefault pending={confirming}>
+  message="Restarting will interrupt the work in progress. Scribular will keep what it has recorded so far."
+  confirmLabel="Restart Now" onCancel={close} onConfirm={confirm} cancelDefault pending={confirming}>
   {#snippet frame(content)}
     <div class="veil" role="presentation">
       <div data-system-dialog bind:this={dialog} role="alertdialog" aria-modal="true"

@@ -21,3 +21,12 @@ public func pick<T>(_ matches: [T], index: Int?) -> PickResult<T> {
 public func pickPress<T>(_ matches: [T], isEnabled: (T) -> Bool, supportsPress: (T) -> Bool) -> PickResult<T> {
     pick(matches.filter { isEnabled($0) && supportsPress($0) }, index: nil)
 }
+
+public func pickClick<T>(_ matches: [T], index: Int?, supportsPress: (T) -> Bool) -> PickResult<T> {
+    let result = pick(matches, index: index)
+    if case .ambiguous = result,
+       case .found(let pressable) = pick(matches.filter(supportsPress), index: nil) {
+        return .found(pressable)
+    }
+    return result
+}

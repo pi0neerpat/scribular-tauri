@@ -124,11 +124,7 @@ final class AXDriver: Driver {
             try answerKeychainPrompt()
             let matches = try scopedMatches(label, within: within, scopeRole: windowOnly ? kAXWindowRole : nil)
             let element: AXUIElement
-            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: {
-                var actions: CFArray?
-                return AXUIElementCopyActionNames($0, &actions) == .success
-                    && (actions as? [String])?.contains(kAXPressAction) == true
-            }) {
+            switch pickPress(matches, isEnabled: { attribute($0, kAXEnabledAttribute) as? Bool == true }, supportsPress: supportsPress) {
             case .found(let value): element = value
             case .none: throw .retryable("no enabled AXPress match for \"\(label)\"")
             case .ambiguous(let count): throw .fatal("ambiguous: \(count) enabled AXPress matches for \"\(label)\"")
@@ -147,7 +143,7 @@ final class AXDriver: Driver {
             return nil
         case .click(let label, let index, let within):
             try answerKeychainPrompt()
-            let element = try resolve(label, index: index, within: within)
+            let element = try resolve(label, index: index, within: within, preferPressable: true)
             // a click on a disabled button is silently dropped; wait for it like any other UI state
             if attribute(element, kAXEnabledAttribute) as? Bool == false { throw .retryable("disabled") }
             // WebKit reports frames for off-screen content; scroll first so the click lands on the element
@@ -344,6 +340,19 @@ final class AXDriver: Driver {
             let found = allElements(from: scope).dropFirst().contains { matches($0, substring: label) }
             guard found == present else { throw .retryable(present ? "not found" : "still visible") }
             return nil
+        case .expectInWindowBounds(let label):
+            let element = try resolveScope(label)
+            guard let elementFrame = frame(of: element),
+                  let app = appElement(),
+                  let window = axElement(attribute(element, kAXWindowAttribute))
+                    ?? axElement(attribute(app, kAXFocusedWindowAttribute)),
+                  let windowFrame = frame(of: window) else {
+                throw .retryable("could not read the element and window frames")
+            }
+            guard windowFrame.contains(elementFrame) else {
+                throw .retryable("element frame \(elementFrame) extends beyond window frame \(windowFrame)")
+            }
+            return "\(label) fits within the window"
         case .expectAlert(let text):
             let found = allElements().contains { element in
                 attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&
@@ -362,6 +371,20 @@ final class AXDriver: Driver {
             guard let clipboard = NSPasteboard.general.string(forType: .string), clipboard.utf8.elementsEqual(text.utf8) else {
                 throw .retryable("clipboard differs from the full text")
             }
+            return nil
+        case .expectReadOnlyText(let label):
+            let elements = allElements().filter { matches($0, exact: label) }
+            guard !elements.contains(where: {
+                let role = attribute($0, kAXRoleAttribute) as? String
+                return role == kAXTextAreaRole || role == kAXTextFieldRole
+            }) else { throw .retryable("found a text input named \"\(label)\"") }
+            guard elements.contains(where: { element in
+                guard let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement], !children.isEmpty else { return false }
+                return children.allSatisfy {
+                    attribute($0, kAXRoleAttribute) as? String == kAXStaticTextRole &&
+                        !(attribute($0, kAXValueAttribute) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            }) else { throw .retryable("no static text in \"\(label)\"") }
             return nil
         case .wait(let seconds):
             Thread.sleep(forTimeInterval: seconds)
@@ -891,8 +914,18 @@ final class AXDriver: Driver {
         return elements.filter { matches($0, exact: label) }
     }
 
-    private func resolve(_ label: String, index: Int?, within: String?) throws(DriverError) -> AXUIElement {
-        switch pick(try scopedMatches(label, within: within), index: index) {
+    private func supportsPress(_ element: AXUIElement) -> Bool {
+        var actions: CFArray?
+        return AXUIElementCopyActionNames(element, &actions) == .success
+            && (actions as? [String])?.contains(kAXPressAction) == true
+    }
+
+    private func resolve(_ label: String, index: Int?, within: String?, preferPressable: Bool = false) throws(DriverError) -> AXUIElement {
+        let matches = try scopedMatches(label, within: within)
+        let result = preferPressable
+            ? pickClick(matches, index: index, supportsPress: supportsPress)
+            : pick(matches, index: index)
+        switch result {
         case .found(let value): return value
         case .none: throw .retryable("not found")
         case .ambiguous(let count): throw .fatal("ambiguous: \(count) matches for \"\(label)\" — add index N or in \"…\"")

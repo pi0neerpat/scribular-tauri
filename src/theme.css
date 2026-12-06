@@ -27,11 +27,11 @@
 }
 
 /* Shared sheets and existing main-window dialogs use the system palette. */
-:root, [data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+:root, [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
   --theme-surface: var(--system-surface);
   --theme-text: var(--system-text);
   --theme-accent: AccentColor;
-  --theme-record: #e53935;
+  --theme-record: #ff3b30;
   --theme-sidebar: var(--system-sidebar);
   --theme-page: var(--system-page);
   --theme-page-border: var(--system-separator);
@@ -61,7 +61,7 @@
     --system-separator: #424245;
     --system-card: #2c2c2e;
   }
-  :root, [data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+  :root, [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
     --theme-warning: #ffb340;
     --theme-danger: #ff6961;
     --theme-switch-on: #30a852;
@@ -88,7 +88,7 @@ body { margin: 0; background: Canvas; color: CanvasText; }
 :where(:is(.theme-window, .theme-settings) button:is([aria-pressed='true'], [aria-current='page'], [aria-selected='true'])) {
   box-shadow: inset 0 -2px var(--focus-ink);
 }
-[data-system-dialog], .theme-window :is(dialog, [role='dialog'], [role='alertdialog']) {
+[data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
   color-scheme: var(--system-scheme);
   background: Canvas;
   color: CanvasText;

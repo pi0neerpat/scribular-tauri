@@ -166,18 +166,16 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         case .click, .clickChild, .press, .pickApp, .pickCallApp, .type, .key, .closeWindow, .handleKeychain, .statusItemClick, .statusItemMouseClick, .dockClick: true
         default: false
         }
+        let settles = switch step.command {
+        case .expect, .expectNot, .expectWithin, .expectInWindowBounds: true
+        default: false
+        }
         if changed {
             // Mouse moves are posted asynchronously, including before unpaced screenshots.
             let delay = if case .hover = step.command { max(pace, options.poll) } else { pace }
             if delay > 0 { options.sleep(delay) }
             visibleChange = true
-        } else if case .expect = step.command, visibleChange {
-            options.sleep(1)
-            visibleChange = false
-        } else if case .expectNot = step.command, visibleChange {
-            options.sleep(1)
-            visibleChange = false
-        } else if case .expectWithin = step.command, visibleChange {
+        } else if settles && visibleChange {
             options.sleep(1)
             visibleChange = false
         }

@@ -18,8 +18,38 @@ pub trait Microphone: Send + Sync {
 /// The system default input at its default format.
 pub struct CpalMicrophone;
 
+pub(crate) fn permission_blocked() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var("SCRIBULAR_UITEST_MICROPHONE_PERMISSION").as_deref() == Ok("denied") {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+
+        #[link(name = "AVFoundation", kind = "framework")]
+        extern "C" {
+            static AVMediaTypeAudio: &'static NSString;
+        }
+
+        const RESTRICTED: isize = 1;
+        const DENIED: isize = 2;
+        // AVFoundation takes its audio media type constant and returns an NSInteger enum.
+        let status: isize = unsafe {
+            msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeAudio]
+        };
+        matches!(status, RESTRICTED | DENIED)
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 impl Microphone for CpalMicrophone {
     fn open(&self, sink: Sink) -> Result<Box<dyn Capture>> {
+        if permission_blocked() {
+            return Err(AudioError::PermissionDenied(Privacy::Microphone));
+        }
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let lost = stop_tx.clone();

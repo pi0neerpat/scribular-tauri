@@ -29,7 +29,7 @@ None. Theme storage is unchanged: `appearance_v1` in the `settings` table, the `
 ## How to test it
 
 - Unit: `npm test`, including `src/lib/components/appearance-pane.svelte.test.ts` (mode control, built-in read-only state, Customize, Stars with motion then Dawn sliders, Reset to the source preset, Replace cancel versus confirm); `npm run check`; `cargo test`.
-- Native (needs a signed debug build, see `CLAUDE.md` "E2E / uitest" and `tools/uitest/README.md`): `SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest <scenario> --app <debug Scribular.app>`. Relevant scenarios in `tools/uitest/scenarios/`: `theme-pr3-as9-surfaces`, `theme-pr3-as10-live-updates`, `theme-pr3-as10-save-failure`, `theme-pr3-as11-picture-import`, `theme-pr3-as12-fallback-and-gates`, `theme-pr3-as12-missing-picture`, `theme-pr3-as12-read-only-fallback`, `w7a-settings-palette`.
+- Native checks require a signed debug build. See `CLAUDE.md` and `tools/uitest/README.md`. From the repository root, run `SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest tools/uitest/scenarios/w7a-settings-palette-radio.uitest --app "/path/to/Scribular.app"` for the Settings palette check. The scenarios under `tools/uitest/scenarios/` also include `theme-pr3-as9-surfaces`, `theme-pr3-as10-live-updates`, `theme-pr3-as10-save-failure`, `theme-pr3-as11-picture-import`, `theme-pr3-as12-fallback-and-gates`, `theme-pr3-as12-missing-picture`, and `theme-pr3-as12-read-only-fallback`.
 
 ## Known limits
 

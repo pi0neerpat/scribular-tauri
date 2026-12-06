@@ -2,4 +2,4 @@
   import Badge from '../ui/Badge.svelte';
 </script>
 
-<Badge>Sample</Badge>
+<Badge class="sample-badge">Sample</Badge>

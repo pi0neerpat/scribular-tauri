@@ -72,6 +72,10 @@ export function systemAudioPermissionStatus(): Promise<SystemAudioPermissionStat
   return invoke<SystemAudioPermissionStatus>('system_audio_permission_status');
 }
 
+export function microphonePermissionBlocked(): Promise<boolean> {
+  return invoke<boolean>('microphone_permission_blocked');
+}
+
 export const getFirstNoteTipSession = () => invoke<string | null>('get_first_note_tip_session');
 export const dismissFirstNoteTip = () => invoke<void>('dismiss_first_note_tip');
 
@@ -169,6 +173,9 @@ export function quitApp(): Promise<void> {
 }
 export function confirmQuit(restartForUpdate: boolean): Promise<void> {
   return invoke<void>('confirm_quit', { restartForUpdate });
+}
+export function showQuitAlert(): Promise<boolean> {
+  return invoke<boolean>('show_quit_alert');
 }
 export function notifyTrayStartFailure(message: string): Promise<void> { return invoke<void>('notify_tray_start_failure', { message }); }
 export function cancelTrayStart(request: number): Promise<void> {
@@ -472,8 +479,8 @@ export function setRecordingSource(source: RecordingSource): Promise<void> {
 }
 
 /** Apps playing audio right now, for the system-audio picker. */
-export function listAudioApps(): Promise<AudioApp[]> {
-  return invoke<AudioApp[]>('list_audio_apps');
+export function listAudioApps(promptForPermission = false): Promise<AudioApp[]> {
+  return invoke<AudioApp[]>('list_audio_apps', { promptForPermission });
 }
 
 /**

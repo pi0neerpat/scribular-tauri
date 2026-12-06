@@ -1,0 +1,14 @@
+# Complete onboarding, then relaunch with a debug denial while leaving macOS grants alone.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Click to record" timeout 60s
+quit
+
+launch-with-env "SCRIBULAR_UITEST_MICROPHONE_PERMISSION=denied"
+expect "Click to record" timeout 60s
+expect "Microphone access is off."
+expect "Open Microphone Settings"
+expect-disabled "Start recording"
+quit

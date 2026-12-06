@@ -25,6 +25,11 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 - On a slow VM, allow at least 400 seconds for the summary.
 - Concurrent uitest runs queue on the desktop lock; do not run other GUI automation at the same time.
 
+For current builds, use these scenarios in place of the historical versions:
+
+- `w7a-settings-palette.uitest` targeted the former Appearance mode control. The current scenario checks the disabled Dark radio. [w7a-settings-palette-radio.uitest](scenarios/w7a-settings-palette-radio.uitest)
+- `recording-pr3-as11-variants.uitest` matched the displayed note style. The current scenario checks the disabled rewrite button in all three variants. [recording-pr3-as11-variants-menu.uitest](scenarios/recording-pr3-as11-variants-menu.uitest)
+
 ## Build and run
 
 Verify runs use a signed debug build and launch with `SCRIBULAR_SKIP_LICENSE=1`. Release builds ignore that variable. Build the app separately; `launch` never builds. `launch` runs `trust-build.sh` first: a self-signed cert has no Team ID, so macOS gates keychain items by the build's cdhash (their partition list), which changes each build. The script adds the new cdhash to Scribular's keychain items, so the rebuilt app reads its key without a prompt. `launch` fails with a clear message if no password is stored.
@@ -101,11 +106,15 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 
 `theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal deadline is 10 seconds.
 
+`launch-with-env "SCRIBULAR_UITEST_APP_AUDIO_PERMISSION=denied"` simulates denied app audio access in a debug build. It leaves macOS privacy settings alone and exercises the sheet and app picker in the running app.
+
 The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that device with `ffmpeg -f avfoundation -list_devices true -i ""` if screen capture does not start. Keychain typing and the Accessibility labels still need verification in a live desktop session after a rebuild.
 
 ## Script commands
 
 One command per line. Blank lines and `#` comments are ignored; text values use double quotes.
+
+When several elements have the same label, an unindexed `click` can use the sole element that supports Accessibility press.
 
 | Command | Meaning |
 | --- | --- |
@@ -133,6 +142,8 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `key-while-button ctrl+option+cmd+r "Stop" in "Session Coach" timeout 5s` | Wait for an exact, enabled button in the named scope and immediately send the key without the extra wait after `expect`. Use `pace 0s` when driving a transient state. |
 | `expect "text"` | Wait until visible text contains the value. |
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
+| `expect-read-only-text "Label"` | Require static text under the exact accessible label and fail if a text input has that label. |
+| `expect-in-window-bounds "label" [timeout 5s]` | Wait until the exact accessible element fits entirely inside its window. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
 | `wait-for-app-exit [timeout 15s]` | After `quit`, wait for macOS to remove Scribular from its running-app list before touching fixture files. |
@@ -140,6 +151,7 @@ One command per line. Blank lines and `#` comments are ignored; text values use 
 | `pause 3s` | Pause for reading without changing the configured action pace. |
 | `pace 2s` | Change the delay after UI actions for the rest of the script. |
 | `<step> timeout 300s` | End a `launch`, `click`, `pick-app`, `expect`, `expect-not`, `expect-clipboard-matches`, `expect-status-item`, `expect-notification` or `close-window` step with this to retry it for that long instead of the default 10s (e.g. while a model downloads). `pick-app` reports the last failure and attempt count if it times out. |
+| `expect-in-window-bounds` step `timeout 30s` | Override the default 10s while waiting for the element to fit inside its window. |
 | `launch-with-env`, `launch-with-license-checks`, `click-child`, `expect-disabled` or `expect-playhead` step `timeout 300s` | These steps also accept a trailing timeout to retry for that long instead of the default 10s. |
 | `press`, `key-while-button`, `type-verified` or `paste-verified` step `timeout 5s` | Override the retry timeout while waiting for the enabled control or verified input. |
 | `drop-file`, `paste-file-path`, `type-file-path` step `timeout 30s` | Override the retry window for transient focus or Finder delays. |

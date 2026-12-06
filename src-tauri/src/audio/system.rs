@@ -31,6 +31,9 @@ pub struct AudioApp {
 
 pub trait SystemAudio: Send + Sync {
     fn list_apps(&self) -> Result<Vec<AudioApp>>;
+    fn list_apps_for_permission(&self) -> Result<Vec<AudioApp>> {
+        self.list_apps()
+    }
     /// Captures `app`, which must appear in `list_apps`.
     fn open(&self, app: &str, sink: Sink, cancel: &AtomicBool) -> Result<Box<dyn Capture>>;
 }
@@ -42,6 +45,7 @@ pub struct AudioCapCli {
 
 // Source enumeration can take several seconds while on-device inference runs.
 const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(10);
+const PERMISSION_PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(debug_assertions)]
 const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -77,7 +81,7 @@ impl AudioCapCli {
         })
     }
 
-    fn sources(&self, cancel: &AtomicBool) -> Result<Vec<AudioApp>> {
+    fn sources(&self, cancel: &AtomicBool, timeout: Duration) -> Result<Vec<AudioApp>> {
         check_cancel(cancel)?;
         let mut child = Command::new(&self.path)
             .arg("--list-sources")
@@ -101,7 +105,7 @@ impl AudioCapCli {
                 let mut text = Vec::new();
                 stderr.read_to_end(&mut text).map(|_| text)
             });
-            let deadline = Instant::now() + self.source_list_timeout;
+            let deadline = Instant::now() + timeout;
             let status = (|| loop {
                 check_cancel(cancel)?;
                 if let Some(status) = child.try_wait()? {
@@ -171,7 +175,11 @@ fn check_cancel(cancel: &AtomicBool) -> std::io::Result<()> {
 
 impl SystemAudio for AudioCapCli {
     fn list_apps(&self) -> Result<Vec<AudioApp>> {
-        self.sources(&AtomicBool::new(false))
+        self.sources(&AtomicBool::new(false), self.source_list_timeout)
+    }
+
+    fn list_apps_for_permission(&self) -> Result<Vec<AudioApp>> {
+        self.sources(&AtomicBool::new(false), PERMISSION_PROMPT_TIMEOUT)
     }
 
     fn open(&self, app: &str, mut sink: Sink, cancel: &AtomicBool) -> Result<Box<dyn Capture>> {

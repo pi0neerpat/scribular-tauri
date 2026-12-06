@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, setContext, tick } from 'svelte';
-  import { cancelTrayStart, checkForUpdates, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
+  import { cancelTrayStart, checkForUpdates, confirmQuit, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, showQuitAlert, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
   import RecordView from './lib/components/RecordView.svelte';
   import LockedScreen from './lib/components/LockedScreen.svelte';
   import NoteStyles from './lib/components/NoteStyles.svelte';
@@ -261,9 +261,15 @@
       }
     });
     setMainWindowVisible(true).catch(() => {});
-    const quitRequest = onQuitRequested((restart) => {
-      if (typeof gate === 'object') void quitApp();
-      else quitIntent = restart ? 'restart' : 'quit';
+    const quitRequest = onQuitRequested(async (restart) => {
+      if (typeof gate === 'object') { void quitApp(); return; }
+      if (quitIntent) return;
+      quitIntent = restart ? 'restart' : 'quit';
+      if (restart) return;
+      try {
+        if (await showQuitAlert()) await confirmQuit(false);
+      } catch (e) { error = String(e); }
+      finally { quitIntent = null; }
     });
     const trayStart = onTrayStartRecording((request) => {
       if (!welcomeOpen && recordView) {
@@ -411,12 +417,14 @@
       {:else if gate === 'open'}
         <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
           {#snippet toolbar()}
-            <div class="main-toolbar">
-              <Toolbar label="Main window">
-                <div class="toolbar-title" data-tauri-drag-region></div>
-                <TrialBadge onclick={openLicense} />
-              </Toolbar>
-            </div>
+            {#if view !== 'record'}
+              <div class="main-toolbar">
+                <Toolbar label="Main window">
+                  <div class="toolbar-title" data-tauri-drag-region></div>
+                  <TrialBadge onclick={openLicense} />
+                </Toolbar>
+              </div>
+            {/if}
             {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
@@ -431,14 +439,16 @@
               active={view === 'record'}
               onEnterLicense={openLicense}
               onStopped={(id) => go('history', undefined, () => history?.openSession(id))}
-            />
+            >
+              {#snippet toolbarTrailing()}<TrialBadge onclick={openLicense} />{/snippet}
+            </RecordView>
           </div>
           {#if view === 'styles'}<NoteStyles bind:this={noteStyles} />{/if}
         </SessionHistory>
       {/if}
     </div>
     {#if gate === 'open'}
-      {#if quitIntent}<QuitConfirm restart={quitIntent === 'restart'} close={() => (quitIntent = null)} />{/if}
+      {#if quitIntent === 'restart'}<QuitConfirm close={() => (quitIntent = null)} />{/if}
       <WelcomeSheet bind:this={welcome} bind:open={welcomeOpen} suspended={!!quitIntent} />
     {/if}
   </svelte:element>
