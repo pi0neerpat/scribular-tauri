@@ -37,7 +37,7 @@ private func commands(in name: String) throws -> [Command] {
     let enable = try #require(steps.firstIndex(of: .click(label: "Identify speakers", index: 1, within: nil)))
     let start = try #require(steps.firstIndex(of: .click(label: "Start recording", index: nil, within: nil)))
     let count = try #require(steps.firstIndex(of: .click(label: "2 people", index: nil, within: nil)))
-    let confirm = try #require(steps.firstIndex(of: .click(label: "Confirm speakers", index: nil, within: nil)))
+    let confirm = try #require(steps.firstIndex(of: .click(label: "Done", index: nil, within: nil)))
     #expect(enable < start && start < count && count < confirm)
 }
 

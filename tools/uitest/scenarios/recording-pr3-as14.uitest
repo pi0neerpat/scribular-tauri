@@ -8,7 +8,7 @@ click "Note Styles"
 click "New Recording"
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-# Confirm speakers appears only when Identify speakers is on (off in a fresh profile).
+# Done appears only when Identify speakers is on (off in a fresh profile).
 key cmd+,
 click "Recording" in "Settings categories"
 expect "Identify speakers" timeout 120s
@@ -32,17 +32,18 @@ click "2 people"
 stop-audio
 expect "Ask Coach to change the note" timeout 400s
 labels
-click "Confirm speakers"
-expect "Edit Speakers" timeout 30s
-click "Edit Speakers"
+screenshot "rec-16"
+click "Done"
+expect "Edit Speakers…" timeout 30s
+click "Edit Speakers…"
 click "Client" index 1
 click "Done"
-expect "Edit Speakers" timeout 30s
+expect "Edit Speakers…" timeout 30s
 click "Transcript"
 expect "Client:"
 key cmd+option+down
 key cmd+option+up
 labels
-click "Edit Speakers"
-expect "Who's speaking in this session?"
+click "Edit Speakers…"
+expect "Who's who?"
 quit

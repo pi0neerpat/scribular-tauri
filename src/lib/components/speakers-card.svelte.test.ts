@@ -20,14 +20,13 @@ const session: Session = {
 };
 
 describe('speaker assignment card', () => {
-  it('shows speaker quotes, typed-name chips, confirm/skip actions, and cycles five colours', () => {
+  it('shows quotes and naming choices for every detected voice', () => {
     const { body } = render(SpeakersCard, { props: { session } });
     for (let i = 1; i <= 6; i++) {
       expect(body).toContain(`Speaker ${i}`);
       expect(body).toContain(`quote ${i}`);
     }
-    expect(body).toContain('Confirm speakers');
+    for (const label of ['Me', 'Client', 'Other…', 'Done']) expect(body).toContain(label);
     expect(body).toContain('Skip');
-    for (let i = 0; i < 5; i++) expect(body).toContain(`color-${i}`);
   });
 });

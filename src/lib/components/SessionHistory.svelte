@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
-  import { cancelJob, clearAllSessions, countSessions, deleteSession, getPromptList, getSession, listSessions, listSummaryModels, onRecordingState, onSessionLevels, onSessionProgress, recordingState, recoverSession, searchSessions, setShellMenuState } from '../api';
+  import { cancelJob, clearAllSessions, countSessions, deleteSession, getPromptList, getSession, listSessions, onRecordingState, onSessionLevels, onSessionProgress, recordingState, recoverSession, searchSessions, setShellMenuState } from '../api';
   import { navigationDisabled, type AppView } from '../navigation';
   import type { Session } from '../types/Session';
   import type { SessionListItem } from '../types/SessionListItem';
@@ -43,7 +43,6 @@
   let contextItem = $derived(sessions.find((item) => item.id === context?.id));
   let deleteTimer: ReturnType<typeof setTimeout> | undefined;
   let prompts = $state<Awaited<ReturnType<typeof getPromptList>> | null>(null);
-  let models = $state<Awaited<ReturnType<typeof listSummaryModels>>>([]);
   const working = (status: string) => ['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(status);
   const canDelete = (status: SessionListItem['status']) => status !== 'recording' && status !== 'finalizing';
   // R16: an interrupted recording whose saved chunks can still be processed.
@@ -170,7 +169,6 @@
     window.addEventListener('keydown', sidebarKeydown);
     void refresh();
     getPromptList().then((p) => (prompts = p)).catch(() => {});
-    listSummaryModels().then((m) => (models = m)).catch(() => {});
     const unlisten = onSessionProgress((p) => { void applyProgress(p).catch((e) => (error = String(e))); });
     let heardCapture = false;
     const unlistenCapture = onRecordingState((state) => { heardCapture = true; capture = state; });
@@ -339,7 +337,7 @@
   <div class="content">
     {@render toolbar?.()}
     <div class="content-body" class:theme-paper={view !== 'record'}>
-      <div hidden={view !== 'history'}>
+      <div class="history-page" hidden={view !== 'history'}>
         {#if selected && confirmingDelete === selected.id}
           {@const id = selected.id}
           <Alert open label="Delete session" message={`Delete “${selected.title}”? Its note, transcript and audio are removed from this Mac.`}
@@ -349,7 +347,7 @@
         {/if}
         {#if selected}
           <!-- Hidden, not unmounted, behind the dialog so Undo line, tab and unsaved note survive Cancel (R12). -->
-          <div hidden={confirmingDelete === selected.id}>
+          <div class="selected-session" hidden={confirmingDelete === selected.id}>
             {#if needsRecovery(selected)}
               {@const id = selected.id}
               <header class="recovery-heading">
@@ -366,7 +364,7 @@
                 </div>
               </article>
             {:else}
-              <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts} models={models}
+              <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts}
                 progress={progress[selected.id]}
                 onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
             {/if}
@@ -403,6 +401,7 @@
   .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
   .content-body.theme-paper { padding: 1rem; }
+  .history-page, .selected-session { height: 100%; }
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; gap: 1px; }
   .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }

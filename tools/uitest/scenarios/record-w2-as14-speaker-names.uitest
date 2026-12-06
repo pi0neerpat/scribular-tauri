@@ -31,12 +31,13 @@ click "2 people"
 stop-audio
 expect "Ask Coach to change the note" timeout 400s
 labels
-click "Confirm speakers"
-expect "Edit Speakers" timeout 30s
-click "Edit Speakers"
+screenshot "rec-16"
+click "Done"
+expect "Edit Speakers…" timeout 30s
+click "Edit Speakers…"
 click "Client" index 1
 click "Done"
-expect "Edit Speakers" timeout 30s
+expect "Edit Speakers…" timeout 30s
 click "Transcript"
 expect "Client:"
 quit
@@ -44,9 +45,9 @@ wait-for-app-exit timeout 15s
 launch --keep-data
 expect "Start recording" timeout 60s
 key cmd+option+down
-expect "Edit Speakers" timeout 30s
+expect "Edit Speakers…" timeout 30s
 click "Transcript"
 expect "Client:"
-click "Edit Speakers"
-expect "Who's speaking in this session?"
+click "Edit Speakers…"
+expect "Who's who?"
 quit

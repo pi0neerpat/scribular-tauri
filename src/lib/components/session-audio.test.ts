@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const requestSessionAudio = vi.fn();
 vi.mock('../api', () => ({ requestSessionAudio }));
-const { audioPending, audioUnavailable, currentLine, formatTime, openAudio, retentionLine } = await import('./session-audio');
+const { audioPending, audioUnavailable, currentLine, formatTime, openAudio, retentionLine, timedSpeakers } = await import('./session-audio');
 
 describe('session audio (AS19)', () => {
   afterEach(() => requestSessionAudio.mockReset());
@@ -35,6 +35,22 @@ describe('session audio (AS19)', () => {
 });
 
 describe('player helpers (R15)', () => {
+  it('shows speaker names only when the timed text matches the confirmed speaker turns', () => {
+    const session = {
+      diarizationState: 'confirmed',
+      rawTranscript: 'SPEAKER_0: Hello. How are you?\nSPEAKER_1: Fine.',
+      speakerMap: { SPEAKER_0: 'You', SPEAKER_1: 'Client' },
+    } as const;
+    const lines = [
+      { startMs: 0, text: 'Hello. [pause]' },
+      { startMs: 600, text: 'How are you?' },
+      { startMs: 1800, text: 'Fine.' },
+    ];
+    expect(timedSpeakers(lines, session).map((speaker) => speaker?.name)).toEqual(['You', 'You', 'Client']);
+    expect(timedSpeakers(lines.slice(1), session)).toEqual([]);
+    expect(timedSpeakers(lines.map((line) => ({ ...line, startMs: 0 })), session)).toEqual([]);
+  });
+
   it('highlights the last started line and formats times', () => {
     const lines = [{ startMs: 0 }, { startMs: 4000 }, { startMs: 9000 }];
     expect(currentLine(lines, 3999)).toBe(0);
