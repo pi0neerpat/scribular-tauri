@@ -1,0 +1,45 @@
+# W5b AS2 — the same question, composer, and practice placeholder on three appearances.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+key cmd+,
+click "Appearance"
+click "Light" in "Appearance mode"
+close-window
+expect-not "Scribular Settings"
+click "Note Styles"
+click "Use a Sample Note" timeout 300s
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+screenshot "04-light"
+click "Cancel" in "Note Style Coach"
+click "Stop" in "Stop making this style?"
+key cmd+,
+click "Appearance"
+click "Dark" in "Appearance mode"
+close-window
+expect-not "Scribular Settings"
+click "Use a Sample Note"
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+screenshot "04-dark"
+click "Cancel" in "Note Style Coach"
+click "Stop" in "Stop making this style?"
+key cmd+,
+click "Appearance"
+click "Customize…"
+click "Dawn"
+close-window
+expect-not "Scribular Settings"
+click "Use a Sample Note"
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+screenshot "04-picture"
+quit

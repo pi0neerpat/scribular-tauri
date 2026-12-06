@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
-  import { Button, ChevronDown, Doc, Menu, Popover, Sheet, Sparkles } from '../ui';
+  import { Button, ChatBubble, ChatComposer, ChevronDown, DiffView, Doc, Menu, Popover, ProgressBar, ReplyBar, ReplyChips, SegmentedControl, Sheet, Sparkles } from '../ui';
   import { exampleError, readExample } from '../coach-example';
   import type { CoachTarget } from '../coach-context';
   import type { Check } from '../types/Check';
@@ -34,11 +34,15 @@
   let error = $state('');
   let work = $state<'opening' | 'reading' | 'writing' | 'reply' | 'choosing' | 'saving' | null>('opening');
   let attempt = $state(0);
-  let messages = $state<{ side: 'coach' | 'person'; text: string }[]>([]);
+  let messages = $state<(
+    | { side: 'coach' | 'person' | 'status'; text: string }
+    | { side: 'description'; sections: string[]; length: string; voice: string }
+  )[]>([]);
   let reply = $state('');
   let clarify = $state<CoachQuestion | null>(null);
   let options = $state<string[]>([]);
-  let contrast = $state<'Changes' | 'Before' | 'After'>('Changes');
+  let contrast = $state('Changes');
+  const comparisonOptions = ['Changes', 'Before', 'After'].map((label) => ({ value: label, label }));
   let confirmStop = $state(false);
   let lastFocus: HTMLElement | null = null;
   let disposed = false;
@@ -100,7 +104,6 @@
     ready = true;
     work = null;
     if (opened.isAdjustment) {
-      say('Here’s the style you saved. I’ll write a practice note so you can try a change.');
       await practice();
     } else {
       await tick();
@@ -109,7 +112,7 @@
     }
   }
 
-  function say(text: string, side: 'coach' | 'person' = 'coach') {
+  function say(text: string, side: 'coach' | 'person' | 'status' = 'coach') {
     messages.push({ text, side });
   }
 
@@ -149,8 +152,14 @@
 
   function describe(current: CoachDraft) {
     const spec = current.spec;
-    if (!spec) return '';
-    return `I found ${spec.sections.map((section) => section.heading).join(', ')}. I’ll use ${spec.sentenceMin}–${spec.sentenceMax} sentences per section and ${spec.voice === 'clinicianFirstPerson' ? 'write from the clinician’s perspective' : 'write in third person'}.`;
+    if (!spec) return;
+    const range = spec.sentenceMin === spec.sentenceMax ? spec.sentenceMin : `${spec.sentenceMin}–${spec.sentenceMax}`;
+    messages.push({
+      side: 'description',
+      sections: spec.sections.map((section) => section.heading),
+      length: `${range} ${range === 1 ? 'sentence' : 'sentences'}`,
+      voice: spec.voice === 'clinicianFirstPerson' ? 'write from the clinician’s perspective' : 'write in third person',
+    });
   }
 
   function ask(current: CoachQuestion | null | undefined) {
@@ -172,7 +181,8 @@
       if (disposed) return;
       draft = built;
       example = '';
-      say(describe(built));
+      describe(built);
+      if (built.question) say('A few quick questions, then I’ll write a practice note.');
       ask(built.question);
       work = null;
       if (!built.question) await practice();
@@ -209,6 +219,9 @@
       error = result.error;
       return;
     }
+    if (draft.note && !draft.proposal && !messages.some((message) => message.side === 'status')) {
+      say('Practice note ready', 'status');
+    }
     if (draft.proposal) {
       contrast = 'Changes';
       say(draft.proposal.change);
@@ -216,7 +229,7 @@
       say('Which version would you like to keep?');
     } else if (draft.note) {
       reportFormatting(draft.note);
-      say('Anything you’d like different?');
+      say(draft.isAdjustment ? 'What would you like to change?' : 'Anything you’d like different?');
     }
   }
 
@@ -320,15 +333,11 @@
     }
   }
 
-  function selectComparison(label: string) {
-    if (label === 'Changes' || label === 'Before' || label === 'After') contrast = label;
-  }
-
-  let beforeLines = $derived(note?.text.split('\n') ?? []);
-  let afterLines = $derived(proposal?.note.text.split('\n') ?? []);
+  let headings = $derived(draft?.spec?.sections.map((section) => section.heading) ?? []);
+  let showingChanges = $derived(!!proposal && contrast === 'Changes');
 </script>
 
-<Sheet class="note-coach-sheet" label="Note Style Coach" open onCancel={toggleCancel}>
+<Sheet class={step === 2 ? 'note-coach-sheet theme-dialog' : 'note-coach-sheet'} label="Note Style Coach" open onCancel={toggleCancel}>
   <div class="sheet">
       <ol class="steps" aria-label="Steps">
         {#each ['Your example note', 'Check and adjust', 'Save'] as label, i (label)}
@@ -367,67 +376,76 @@
           </p>
         </div>
       {:else if step === 2}
-        <h2 class="sr-only" bind:this={stepTitle} tabindex="-1">Check and adjust</h2>
+        <h2 class:sr-only={!target.styleId} class="adjust-title" bind:this={stepTitle} tabindex="-1">
+          {target.styleId && ready ? `Adjust “${draft?.name}”` : 'Check and adjust'}
+        </h2>
         <div class="preview">
           <section class="conversation" aria-label="Coach conversation">
             <div class="messages" role="log" aria-live="polite" aria-label="Coach messages" bind:this={transcript}>
-              {#each messages as message}
-                <p class:person={message.side === 'person'}>{message.text}</p>
-              {/each}
-              {#if work === 'opening' || work === 'reading' || work === 'writing'}
-                <div class="progress" role="status">
-                  <span>{work === 'reading' ? 'Reading your example…' : work === 'opening' ? 'Opening your style…' : 'Writing your practice note…'}</span>
-                  <progress aria-label={work === 'reading' ? 'Reading your example' : 'Preparing your practice note'} max="3" value={attempt || undefined}></progress>
-                </div>
-              {/if}
+              <div class="thread">
+                {#each messages as message}
+                  {#if message.side === 'status'}
+                    <div class="ready" role="status"><span aria-hidden="true">✓</span> {message.text}</div>
+                  {:else if message.side === 'description'}
+                    <ChatBubble>I found <strong>{message.sections.length} {message.sections.length === 1 ? 'section' : 'sections'}</strong> ({message.sections.join(', ')}). I’ll use <strong>{message.length}</strong> per section and {message.voice}.</ChatBubble>
+                  {:else}
+                    <ChatBubble side={message.side}>{message.text}</ChatBubble>
+                  {/if}
+                {/each}
+                {#if work === 'opening' || work === 'reading' || work === 'writing'}
+                  <ChatBubble>
+                    <div class="progress" role="status">
+                      <span>{work === 'reading' ? 'Thanks. I’m reading your example note to see how it’s laid out.' : work === 'opening' ? 'Opening your style…' : 'I’m writing your practice note.'}</span>
+                      <ProgressBar aria-label={work === 'reading' ? 'Reading your example' : 'Preparing your practice note'} max={3} value={attempt || undefined} />
+                      <span class="progress-detail">
+                        {#if work === 'reading'}Reading your example…
+                        {:else if work === 'writing'}Writing your practice note… This can take a minute or two.
+                        {:else}Loading your saved style…{/if}
+                      </span>
+                    </div>
+                  </ChatBubble>
+                {/if}
+              </div>
             </div>
             {#if proposal}
-              <div class="answers">
-                <button disabled={blocked || !!work} onclick={() => void choose(false)}>Keep the Old One</button>
-                <button class="primary" disabled={blocked || !!work} onclick={() => void choose(true)}>Use This</button>
-              </div>
+              <ReplyBar label="Choose one:">
+                <Button class="keep-reply" disabled={blocked || !!work} onclick={() => void choose(false)}>Keep the Old One</Button>
+                <Button variant="primary" disabled={blocked || !!work} onclick={() => void choose(true)}>Use This</Button>
+              </ReplyBar>
             {:else}
               {#if !work && (question || note)}
                 <div class="answers">
-                  {#each (question?.options ?? (options.length ? options : suggestions)) as option (option)}
-                    <button disabled={blocked} onclick={() => void respond(option)}>{option}</button>
-                  {/each}
-                  {#if question?.allowSkip}<button disabled={blocked} onclick={() => void respond(null)}>Skip, use your best guess</button>{/if}
+                  <ReplyChips options={question?.options ?? (options.length ? options : suggestions)} disabled={blocked}
+                    onReply={(answer) => void respond(answer)} skipLabel="Skip, use your best guess"
+                    onSkip={question?.allowSkip ? () => void respond(null) : undefined} />
                 </div>
               {/if}
               {#if draft?.spec && !question && !note && !work}
-                <button disabled={blocked} onclick={practice}>Try writing the practice note again</button>
+                <Button disabled={blocked} onclick={practice}>Try writing the practice note again</Button>
               {/if}
-              <form class="reply" onsubmit={(event) => { event.preventDefault(); void respond(reply); }}>
-                <input bind:value={reply} aria-label="Reply to the coach" maxlength="500"
-                  placeholder={work === 'reading' ? 'The coach is reading your example…' : question ? 'Or type your own answer…' : note ? 'What would you like different?' : 'You can ask for changes once the note is ready'}
-                  disabled={blocked || !!work || (!question && !note)} />
-                <button type="submit" disabled={blocked || !!work || (!question && !note) || !reply.trim()}>Send</button>
-              </form>
+              <ChatComposer bind:value={reply} label="Reply to the coach" maxlength={500}
+                placeholder={work === 'reading' ? 'The coach is reading your example…' : question ? 'Or type your own answer…' : note ? 'What would you like different?' : 'You can ask for changes once the note is ready'}
+                disabled={blocked || !!work || (!question && !note)} onSend={(answer) => void respond(answer)} />
             {/if}
           </section>
           <section class="practice-note" aria-label="Practice note">
-            <div class="comparison" role="group" aria-label="Compare the notes">
-              {#each ['Changes', 'Before', 'After'] as label}
-                <button disabled={!proposal || !!work} aria-pressed={!!proposal && contrast === label}
-                  onclick={() => selectComparison(label)}>{label}</button>
-              {/each}
-            </div>
-            <div class="paper">
-              {#if proposal && contrast === 'Changes'}
-                <div class="diff">
-                  {#each beforeLines.filter((line) => line.trim() && !afterLines.includes(line)) as line}<del>{line}</del>{/each}
-                  {#each afterLines as line}
-                    {#if line.trim() && !beforeLines.includes(line)}<ins>{line}</ins>{:else}<span>{line || ' '}</span>{/if}
-                  {/each}
-                </div>
+            <SegmentedControl label="Compare the notes" options={comparisonOptions}
+              bind:value={contrast} disabled={!proposal || !!work} fullWidth />
+            <div class="paper" class:marked={showingChanges} class:empty={!note}>
+              {#if proposal && showingChanges}
+                <DiffView before={note?.text ?? ''} after={proposal.note.text} {headings} />
               {:else if note}
-                <pre>{proposal && contrast === 'After' ? proposal.note.text : note.text}</pre>
+                <DiffView after={proposal && contrast === 'After' ? proposal.note.text : note.text} {headings} />
               {:else}
-                <p>Your practice note will appear here.</p>
+                <div class="placeholder">
+                  <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  <strong>Your practice note will appear here {work === 'writing' || target.styleId ? 'when it’s written' : 'after a few questions'}</strong>
+                </div>
               {/if}
             </div>
-            <div class="practice-status">Practice session, not a real client{#if proposal && contrast === 'Changes'} · <del>Removed</del> · <ins>Added</ins>{/if}</div>
+            <div class="practice-status">
+              {proposal ? 'Struck-through text is removed. Nothing changes until you choose in the chat.' : 'Practice session, not a real client'}
+            </div>
           </section>
         </div>
       {:else}
@@ -489,6 +507,7 @@
 
 <style>
   :global(dialog.note-coach-sheet) { width: min(850px, calc(100vw - 32px)); max-width: none; height: min(650px, calc(100vh - 30px)); padding: 0; border: 0; border-radius: calc(var(--radius-sheet) + 4px); }
+  :global(dialog.note-coach-sheet.theme-dialog) { background: var(--theme-page); color: var(--theme-text); }
   .sheet { height: 100%; display: flex; flex-direction: column; }
   .steps { counter-reset: coach-step; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 13px 16px 5px; list-style: none; font-size: var(--font-size-caption); }
   .steps li { counter-increment: coach-step; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px; color: var(--theme-secondary-text); }
@@ -512,27 +531,28 @@
   .count { margin-inline-start: auto; font-size: var(--font-size-caption); }
   .privacy, .adjust-hint { display: flex; align-items: start; gap: 6px; }
   .privacy :global(svg), .adjust-hint :global(svg) { flex: none; }
-  .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
-  .practice-note { border-left: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
+  .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
+  .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; }
+  .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  .conversation { padding: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }
   .paper, .messages { min-height: 0; flex: 1; overflow: auto; }
-  .messages p, .progress { margin: 4px 0 8px; border-radius: 12px; padding: 7px 10px; width: fit-content; max-width: 86%; overflow-wrap: anywhere; background: color-mix(in srgb, CanvasText 8%, Canvas); }
-  .messages .person { margin-left: auto; color: HighlightText; background: Highlight; }
-  .progress { display: grid; gap: 4px; }
-  .progress progress { width: 100%; }
-  .answers, .reply, .comparison { display: flex; gap: 5px; }
-  .answers { flex-wrap: wrap; justify-content: flex-end; max-height: 30%; overflow: auto; }
-  .answers .primary { color: HighlightText; background: Highlight; border: 1px solid transparent; border-radius: 5px; padding: 3px 9px; }
-  .answers .primary:disabled { opacity: 0.5; }
-  .reply input { min-width: 0; flex: 1; }
-  .comparison { justify-content: center; }
-  .comparison [aria-pressed='true'] { font-weight: bold; }
-  .paper { padding: 4px 8px; background: color-mix(in srgb, CanvasText 5%, Canvas); border-radius: 6px; }
-  .paper pre, .diff { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-  .diff > * { display: block; }
-  del { background: #b13d3d26; }
-  ins { background: #319b562e; }
-  .practice-status { min-height: 2.5em; font-size: 0.8rem; }
+  .thread { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; }
+  .ready { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
+  .ready span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: var(--theme-switch-on); color: var(--theme-switch-thumb); }
+  .progress { display: grid; gap: 5px; }
+  .progress-detail { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .answers { max-height: 42%; overflow: auto; padding: 2px; }
+  .conversation :global(.keep-reply) { background: var(--theme-surface); border-color: var(--theme-separator); }
+  .paper { padding: 12px; border: 1px solid var(--theme-separator); background: var(--theme-surface); border-radius: var(--radius-sheet); font-size: calc(var(--font-size-body) + 2px); line-height: 1.4; }
+  .paper.marked { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }
+  .paper.empty { display: grid; align-items: safe center; justify-items: center; background: var(--theme-card); }
+  .placeholder { width: min(100%, 270px); display: grid; gap: 16px; text-align: center; }
+  .skeleton { width: min(90%, 220px); margin-inline: auto; display: grid; gap: 5px; }
+  .skeleton i { display: block; block-size: 7px; border-radius: 999px; background: var(--theme-separator); }
+  .skeleton i:nth-child(1), .skeleton i:nth-child(4) { width: 34%; }
+  .skeleton i:nth-child(3), .skeleton i:nth-child(6) { width: 60%; }
+  .skeleton i:nth-child(4) { margin-top: 4px; }
+  .practice-status { flex: 0 0 3.5em; box-sizing: border-box; padding: 6px 2px 0; overflow: auto; border-top: 1px solid var(--theme-separator); color: var(--theme-secondary-text); }
   .save { margin-inline: auto; width: min(100%, 480px); }
   .name { display: grid; gap: 4px; }
   .name input { padding: 7px 9px; background: var(--theme-surface); }
@@ -543,7 +563,7 @@
   .save .adjust-hint { margin-top: auto; }
   :global(dialog.coach-stop-alert) { width: min(255px, calc(100vw - 36px)); border: 0; }
   .discard { display: grid; gap: 7px; text-align: center; }
-  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-info); color: white; }
+  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-info); color: var(--theme-switch-thumb); }
   .discard h2 { font-size: var(--font-size-title); }
   .discard p { margin: 0 0 4px; color: var(--theme-secondary-text); }
   footer { display: flex; justify-content: space-between; gap: 8px; padding: 10px 24px; border-top: 1px solid var(--theme-separator); }

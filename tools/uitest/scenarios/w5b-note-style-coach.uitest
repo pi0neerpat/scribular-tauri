@@ -1,0 +1,71 @@
+# W5b AS1 — sample intake, chat, comparison, choice, and saved-style adjustment.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
+click "Note Styles"
+click "Use a Sample Note" timeout 300s
+click "DAP"
+click "Build My Style"
+screenshot "03-reading-example"
+expect "Should each section have 2 sentences"
+expect "Your practice note will appear here after a few questions"
+expect-disabled "Changes" index 1
+screenshot "04-first-question"
+click "Skip, use your best guess"
+expect "Should Plan appear only when discussed?"
+screenshot "05-answers"
+click "Reply to the coach"
+paste-verified "Only when discussed" in "Coach conversation"
+key enter
+screenshot "06-writing"
+expect "Practice note ready" timeout 300s
+expect "Matches your style"
+expect "Practice session, not a real client"
+expect-disabled "Changes" index 1
+screenshot "07-practice-note"
+click "Make it shorter"
+expect "Which version would you like to keep?" timeout 300s
+expect "Choose one:"
+expect "Struck-through text is removed. Nothing changes until you choose in the chat."
+expect-not "Reply to the coach"
+expect-disabled "Continue"
+click "Before"
+screenshot "08-before"
+click "After"
+screenshot "08-after"
+click "Changes"
+screenshot "08-change"
+click "Keep the Old One"
+expect "I’ll keep the earlier version"
+expect-disabled "Changes" index 1
+click "Make it shorter" index 2
+expect "Which version would you like to keep?" timeout 300s
+click "Use This"
+expect "Done. I’ll use that change. Anything else?"
+expect-disabled "Changes" index 1
+screenshot "09-change-chosen"
+click "Reply to the coach"
+paste-verified "make it better" in "Coach conversation"
+key enter
+expect "What would you like to change?"
+click "Reply to the coach"
+paste-verified "sound warmer" in "Coach conversation"
+key enter
+expect "I can change length, quotes and sections"
+screenshot "10-cant-do"
+click "Continue"
+expect "Use it for my next sessions"
+press "Save" in "Note Style Coach"
+expect "Made with the coach"
+click "Adjust with the Coach…"
+expect "Adjust “My note style”"
+expect "Practice note ready" timeout 300s
+expect-disabled "Changes" index 1
+expect-disabled "Continue"
+screenshot "12-adjust"
+quit

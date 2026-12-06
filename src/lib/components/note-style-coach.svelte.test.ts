@@ -39,7 +39,7 @@ let resultHandler: (result: CoachResult) => void;
 let onSaved: (styles: PromptList) => void;
 
 function button(name: string) {
-  return [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+  return [...target.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!;
 }
 
 function textInput(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -98,6 +98,8 @@ it('validates intake, asks in order, and only shows formatting results in the co
   await vi.waitFor(() => expect(rpc.coachBuild).toHaveBeenCalledWith(example, 'draft'));
   expect(target.querySelectorAll('progress')).toHaveLength(1);
   expect(target.textContent).toContain('Reading your example');
+  expect(target.textContent).toContain('after a few questions');
+  expect(target.querySelector('fieldset[aria-label="Compare the notes"]:disabled')).not.toBeNull();
   expect(reply().disabled).toBe(true);
   expect(button('Continue').disabled).toBe(true);
   expect(button('Cancel').disabled).toBe(false);
@@ -112,7 +114,9 @@ it('validates intake, asks in order, and only shows formatting results in the co
   expect(rpc.coachAnswer).toHaveBeenCalledWith('draft', '2 quotes');
   expect(target.textContent).toContain('I’ll allow up to two exact quotes.');
   expect(target.querySelectorAll('progress')).toHaveLength(1);
+  expect(target.textContent).toContain('when it’s written');
   emitNote(active);
+  expect(target.querySelector('[role=log] [role=status]')?.textContent).toContain('Practice note ready');
   expect(target.querySelector('[role=log]')?.textContent).toContain('8 of 9 formatting checks passed');
   const paper = target.querySelector('[aria-label="Practice note"]')!;
   expect(paper.textContent).toContain('Practice session, not a real client');
@@ -130,6 +134,8 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   rpc.coachSave.mockResolvedValue({ prompts: [], activeId: null, createdId: 'existing' });
   await start({ styleId: 'existing' });
   expect(target.querySelector('[aria-current=step]')?.textContent).toBe('Check and adjust');
+  expect(target.querySelector('li.complete')?.textContent?.trim()).toBe('Your example note');
+  expect(target.querySelector('h2')?.textContent?.trim()).toBe('Adjust “My note style”');
   emitNote(adjusted);
   expect(button('Continue').disabled).toBe(true);
   button('Make it shorter').click();
@@ -138,15 +144,27 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   expect(target.querySelector('del')?.textContent).toContain('found a routine');
   expect(target.querySelector('ins')?.textContent).toContain('took a break');
   expect(target.querySelector('input[aria-label="Reply to the coach"]')).toBeNull();
-  button('Before').click();
+  expect(target.querySelector('[role=group][aria-label="Choose one:"]')).not.toBeNull();
+  const comparison = (name: string) => target.querySelector<HTMLInputElement>(`input[type=radio][value="${name}"]`)!;
+  const status = () => target.querySelector('.practice-status')?.textContent?.trim();
+  const comparisonKey = 'Struck-through text is removed. Nothing changes until you choose in the chat.';
+  expect(status()).toBe(comparisonKey);
+  comparison('Before').click();
   flushSync();
   expect(target.querySelector('pre')?.textContent).toBe(before.text);
-  button('After').click();
+  comparison('After').click();
   flushSync();
   expect(target.querySelector('pre')?.textContent).toBe(after.text);
+  expect(status()).toBe(comparisonKey);
+  comparison('Changes').click();
+  flushSync();
+  expect(target.querySelector('del')?.textContent).toContain('found a routine');
   button('Keep the Old One').click();
   await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toBe(before.text));
   expect(button('Continue').disabled).toBe(true);
+  expect(comparison('Changes').matches(':disabled')).toBe(true);
+  expect(status()).toBe('Practice session, not a real client');
+  expect(target.querySelector('input[aria-label="Reply to the coach"]')).not.toBeNull();
   button('Make it shorter').click();
   emitNote(adjusted, 'I couldn’t write the practice note. Try again.');
   expect(target.querySelector('pre')?.textContent).toBe(before.text);
@@ -189,4 +207,27 @@ it('keeps the example when resuming after Cancel', async () => {
   expect(target.querySelector('[role=alertdialog]')).toBeNull();
   expect(target.querySelector('textarea')).toBe(example);
   expect(example.value).toBe('An example I want to keep editing.');
+});
+
+
+it('follows a vague request with reply chips and an unsupported request with suggestions', async () => {
+  rpc.coachOpen.mockResolvedValue({ ...active, isAdjustment: true, note: null });
+  rpc.coachInterpret
+    .mockResolvedValueOnce({ kind: 'question', question: { text: 'What should change?', options: ['Shorter'], allowSkip: false } })
+    .mockResolvedValueOnce({ kind: 'unsupported', suggestions: ['Make it shorter'] });
+  await start({ styleId: 'existing' });
+  emitNote({ ...active, isAdjustment: true });
+  const ask = (value: string) => {
+    textInput(target.querySelector('input[aria-label="Reply to the coach"]')!, value);
+    button('Send').click();
+  };
+  ask('make it better');
+  await vi.waitFor(() => expect(button('Shorter')).toBeDefined());
+  expect(target.textContent).toContain('What should change?');
+  expect(button('Skip, use your best guess')).toBeUndefined();
+  ask('sound warmer');
+  await vi.waitFor(() => expect(target.textContent).toContain('I can change length, quotes and sections.'));
+  expect(button('Make it shorter')).toBeDefined();
+  expect(rpc.coachInterpret.mock.calls).toEqual([['draft', 'make it better'], ['draft', 'sound warmer']]);
+  expect(target.querySelector('fieldset[aria-label="Compare the notes"]:disabled')).not.toBeNull();
 });
