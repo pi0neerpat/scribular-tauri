@@ -7,21 +7,21 @@ expect "Start recording" timeout 60s
 key cmd+option+down
 expect "This is an example."
 labels
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Light" in "Appearance mode"
 close-window
 expect "Copy Note"
 screenshot "w3-light-note"
 
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Dark" in "Appearance mode"
 close-window
 expect "Copy Note"
 screenshot "w3-dark-note"
 
-click "Settings"
+key cmd+,
 click "Appearance"
 click "Customize…"
 expect "Background picture"

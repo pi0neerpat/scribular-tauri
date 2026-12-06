@@ -31,8 +31,8 @@ quit
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
 expect "Start recording" timeout 60s
 key cmd+option+down
-expect "Notes can't be written on this Mac." timeout 30s
-expect-not "Notes couldn't load"
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 30s
+expect-not "Summaries couldn't load"
 expect-not "Try Again"
 expect "Copy Note"
 labels
@@ -53,8 +53,8 @@ quit
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=loadFailed"
 expect "Start recording" timeout 60s
 key cmd+option+down
-expect "Notes couldn't load." timeout 30s
-expect-not "Notes can't be written on this Mac"
+expect "Summaries couldn't load. Recording and transcription still work." timeout 30s
+expect-not "Summaries aren't available on this Mac"
 expect "Try Again"
 expect "Copy Note"
 click "Transcript"

@@ -29,4 +29,12 @@ describe('speaker assignment card', () => {
     for (const label of ['Me', 'Client', 'Other…', 'Done']) expect(body).toContain(label);
     expect(body).toContain('Skip');
   });
+
+  it('cycles five speaker colors in the confirmed transcript', () => {
+    const transcript = Object.values(names).map((name) => `${name}: hello`).join('\n');
+    const { body } = render(SpeakersCard, {
+      props: { session: { ...session, diarizationState: 'confirmed', transcript }, part: 'transcript' },
+    });
+    expect(body.match(/\bcolor-[0-4]\b/g)).toEqual(['color-0', 'color-1', 'color-2', 'color-3', 'color-4', 'color-0']);
+  });
 });

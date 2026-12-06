@@ -61,11 +61,9 @@ it('refreshes the parent summary after renaming a confirmed speaker', async () =
   await vi.waitFor(() => expect(edit()).toBeDefined());
   edit()!.click();
   flushSync();
-  const other = target.querySelector<HTMLInputElement>('input[value="other"]')!;
-  other.checked = true;
-  other.dispatchEvent(new Event('change', { bubbles: true }));
-  await vi.waitFor(() => expect(target.querySelector('input[data-speaker]')).not.toBeNull());
+  expect(target.querySelector<HTMLInputElement>('input[value="other"]')?.checked).toBe(true);
   const input = target.querySelector<HTMLInputElement>('input[data-speaker]')!;
+  expect(input.value).toBe('Alice');
   input.value = 'Therapist';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new FocusEvent('blur'));

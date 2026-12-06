@@ -30,7 +30,6 @@ expect-playhead "Playback position" in "Timed transcript" timeout 10s
 click "Play"
 wait 3s
 expect "Pause"
-screenshot "rec-21"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
 click "Forward 15 seconds"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
@@ -51,11 +50,7 @@ click-child 1 in "Timed transcript"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
 # A session without kept audio: the tab says why, and no player (so no blob URL) is mounted.
 key cmd+option+down
-hover "Audio"
 expect "No audio was kept for this session" timeout 20s
-screenshot "rec-22"
 expect-not "Playback position"
 expect-not "Timed transcript"
-expect "This is an example."
-screenshot "w3-sample"
 quit

@@ -74,7 +74,7 @@ expect "Stop"
 wait 35s
 click "Stop"
 stop-audio
-expect "Notes can't be written on this Mac." timeout 120s
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 120s
 expect-not "Ask Coach to change the note"
 click "Transcript"
 expect "neighborhood" timeout 60s
@@ -83,7 +83,7 @@ wait-for-app-exit timeout 15s
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
 expect "Start recording" timeout 60s
 key cmd+option+down
-expect "Notes can't be written on this Mac." timeout 30s
+expect "Summaries aren't available on this Mac. Recording and transcription still work." timeout 30s
 click "Transcript"
 expect "neighborhood"
 quit

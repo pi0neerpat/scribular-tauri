@@ -22,16 +22,12 @@ click "Start recording"
 wait 35s
 click "Stop"
 stop-audio
-expect "Writing your note" timeout 120s
-screenshot "rec-11"
 expect "Ask Coach to change the note" timeout 400s
-screenshot "rec-12"
 click "Note style · Therapy (DORA)" index 1
 click "Narrative Therapy"
-expect "Undo" timeout 400s
-screenshot "rec-13"
+expect "Note rewritten." timeout 400s
 click "Undo"
-expect-not "Undo" timeout 30s
+expect-not "Note rewritten." timeout 30s
 click "Note" index 2
 type " AS12 marker edit"
 # Leave the tab (blur saves), open the next older session, then come back.

@@ -114,16 +114,17 @@
       <h2 id={titleId}>Who's who?</h2>
       <p class="instructions">Scribular heard {speakers.length} voices. Pick who said each line so the note and transcript use the right names.</p>
       {#each speakers as [id, name], i (id)}
-        {@const naming = other.includes(id)}
+        {@const custom = name !== 'You' && name !== 'Client'}
+        {@const naming = other.includes(id) || (custom && session.diarizationState === 'confirmed')}
         <div class="speaker">
           <strong>Voice {i + 1}</strong>
           <q>{quote(session.rawTranscript, id)}</q>
           <SegmentedControl label={`Voice ${i + 1}`} options={choices} disabled={locked}
-            bind:value={() => naming ? 'other' : name === 'You' || name === 'Client' ? name : undefined,
+            bind:value={() => naming ? 'other' : custom ? undefined : name,
               (value) => void choose(id, value)} />
           {#if naming}
             <label>{id}<input data-speaker={id} value={name} disabled={locked} oninput={(event) => setName(id, event.currentTarget.value)} /></label>
-          {:else if name !== 'You' && name !== 'Client'}
+          {:else if custom}
             <span class="speaker-name">{name}</span>
           {/if}
         </div>
