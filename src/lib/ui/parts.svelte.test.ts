@@ -277,7 +277,8 @@ it('DiffView marks duplicate lines and keeps the diff in reading order', () => {
     before: 'Data:\nKeep this.\nKeep this.\nPlan:',
     after: 'Data:\nKeep this.\nAdd this.\nPlan:', headings: ['Data', 'Plan'],
   });
-  expect([...target.querySelectorAll('.diff > *')].map((row) => [row.tagName, row.textContent])).toEqual([
+  const diff = target.querySelector('[role="group"][aria-label="Note changes"]')!;
+  expect([...diff.children].map((row) => [row.tagName, row.textContent])).toEqual([
     ['SPAN', 'Data:'], ['SPAN', 'Keep this.'], ['DEL', 'Keep this.'], ['INS', 'Add this.'], ['SPAN', 'Plan:'],
   ]);
   expect(target.querySelector('strong')?.textContent).toBe('Data:');

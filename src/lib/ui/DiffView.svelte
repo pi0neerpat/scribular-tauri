@@ -38,7 +38,7 @@
 {/snippet}
 
 {#if before !== undefined}
-  <div class="diff" aria-label="Note changes">
+  <div class="diff" role="group" aria-label="Note changes">
     {#each changes as { kind, line }}
       {#if kind === 'removed'}<del>{@render noteLine(line || ' ')}</del>
       {:else if kind === 'added'}<ins>{@render noteLine(line || ' ')}</ins>

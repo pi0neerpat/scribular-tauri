@@ -20,6 +20,7 @@
 
 <style>
   fieldset { display: inline-flex; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-control); background: var(--theme-card); }
+  .fullWidth { display: flex; box-sizing: border-box; width: 100%; min-inline-size: 0; }
   .fullWidth label { flex: 1; text-align: center; }
   .fullWidth input { inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
   label { position: relative; }

@@ -4,7 +4,7 @@ Status: approved by Patrick 2026-12-06; Date: 2026-12-06
 
 Task scope from the approved [UI polish design](../2026-11-28-ui-polish-design.md), W5b. Depends on W5a (merged). Run in parallel with W3 (Lane B), keeping changes strictly within W5b ownership. W6 follows after W3, W4, and W5b merge.
 
-Design references (README wins over PNG; PNG wins where README is silent): `/Users/admin/Projects/Scribular/docs/design/note-style-coach/README.md` and screens `03–10, 12` in `/Users/admin/Projects/Scribular/docs/design/note-style-coach/screens/`. Gap checklist: [coach gap table](visual-gaps-coaches.md).
+The design references are in `forgejo:pi0neerpat/scribular-docs.git` at `8cdb1c94d13e570ca49fff39acc97b5fe33d64a8`. Use `design/note-style-coach/README.md` first and the PNGs for screens `03–10, 12` under `design/note-style-coach/screens/` where the README is silent. See the [coach gap table](visual-gaps-coaches.md) for the checklist.
 
 ## Requirements
 

@@ -3,6 +3,7 @@
   import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
   import { Button, ChatBubble, ChatComposer, ChevronDown, DiffView, Doc, Menu, Popover, ProgressBar, ReplyBar, ReplyChips, SegmentedControl, Sheet, Sparkles } from '../ui';
   import { exampleError, readExample } from '../coach-example';
+  import { effectiveAppearance } from '../appearance-store';
   import type { CoachTarget } from '../coach-context';
   import type { Check } from '../types/Check';
   import type { CoachAvailability } from '../types/CoachAvailability';
@@ -337,7 +338,7 @@
   let showingChanges = $derived(!!proposal && contrast === 'Changes');
 </script>
 
-<Sheet class={step === 2 ? 'note-coach-sheet theme-dialog' : 'note-coach-sheet'} label="Note Style Coach" open onCancel={toggleCancel}>
+<Sheet class="note-coach-sheet" label="Note Style Coach" open onCancel={toggleCancel}>
   <div class="sheet">
       <ol class="steps" aria-label="Steps">
         {#each ['Your example note', 'Check and adjust', 'Save'] as label, i (label)}
@@ -379,7 +380,11 @@
         <h2 class:sr-only={!target.styleId} class="adjust-title" bind:this={stepTitle} tabindex="-1">
           {target.styleId && ready ? `Adjust “${draft?.name}”` : 'Check and adjust'}
         </h2>
-        <div class="preview">
+        <div class="preview" style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
+          style:--theme-surface={$effectiveAppearance.tint} style:--theme-text={$effectiveAppearance.text}
+          style:--theme-secondary-text={$effectiveAppearance.secondaryText} style:--theme-card={$effectiveAppearance.card}
+          style:--theme-separator={$effectiveAppearance.separator} style:--theme-accent={$effectiveAppearance.accent}
+          style:--theme-on-accent={$effectiveAppearance.onAccent} style:--theme-selected-bg={$effectiveAppearance.selectedBg}>
           <section class="conversation" aria-label="Coach conversation">
             <div class="messages" role="log" aria-live="polite" aria-label="Coach messages" bind:this={transcript}>
               <div class="thread">
@@ -507,7 +512,6 @@
 
 <style>
   :global(dialog.note-coach-sheet) { width: min(850px, calc(100vw - 32px)); max-width: none; height: min(650px, calc(100vh - 30px)); padding: 0; border: 0; border-radius: calc(var(--radius-sheet) + 4px); }
-  :global(dialog.note-coach-sheet.theme-dialog) { background: var(--theme-page); color: var(--theme-text); }
   .sheet { height: 100%; display: flex; flex-direction: column; }
   .steps { counter-reset: coach-step; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 13px 16px 5px; list-style: none; font-size: var(--font-size-caption); }
   .steps li { counter-increment: coach-step; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px; color: var(--theme-secondary-text); }
@@ -532,7 +536,8 @@
   .privacy, .adjust-hint { display: flex; align-items: start; gap: 6px; }
   .privacy :global(svg), .adjust-hint :global(svg) { flex: none; }
   .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
-  .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; }
+  .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; color: var(--theme-text); }
+  .practice-note { padding: 8px; background: var(--theme-surface); border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); }
   .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
   .conversation { padding: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }
   .paper, .messages { min-height: 0; flex: 1; overflow: auto; }
