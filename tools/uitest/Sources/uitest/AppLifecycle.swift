@@ -119,9 +119,12 @@ final class AppLifecycle {
             try appendLog(Data(message.utf8))
             return message.trimmingCharacters(in: .newlines)
         }
-        let script = URL(fileURLWithPath: #filePath)
+        let stagedScript = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("tools/uitest/trust-build.sh")
+        let compiledScript = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("trust-build.sh")
+        let script = FileManager.default.fileExists(atPath: stagedScript.path) ? stagedScript : compiledScript
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
