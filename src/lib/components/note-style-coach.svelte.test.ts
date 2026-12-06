@@ -124,6 +124,17 @@ it('validates intake, asks in order, and only shows formatting results in the co
   expect(button('Continue').disabled).toBe(false);
 });
 
+it('lets both step 2 cards inherit the system sheet palette', async () => {
+  rpc.coachOpen.mockResolvedValue({ ...original, spec, isAdjustment: true });
+  await start({ styleId: 'existing' });
+  const sheet = target.querySelector('dialog[data-system-dialog][aria-label="Note Style Coach"]')!;
+  const cards = sheet.querySelectorAll<HTMLElement>('[aria-label="Coach conversation"], [aria-label="Practice note"]');
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    expect(card.closest('[style*="color-scheme:"], [style*="--theme-"], [data-system-dialog]')).toBe(sheet);
+  }
+});
+
 it('keeps the accepted adjustment until Use This and preserves it after a failed rewrite', async () => {
   const adjusted = { ...active, isAdjustment: true };
   const revision = { ...proposed, isAdjustment: true };

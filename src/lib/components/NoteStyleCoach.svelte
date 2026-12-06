@@ -3,7 +3,6 @@
   import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
   import { Button, ChatBubble, ChatComposer, ChevronDown, DiffView, Doc, Menu, Popover, ProgressBar, ReplyBar, ReplyChips, SegmentedControl, Sheet, Sparkles } from '../ui';
   import { exampleError, readExample } from '../coach-example';
-  import { effectiveAppearance } from '../appearance-store';
   import type { CoachTarget } from '../coach-context';
   import type { Check } from '../types/Check';
   import type { CoachAvailability } from '../types/CoachAvailability';
@@ -380,11 +379,7 @@
         <h2 class:sr-only={!target.styleId} class="adjust-title" bind:this={stepTitle} tabindex="-1">
           {target.styleId && ready ? `Adjust “${draft?.name}”` : 'Check and adjust'}
         </h2>
-        <div class="preview" style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
-          style:--theme-surface={$effectiveAppearance.tint} style:--theme-text={$effectiveAppearance.text}
-          style:--theme-secondary-text={$effectiveAppearance.secondaryText} style:--theme-card={$effectiveAppearance.card}
-          style:--theme-separator={$effectiveAppearance.separator} style:--theme-accent={$effectiveAppearance.accent}
-          style:--theme-on-accent={$effectiveAppearance.onAccent} style:--theme-selected-bg={$effectiveAppearance.selectedBg}>
+        <div class="preview">
           <section class="conversation" aria-label="Coach conversation">
             <div class="messages" role="log" aria-live="polite" aria-label="Coach messages" bind:this={transcript}>
               <div class="thread">
