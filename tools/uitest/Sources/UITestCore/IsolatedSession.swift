@@ -164,6 +164,7 @@ public func isolatedEnvironment(
         "SCRIBULAR_LLM_URL",
         "UITEST_NO_STORED_PASSWORD",
         "UITEST_MIC_FIXTURE",
+        "UITEST_SHARED_LOCK_PATH",
         "TERM_PROGRAM",
     ]
     for key in forwardedKeys {

@@ -71,6 +71,17 @@ struct IsolatedRunner {
             print("preflight error: build first: APPLE_SIGNING_IDENTITY=\"Scribular Local Dev\" npm run tauri -- build --bundles app")
             return 2
         }
+        // Hold the caller's home lock first (fixed order: caller home → target home → shared lock)
+        // so isolated runs serialize cleanly with local (`SCRIBULAR_UITEST_LOCAL=1`) and older-worktree admin runs.
+        let callerLock: RunLock
+        do {
+            callerLock = try RunLock.acquire(timeout: cli.lockTimeout, label: cli.lockTimeoutLabel, url: RunLock.homeLockURL())
+        } catch {
+            print(error.localizedDescription)
+            return 2
+        }
+        defer { _ = callerLock }
+
         let callerCwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true).standardizedFileURL
         let checkoutName = callerCwd.lastPathComponent
         let runRoot = makeRunRoot()
@@ -121,7 +132,11 @@ struct IsolatedRunner {
                 stagedApp: stagedApp.path,
                 stagedRecordingsDir: stagedRecordingsDir?.path
             )
-            let env = isolatedEnvironment(caller: ProcessInfo.processInfo.environment, password: config.password)
+            var env = isolatedEnvironment(caller: ProcessInfo.processInfo.environment, password: config.password)
+            if env["UITEST_SHARED_LOCK_PATH"] == nil {
+                env["UITEST_SHARED_LOCK_PATH"] = URL(fileURLWithPath: config.sharedRoot, isDirectory: true)
+                    .appendingPathComponent("uitest.lock").path
+            }
             let scriptURL = try writeWrapperScript(in: runRoot, cwd: stagedCheckout, executable: stagedBin, args: innerArgs, env: env)
             try chownToTarget(runRoot)
             syncModelCacheIfNeeded()
@@ -160,6 +175,7 @@ struct IsolatedRunner {
     private func prepareBaseRoot() throws {
         let base = URL(fileURLWithPath: config.sharedRoot, isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        _ = chmod(base.path, 0o1777)
         reapStaleStagingDirs(in: base)
     }
 

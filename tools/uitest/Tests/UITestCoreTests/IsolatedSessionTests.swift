@@ -108,4 +108,56 @@ struct IsolatedSessionTests {
     @Test func posixShellQuotesSingleQuotesSafely() {
         #expect(posixShellQuote("a'b$c") == "'a'\\''b$c'")
     }
+
+    @Test func sharedLockSerializesDifferentUsersAndReleasesHomeLockOnTimeout() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let adminHomeLock = dir.appendingPathComponent("admin/uitest.lock")
+        let sharedLock = dir.appendingPathComponent("shared/uitest.lock")
+
+        let holder = Process()
+        let ready = Pipe()
+        let release = Pipe()
+        holder.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+        holder.arguments = ["-e", """
+            import Darwin
+            import Foundation
+            let path = ProcessInfo.processInfo.environment["SHARED_LOCK"]!
+            try FileManager.default.createDirectory(at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+            let fd = open(path, O_CREAT | O_RDWR, 0o666)
+            guard fd >= 0, flock(fd, LOCK_EX) == 0 else { exit(1) }
+            let pid = "\\(getpid())\\n"
+            _ = pid.withCString { write(fd, $0, strlen($0)) }
+            print("ready")
+            fflush(stdout)
+            _ = FileHandle.standardInput.readDataToEndOfFile()
+            """]
+        holder.environment = ProcessInfo.processInfo.environment.merging(["SHARED_LOCK": sharedLock.path]) { _, v in v }
+        holder.standardInput = release
+        holder.standardOutput = ready
+        try holder.run()
+        defer { if holder.isRunning { holder.terminate() }; holder.waitUntilExit() }
+        #expect(String(decoding: ready.fileHandleForReading.availableData, as: UTF8.self).contains("ready"))
+
+        // Acquiring (adminHomeLock, sharedLock) must fail while another user holds sharedLock...
+        #expect(throws: NSError.self) {
+            _ = try RunLock.acquire(timeout: 0, label: "0", url: adminHomeLock, sharedURL: sharedLock)
+        }
+        // ...and must have released adminHomeLock on failure so no lock is leaked.
+        do {
+            let homeOnly = try RunLock.acquire(timeout: 0, label: "0", url: adminHomeLock)
+            _ = homeOnly
+        }
+
+        try release.fileHandleForWriting.close()
+        holder.waitUntilExit()
+
+        let acquired = try RunLock.acquire(timeout: 3, label: "3s", url: adminHomeLock, sharedURL: sharedLock)
+        _ = acquired
+        let attrs = try FileManager.default.attributesOfItem(atPath: sharedLock.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        #expect((perms & 0o666) == 0o666)
+    }
 }

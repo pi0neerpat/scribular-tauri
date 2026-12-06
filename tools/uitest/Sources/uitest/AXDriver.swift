@@ -822,11 +822,23 @@ final class AXDriver: Driver {
         }
     }
 
+    private struct AXRef: Hashable {
+        let element: AXUIElement
+        static func == (lhs: AXRef, rhs: AXRef) -> Bool { CFEqual(lhs.element, rhs.element) }
+        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(element)) }
+    }
+
     private func allElements(from root: AXUIElement? = nil) -> [AXUIElement] {
         guard let root = root ?? appElement() else { return [] }
-        var result = [root]
-        if let children = attribute(root, kAXChildrenAttribute) as? [AXUIElement] {
-            for child in children { result.append(contentsOf: allElements(from: child)) }
+        var result = [AXUIElement]()
+        var seen = Set<AXRef>()
+        var stack: [(AXUIElement, Int)] = [(root, 0)]
+        while let (node, depth) = stack.popLast() {
+            guard depth < 64, seen.insert(AXRef(element: node)).inserted else { continue }
+            result.append(node)
+            if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+                for child in children.reversed() { stack.append((child, depth + 1)) }
+            }
         }
         return result
     }
