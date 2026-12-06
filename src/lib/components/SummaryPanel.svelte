@@ -587,7 +587,7 @@
   .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { color: var(--theme-secondary-text); }
   .style-pill :global(.native-picker > span:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .copy-action { position: relative; }
-  .copy-offer { position: absolute; z-index: 1; display: flex; gap: 4px; width: max-content; border: 1px solid var(--theme-separator); border-radius: 6px; padding: 6px; background: Canvas; color: CanvasText; }
+  .copy-offer { position: absolute; z-index: 1; display: flex; gap: 4px; width: max-content; border: 1px solid #8885; border-radius: 6px; padding: 6px; background: Canvas; color: CanvasText; }
   .writing-card { padding: 12px; border-radius: var(--radius-card); border: 1px solid var(--theme-separator); background: var(--theme-card); }
   .writing-heading, .writing-status, .undo { display: flex; align-items: center; gap: 8px; }
   .writing-heading strong, .undo span { flex: 1; }
@@ -599,6 +599,6 @@
   .skeleton span:nth-child(odd) { width: 30%; }
   .skeleton span:last-child { width: 78%; }
   .undo { padding: 4px 8px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)); }
-  .tip { border: 1px solid var(--theme-separator); border-radius: 6px; padding: 10px; margin-block: 8px; }
+  .tip { border: 1px solid #8885; border-radius: 6px; padding: 10px; margin-block: 8px; }
   .tip p { margin-block: 5px; }
 </style>
