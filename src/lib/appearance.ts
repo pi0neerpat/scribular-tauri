@@ -46,13 +46,32 @@ const tints: Record<Exclude<Tint, 'none'>, { light: string; dark: string }> = {
   sage: { light: '#fcfbf8', dark: '#110f0d' }, rose: { light: '#fff0f3', dark: '#38252d' },
 };
 
-function accentText(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((offset) => {
-    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+function parseRgb(color: string): [number, number, number] | null {
+  const value = color.trim();
+  const hex = /^#(?:([\da-f]{2})([\da-f]{2})([\da-f]{2})|([\da-f])([\da-f])([\da-f]))$/i.exec(value);
+  if (hex) {
+    return hex[1]
+      ? [parseInt(hex[1], 16) / 255, parseInt(hex[2], 16) / 255, parseInt(hex[3], 16) / 255]
+      : [parseInt(hex[4], 16) / 15, parseInt(hex[5], 16) / 15, parseInt(hex[6], 16) / 15];
+  }
+  const rgb = /^rgba?\(\s*([\d.]+%?)[,\s]+([\d.]+%?)[,\s]+([\d.]+%?)(?:\s*[,/]\s*[\d.]+%?)?\s*\)$/i.exec(value);
+  if (rgb) {
+    return [rgb[1], rgb[2], rgb[3]].map((part) => (part.endsWith('%') ? parseFloat(part) / 100 : parseFloat(part) / 255)) as [number, number, number];
+  }
+  const space = /^color\(\s*(?:srgb|display-p3)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+%?)?\s*\)$/i.exec(value);
+  if (space) return [parseFloat(space[1]), parseFloat(space[2]), parseFloat(space[3])];
+  return null;
+}
+
+export function accentText(color: string): string {
+  const channels = parseRgb(color);
+  if (!channels) return '#fff';
+  const [r, g, b] = channels.map((channel) => {
+    const clamped = Math.max(0, Math.min(1, channel));
+    return clamped <= 0.04045 ? clamped / 12.92 : ((clamped + 0.055) / 1.055) ** 2.4;
   });
-  // Choose the higher-contrast ink against the accent's relative luminance.
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
+  // Perceptual crossover keeps white ink on saturated macOS accents (#007aff) and black on bright ones (#ffcc00).
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? '#000' : '#fff';
 }
 
 export function resolveAppearance(state: Appearance, systemDark: boolean, systemAccent: string) {
@@ -67,14 +86,14 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
   const tint = values.tint === 'none'
     ? palette === 'scribularV1' && dark ? '#000000' : (dark ? '#1c1c1e' : '#ffffff')
     : tints[values.tint][dark ? 'dark' : 'light'];
-  const text = palette === 'scribularV1' && dark ? '#e8eef1' : dark ? '#f5f5f7' : '#1c1c1e';
+  const text = palette === 'scribularV1' && dark ? '#e8eef1' : dark ? '#f5f5f7' : '#1d1d1f';
   const v1 = preset === 'scribularV1';
   const tintSurfaces = !preset || values.tint !== 'none';
-  const separator = v1 ? '#2a2a2a' : dark ? '#424245' : '#d1d1d6';
+  const separator = v1 ? '#2a2a2a' : dark ? '#424245' : '#dcdce0';
   const mixTint = (amount: number) => `color-mix(in srgb, ${tint}, ${dark ? '#fff' : '#000'} ${amount}%)`;
   return {
     dark, modeEditable: preset !== 'scribularV1', accent, tint, text, record: '#ff3b30',
-    sidebar: v1 ? '#1a1a1a' : preset === 'sage' && !dark ? '#f1efe9' : tintSurfaces ? mixTint(5) : dark ? '#29292b' : '#f0f0f0',
+    sidebar: v1 ? '#1a1a1a' : preset === 'sage' && !dark ? '#f1efe9' : tintSurfaces ? mixTint(5) : dark ? '#29292b' : '#f1f1f4',
     page: v1 ? '#0d0d0d' : tintSurfaces || !dark ? tint : '#242426',
     pageBorder: separator,
     secondaryText: v1 ? '#999' : dark ? '#98989d' : '#6e6e73',
@@ -83,7 +102,7 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
     selectedBorder: accent,
     separator,
     card: v1 ? '#1a1a1a' : tintSurfaces ? mixTint(3) : dark ? '#2c2c2e' : '#f5f5f7',
-    onAccent: values.accent === 'system' ? 'AccentColorText' : accentText(accent),
+    onAccent: accentText(accent),
     background: values.background,
     blur: values.blur, brightness: values.brightness, starsMotion: values.starsMotion,
   };

@@ -21,8 +21,8 @@
   fieldset { display: inline-flex; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-control); background: var(--theme-card); }
   label { position: relative; }
   input { position: absolute; opacity: 0; }
-  span { display: block; padding: 3px 9px; border-radius: var(--radius-control); }
-  input:checked + span { background: var(--theme-surface); box-shadow: 0 0 0 1px var(--theme-separator); }
-  input:focus-visible + span { outline: 2px solid Highlight; }
-  input:disabled + span { opacity: .55; }
+  span { display: block; padding: 3px 9px; border-radius: var(--radius-control); color: var(--theme-secondary-text); }
+  input:checked + span { background: var(--theme-surface); color: var(--theme-text); box-shadow: 0 0 0 1px var(--theme-separator); }
+  input:focus-visible + span { outline: 2px solid var(--focus-ink, Highlight); }
+  input:disabled + span { color: var(--theme-secondary-text); opacity: .5; }
 </style>

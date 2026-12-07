@@ -18,12 +18,13 @@
   --shadow-record-disc: 0 2px 6px #0002;
   --system-scheme: light;
   --system-surface: #ffffff;
-  --system-text: #1c1c1e;
-  --system-sidebar: #f0f0f0;
+  --system-text: #1d1d1f;
+  --system-sidebar: #f1f1f4;
   --system-page: #ffffff;
   --system-secondary-text: #6e6e73;
-  --system-separator: #d1d1d6;
+  --system-separator: #dcdce0;
   --system-card: #f5f5f7;
+  --system-on-accent: #ffffff;
 }
 
 /* Shared sheets and existing main-window dialogs use the system palette. */
@@ -41,7 +42,7 @@
   --theme-selected-border: AccentColor;
   --theme-separator: var(--system-separator);
   --theme-card: var(--system-card);
-  --theme-on-accent: AccentColorText;
+  --theme-on-accent: var(--system-on-accent);
   --theme-info: #007aff;
   --theme-warning: #b25b00;
   --theme-danger: #c42b22;
@@ -62,6 +63,7 @@
     --system-card: #2c2c2e;
   }
   :root, [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
+    --theme-info: #0a84ff;
     --theme-warning: #ffb340;
     --theme-danger: #ff6961;
     --theme-switch-on: #30a852;
@@ -90,8 +92,8 @@ body { margin: 0; background: Canvas; color: CanvasText; }
 }
 [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
   color-scheme: var(--system-scheme);
-  background: Canvas;
-  color: CanvasText;
+  background: var(--system-surface);
+  color: var(--system-text);
   --focus-ink: Highlight;
   accent-color: auto;
 }

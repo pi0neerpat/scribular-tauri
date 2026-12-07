@@ -1,7 +1,7 @@
 // @ts-expect-error Vitest runs in Node; the app's tsconfig only exposes browser types.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { backgroundSource, customize, defaultAppearance, presetValues, resetMyTheme, resolveAppearance, selectPreset } from './appearance';
+import { accentText, backgroundSource, customize, defaultAppearance, presetValues, resetMyTheme, resolveAppearance, selectPreset } from './appearance';
 import type { Appearance } from './types/Appearance';
 import type { Tint } from './types/Tint';
 
@@ -32,13 +32,26 @@ describe('appearance state', () => {
     ] as const) {
       const resolved = resolveAppearance(state, dark, '#007aff');
       expect(resolved.dark).toBe(dark);
-      for (const key of keys) expect(resolved[key]).toMatch(/^(?:#[\da-f]{3,6}$|rgba?\(.+\)$|color-mix\(.+\)$|AccentColorText$)/i);
+      for (const key of keys) expect(resolved[key]).toMatch(/^(?:#[\da-f]{3,6}$|rgba?\(.+\)$|color-mix\(.+\)$)/i);
+      expect(resolved.onAccent).toBe('#fff');
     }
     expect(resolveAppearance({ ...defaultAppearance, selected: 'scribularV1' }, false, '#007aff')).toMatchObject({
       sidebar: '#1a1a1a', page: '#0d0d0d', pageBorder: '#2a2a2a', secondaryText: '#999', heading: '#bfdff1',
-      selectedBg: 'rgba(5,125,205,.25)', selectedBorder: '#057dcd',
+      selectedBg: 'rgba(5,125,205,.25)', selectedBorder: '#057dcd', onAccent: '#fff',
     });
     expect(resolveAppearance({ ...defaultAppearance, selected: 'sage' }, false, '#007aff').sidebar).toBe('#f1efe9');
+  });
+
+  it('computes high-contrast accent ink for hex, rgb, color(srgb), and fallback inputs', () => {
+    for (const darkAccent of ['#007aff', '#0a84ff', '#07f', 'rgb(0, 122, 255)', 'rgba(0, 122, 255, 1)', 'rgb(0 122 255)', 'color(srgb 0 0.4784 1)', 'color(display-p3 0 0.48 1)', '', 'AccentColor']) {
+      expect(accentText(darkAccent), darkAccent).toBe('#fff');
+    }
+    for (const brightAccent of ['#ffcc00', '#ffff00', '#ff0', 'rgb(255, 204, 0)', 'color(srgb 1 0.8 0)']) {
+      expect(accentText(brightAccent), brightAccent).toBe('#000');
+    }
+    expect(resolveAppearance(defaultAppearance, false, 'rgb(0, 122, 255)').onAccent).toBe('#fff');
+    expect(resolveAppearance(defaultAppearance, false, 'color(srgb 0 0.4784 1)').onAccent).toBe('#fff');
+    expect(resolveAppearance(defaultAppearance, false, 'rgb(255, 204, 0)').onAccent).toBe('#000');
   });
 
   it('derives custom surfaces and selection from the chosen tint and accent', () => {
@@ -143,6 +156,8 @@ it('defines system fallbacks, the type scale and a zero-specificity selection un
   for (const token of ['font-weight-headline', 'radius-control', 'radius-card', 'radius-sheet', 'control-height', 'shadow-popover', 'shadow-sheet']) {
     expect(root).toMatch(new RegExp(`--${token}:\\s*[^;]+;`));
   }
+  expect(root).toContain('--system-on-accent: #ffffff;');
+  expect(theme).not.toContain('AccentColorText');
   expect(theme).toMatch(/:where\([^{}]*\[aria-pressed[^{}]*\[aria-current[^{}]*\[aria-selected[^{}]*\)\s*\{\s*box-shadow: inset/);
 });
 
