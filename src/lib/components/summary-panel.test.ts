@@ -505,6 +505,30 @@ it('offers Copy Transcript as the primary action when notes are unsupported', as
   unmount(app);
 });
 
+it.each([
+  ['summarizing', 'loadFailed', 'Stop', "Notes couldn't load."],
+  ['awaitingModel', 'unsupported', 'Cancel', "Notes can't be written on this Mac."],
+] as const)('can cancel a %s job after availability changes to %s', async (status, unavailable, action, message) => {
+  let setAvailability!: (state: string) => void;
+  api.subscribeSummaryAvailability.mockImplementationOnce(async (callback) => {
+    setAvailability = callback;
+    callback('ready');
+    return () => {};
+  });
+  api.cancelJob.mockClear().mockResolvedValue(undefined);
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { session: { ...session, status, summary: '' } } });
+  flushSync();
+  expect(target.querySelector('progress')).not.toBeNull();
+  setAvailability(unavailable);
+  flushSync();
+  expect(target.textContent).toContain(message);
+  expect(target.querySelector('progress')).toBeNull();
+  named(target, action)!.click();
+  expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith(session.id);
+  await unmount(app);
+});
+
 it('formats sample note headings while preserving the exact editor value', () => {
   const summary = 'Data:\nExample.\n\nAssessment\nSupporting detail.\n\n## Plan\nAnother example.';
   const target = document.createElement('div');

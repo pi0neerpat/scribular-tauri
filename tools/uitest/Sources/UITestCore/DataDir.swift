@@ -1,5 +1,9 @@
 import Foundation
 
+public func modelCacheDirectory(in home: URL) -> URL {
+    home.appendingPathComponent("Library/Caches/scribular-uitest/models", isDirectory: true)
+}
+
 public enum DataDirMove: Equatable {
     case moved(to: URL)
     case absent

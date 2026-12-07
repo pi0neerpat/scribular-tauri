@@ -1,6 +1,5 @@
 # AS14: renamed speakers apply on Done; Edit Speakers reopens the form; names persist.
-# Before running, download the speaker model in Settings > Recording in the runner's Aqua session.
-# The verified model is reused from the runner cache on fresh launches.
+requires speaker-model
 launch
 expect "Welcome to Scribular"
 key escape

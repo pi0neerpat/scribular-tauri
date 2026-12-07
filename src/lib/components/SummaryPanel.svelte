@@ -424,6 +424,11 @@
     </div>
 
     {#if tab === 'note'}
+      {#snippet stopAction()}
+        {#if session.status === 'summarizing' || session.status === 'awaitingModel'}
+          <Button onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
+        {/if}
+      {/snippet}
       <div role="tabpanel" aria-label="Note">
         {#if session.status === 'failed'}
           <p role="alert">{session.error}</p>
@@ -437,9 +442,7 @@
               <strong>{session.status === 'summarizing'
                 ? (pendingStyle ? `Writing your note in ${pendingStyle}…` : 'Writing your note…')
                 : session.status === 'awaitingModel' ? 'Waiting for the summary model download…' : 'Preparing your transcript…'}</strong>
-              {#if session.status === 'summarizing' || session.status === 'awaitingModel'}
-                <Button onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
-              {/if}
+              {@render stopAction()}
             </div>
             <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
               value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
@@ -462,6 +465,7 @@
             <SummaryUnavailable inSession transcriptReady={!!session.transcript}
               loadFailed={summaryAvailability === 'loadFailed'} retrying={modelRetrying} onRetry={retryModel} />
             {#if session.summary}<Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>{/if}
+            {@render stopAction()}
           </Callout>
         {/if}
         {#if undoLine && session.previousSummary}

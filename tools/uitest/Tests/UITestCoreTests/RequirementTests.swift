@@ -10,10 +10,11 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     # gate
     requires release-build # only release builds hide Developer
     requires on-device-llm
+    requires speaker-model
     launch
     quit
     """
-    #expect(try parseRequirements(script) == [.releaseBuild, .onDeviceLLM])
+    #expect(try parseRequirements(script) == [.releaseBuild, .onDeviceLLM, .speakerModel])
     #expect(try parseScript(script).map(\.command) == [.launch(keepData: false), .quit])
 }
 
@@ -62,6 +63,20 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     #expect(line.contains("UITEST_MIC_FIXTURE=1"))
     let ready = RequirementContext(appPath: debugApp, llmURL: nil, micFixtureReady: true)
     #expect(skipLine([.micFixture], context: ready) == nil)
+}
+
+@Test func speakerModelRequiresVerifiedContentsInTheRunnerCache() throws {
+    let cache = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-req-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: cache) }
+    let context = RequirementContext(appPath: debugApp, llmURL: nil, modelCache: cache)
+    let missing = try #require(skipLine([.speakerModel], context: context))
+    #expect(missing.hasPrefix("SKIPPED requires speaker-model:"))
+    #expect(missing.contains("Settings > Recording"))
+
+    let model = cache.appendingPathComponent("3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
+    try Data(count: 28_281_164).write(to: model)
+    #expect(skipLine([.speakerModel], context: context) == missing)
 }
 
 @Test func detectsCopiedAndSymlinkedDebugBundles() throws {

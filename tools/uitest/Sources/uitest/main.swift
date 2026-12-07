@@ -91,7 +91,10 @@ private func runCLI() -> Int32 {
         llmURL: requiredLLM?.url,
         micFixtureReady: ProcessInfo.processInfo.environment["UITEST_MIC_FIXTURE"] == "1"
     )
-    if let line = skipLine(requirements, context: requirementContext) {
+    let isolated = IsolatedRunner.resolve()
+    // Check the speaker cache in the inner process after the isolated runner syncs its models.
+    let localRequirements = isolated == nil ? requirements : requirements.filter { $0 != .speakerModel }
+    if let line = skipLine(localRequirements, context: requirementContext) {
         print(line)
         return 0
     }
@@ -107,7 +110,7 @@ private func runCLI() -> Int32 {
             return 2
         }
     }
-    if let isolated = IsolatedRunner.resolve() {
+    if let isolated {
         return isolated.runScenario(args: args, cli: cli, steps: steps, appPath: appPath, recordingsBase: recordingsBase)
     }
 
