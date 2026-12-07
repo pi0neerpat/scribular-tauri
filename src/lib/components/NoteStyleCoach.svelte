@@ -543,7 +543,7 @@
   .save .adjust-hint { margin-top: auto; }
   :global(dialog.coach-stop-alert) { width: min(255px, calc(100vw - 36px)); border: 0; }
   .discard { display: grid; gap: 7px; text-align: center; }
-  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-info); color: white; }
+  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-accent); color: var(--theme-on-accent); }
   .discard h2 { font-size: var(--font-size-title); }
   .discard p { margin: 0 0 4px; color: var(--theme-secondary-text); }
   footer { display: flex; justify-content: space-between; gap: 8px; padding: 10px 24px; border-top: 1px solid var(--theme-separator); }
