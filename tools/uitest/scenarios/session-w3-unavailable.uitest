@@ -19,6 +19,7 @@ stop-audio
 expect "Notes can't be written on this Mac." timeout 120s
 expect-not "Ask Coach to change the note"
 expect "Your transcript is ready, and you can copy it." timeout 120s
+expect "Open the Transcript tab to read it, or use Copy Transcript."
 screenshot "rec-17"
 click "Copy Transcript" timeout 60s
 click "Transcript"

@@ -88,6 +88,6 @@ export function audioPending(session: AudioState): boolean {
 export function audioUnavailable(session: AudioState, now: number = Date.now()): string | null {
   if (session.audioExpiresAt !== null && now >= session.audioExpiresAt) return "This session's audio was deleted after seven days. The note and transcript are still here.";
   if (audioPending(session)) return null;
-  if (!session.hasAudio) return 'No audio was kept for this session. Turn on Keep audio in Settings to keep future recordings on this Mac for seven days.';
+  if (!session.hasAudio) return "Audio isn't kept for this session. To keep audio for new sessions, turn on Keep audio in Settings ▸ Recording.";
   return null;
 }

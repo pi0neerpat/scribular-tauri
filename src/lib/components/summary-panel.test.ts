@@ -11,12 +11,9 @@ const api = vi.hoisted(() => ({
   sessionCoachStylePreview: vi.fn(), sessionCoachStyleSave: vi.fn(), sessionCoachStyleDiscard: vi.fn().mockResolvedValue(undefined),
   getSummaryAvailability: vi.fn().mockResolvedValue('ready'), onSummaryAvailability: vi.fn(async () => () => {}),
   subscribeSummaryAvailability: vi.fn(async (callback: (state: string) => void, _onError: (error: unknown) => void) => { callback(await api.getSummaryAvailability()); return () => {}; }),
-  onSummaryDelta: vi.fn(), openSettings: vi.fn(), openExternalLink: vi.fn(), regenerateSummary: vi.fn(), undoSummary: vi.fn(), redoSummary: vi.fn(), updateSession: vi.fn(), getSession: vi.fn(), delta: undefined as ((d: unknown) => void) | undefined,
+  openSettings: vi.fn(), openExternalLink: vi.fn(), regenerateSummary: vi.fn(), undoSummary: vi.fn(), redoSummary: vi.fn(), updateSession: vi.fn(), getSession: vi.fn(),
 }));
-vi.mock('../api', () => ({
-  ...api,
-  onSummaryDelta: (handler: (d: unknown) => void) => { api.delta = handler; return Promise.resolve(() => {}); },
-}));
+vi.mock('../api', () => api);
 const { default: SummaryPanel } = await import('./SummaryPanel.svelte');
 const { accessState } = await import('../license');
 
@@ -37,6 +34,17 @@ function pick(target: HTMLElement, id: string) {
   select.value = id;
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
+
+it('separates the duration, speakers, and style in the session header', () => {
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { prompts, session: {
+    ...session, createdAt: Date.now(), durationMs: 60_000,
+    diarizationState: 'confirmed', speakerMap: { 'Speaker 1': 'You', 'Speaker 2': 'Client' },
+  } } });
+  flushSync();
+  expect(target.querySelector('.metadata span')?.textContent).toBe('Today · 1 min · You and Client · Style');
+  unmount(app);
+});
 
 it('shows Copied only after a copy in this view, never from the saved marker (R13)', () => {
   const target = document.createElement('div');
@@ -122,10 +130,15 @@ it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () =
   expect(named(target, 'Stop')).toBeDefined();
   expect(named(target, 'Copy Note')?.disabled).toBe(true);
   expect(target.textContent).toContain('Writing your note in Style…');
+  expect(target.querySelector('.writing-status')?.textContent?.replace(/\s+/g, ' ').trim())
+    .toBe('✓ Transcribed · Writing note · About a minute left');
+  expect(target.querySelector('.style-pill.dimmed')).not.toBeNull();
   expect(target.querySelector('progress')?.position).toBe(0.5);
   current.set(rewritten);
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeDefined());
   expect(target.querySelector('.undo span')?.textContent).toBe('Rewritten as Style.');
+  expect(target.querySelector('.undo > svg')).not.toBeNull();
+  expect(target.querySelector('.undo')?.nextElementSibling?.classList.contains('note-editor')).toBe(true);
   expect(noteBox(target)!.value).toBe('rewritten');
   await app.copy();
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeUndefined());
@@ -146,7 +159,7 @@ it('opens on Note, copies the transcript without marking the note, and disables 
   expect(tabs[0].getAttribute('aria-selected')).toBe('true');
   expect(tabs[2].getAttribute('aria-disabled')).toBe('true');
   expect(tabs[2].getAttribute('aria-describedby')).toBe(target.querySelector('[role="tooltip"]')?.id);
-  expect(target.querySelector('[role="tooltip"]')?.textContent).toContain('No audio was kept');
+  expect(target.querySelector('[role="tooltip"]')?.textContent).toBe("Audio isn't kept for this session. To keep audio for new sessions, turn on Keep audio in Settings ▸ Recording.");
   tabs[2].click();
   flushSync();
   expect(tabs[0].getAttribute('aria-selected')).toBe('true');
@@ -168,7 +181,7 @@ it('keeps Audio enabled while the transcript is still processing (R15)', () => {
   flushSync();
   const audioTab = [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')][2];
   expect(audioTab.hasAttribute('aria-disabled')).toBe(false);
-  expect(target.textContent).not.toContain('No audio was kept');
+  expect(target.querySelector('[role="tooltip"]')).toBeNull();
   app.showTab('audio');
   flushSync();
   expect(target.querySelector('[role="tabpanel"]')?.getAttribute('aria-label')).toBe('Audio');
@@ -217,8 +230,7 @@ it('copies the saved note while a candidate stays pending', async () => {
   unmount(app);
 });
 
-it('streams a rewrite after the first summary arrives in place', async () => {
-  api.delta = undefined;
+it('keeps the progress skeleton visible while rewriting and shows the completed note in place', async () => {
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const current = writable<Session>({ ...session, status: 'awaitingModel', summary: '' });
   const state = fromStore(current);
@@ -233,31 +245,27 @@ it('streams a rewrite after the first summary arrives in place', async () => {
     expect(named(target, 'Cancel')).toBeDefined();
     expect(named(target, 'Style')?.disabled).toBe(true);
     // The completed first summary replaces the pending session without remounting the panel.
-    const delta = (sessionId: string, text: string) => api.delta?.({ sessionId, text });
-    delta(session.id, 'first pass');
     current.set(session);
     await vi.waitFor(() => expect(named(target, 'Style')?.disabled).toBe(false));
-    expect(target.querySelector('[aria-label="Note in progress"]')).toBeNull();
+    expect(target.querySelector('.skeleton')).toBeNull();
     named(target, 'Style')!.click();
     await vi.waitFor(() => expect(api.regenerateSummary).toHaveBeenCalledWith(session.id, 'prompt-1'));
     current.set({ ...session, status: 'summarizing' });
-    delta('other-session', 'unrelated delta');
-    delta(session.id, 'regeneration delta');
     flushSync();
     expect(named(target, 'Stop')).toBeDefined();
     expect(named(target, 'Copy Note')?.disabled).toBe(true);
-    expect(target.querySelector('[aria-label="Note in progress"]')?.textContent).toBe('regeneration delta');
+    expect(target.querySelector('.skeleton')).not.toBeNull();
+    expect(target.textContent).toContain('The transcript is ready now. You can start another recording while this note is written.');
     current.set({ ...session, summary: 'regenerated summary' });
     flushSync();
     expect(noteBox(target)?.value).toBe('regenerated summary');
-    expect(target.querySelector('[aria-label="Note in progress"]')).toBeNull();
+    expect(target.querySelector('.skeleton')).toBeNull();
   } finally {
     unmount(app);
   }
 });
 
 it('shows Undo after a rewrite whose job starts after regenerateSummary resolves', async () => {
-  api.delta = undefined;
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const current = writable<Session>({ ...session, previousSummary: null });
   const state = fromStore(current);
@@ -288,7 +296,6 @@ it('shows Undo after a rewrite whose job starts after regenerateSummary resolves
 });
 
 function mountLive(initial: Session) {
-  api.delta = undefined;
   const current = writable<Session>(initial);
   const state = fromStore(current);
   const coach: CoachContext = {
@@ -497,6 +504,7 @@ it('offers Copy Transcript as the primary action when notes are unsupported', as
     session: { ...session, status: 'awaitingModel', summary: '' }, management: true, prompts,
   } });
   await vi.waitFor(() => expect(target.textContent).toContain("Notes can't be written on this Mac. Your transcript is ready, and you can copy it."));
+  expect(target.textContent).toContain('Open the Transcript tab to read it, or use Copy Transcript.');
   expect(target.querySelector('progress')).toBeNull();
   expect(named(target, 'Try Again')).toBeUndefined();
   expect(named(target, 'Copy Note')).toBeUndefined();
@@ -508,22 +516,27 @@ it('offers Copy Transcript as the primary action when notes are unsupported', as
 it.each([
   ['summarizing', 'loadFailed', 'Stop', "Notes couldn't load."],
   ['awaitingModel', 'unsupported', 'Cancel', "Notes can't be written on this Mac."],
-] as const)('can cancel a %s job after availability changes to %s', async (status, unavailable, action, message) => {
+] as const)('replaces the %s progress card when availability changes to %s', async (status, unavailable, action, message) => {
   let setAvailability!: (state: string) => void;
   api.subscribeSummaryAvailability.mockImplementationOnce(async (callback) => {
     setAvailability = callback;
     callback('ready');
     return () => {};
   });
-  api.cancelJob.mockClear().mockResolvedValue(undefined);
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: { session: { ...session, status, summary: '' } } });
   flushSync();
   expect(target.querySelector('progress')).not.toBeNull();
+  expect(named(target, action)).toBeDefined();
   setAvailability(unavailable);
   flushSync();
   expect(target.textContent).toContain(message);
   expect(target.querySelector('progress')).toBeNull();
+  expect(named(target, action)).toBeUndefined();
+  setAvailability('ready');
+  flushSync();
+  api.cancelJob.mockClear().mockResolvedValue(undefined);
+  api.getSession.mockResolvedValueOnce(null);
   named(target, action)!.click();
   expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith(session.id);
   await unmount(app);

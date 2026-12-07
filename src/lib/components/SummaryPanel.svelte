@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { cancelJob, copyText, getPromptList, getSession, markNoteCopied, onSummaryDelta, openSettings, redoSummary, regenerateSummary, retrySummaryModel, subscribeSummaryAvailability, undoSummary, updateSession } from '../api';
+  import { cancelJob, copyText, getPromptList, getSession, markNoteCopied, openSettings, redoSummary, regenerateSummary, retrySummaryModel, subscribeSummaryAvailability, undoSummary, updateSession } from '../api';
   import type { PromptList } from '../types/PromptList';
   import type { SummaryAvailability } from '../types/SummaryAvailability';
   import type { Session } from '../types/Session';
@@ -19,7 +19,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import SessionCoach from './SessionCoach.svelte';
   import SampleBanner from './SampleBanner.svelte';
-  import { Button, Callout, ProgressBar, Spinner } from '../ui';
+  import { Button, Callout, ProgressBar, Sparkles, Spinner } from '../ui';
 
   const coach = getCoachContext();
   const availability = $derived(coach?.availability() ?? null);
@@ -36,7 +36,6 @@
   }: { session: Session; active?: boolean; management?: boolean; prompts?: PromptList | null; progress?: SessionProgress; onUpdate?: (session: Session) => void; onCopied?: (id: string) => void } = $props();
   let prompts = $state<PromptList | null>(null);
   let selectedPrompt = $state<string | null>(null);
-  let preview = $state('');
   let copied = $state(false);
   let transcriptCopied = $state(false);
   let error = $state<string | null>(null);
@@ -105,7 +104,6 @@
       draft = session.summary;
       lastSaved = session.summary;
       tab = 'note';
-      preview = '';
       copied = false;
       transcriptCopied = false;
       undoLine = false;
@@ -122,7 +120,6 @@
     untrack(() => {
       if (draft === lastSaved) draft = summary;
       lastSaved = summary;
-      if (!working) preview = '';
     });
   });
 
@@ -178,13 +175,11 @@
     retrySummaryAvailability = subscribe;
     subscribe();
     if (management && !prompts) getPromptList().then((p) => (prompts = p)).catch(() => {});
-    const unlisten = onSummaryDelta((d) => { if (d.sessionId === sessionId) preview += d.text; });
     return () => {
       disposed = true;
       summaryAttempt++;
       unlistenAvailability?.();
       retrySummaryAvailability = null;
-      unlisten.then((fn) => fn());
       clearTimeout(copyTimer);
     };
   });
@@ -256,7 +251,7 @@
     selectedPrompt = promptId;
     if (!canRewrite) return;
     if (dirty && !(await save(session.id, draft))) return;
-    error = null; preview = ''; busy = true; undoLine = false;
+    error = null; busy = true; undoLine = false;
     const { id, summary: from } = session;
     // The user may navigate away while the request is in flight.
     try { await regenerateSummary(id, promptId); if (session.id === id) rewriteFrom = from; }
@@ -274,7 +269,7 @@
   export async function undo(): Promise<boolean> {
     if (!session.previousSummary || !writable || working) return false;
     if (!(await flushDraft()) || !session.previousSummary) return false;
-    try { const updated = await undoSummary(session.id); clearStyleOffer(); preview = ''; undoLine = false; onUpdate?.(updated); return true; }
+    try { const updated = await undoSummary(session.id); clearStyleOffer(); undoLine = false; onUpdate?.(updated); return true; }
     catch (e) { error = String(e); return false; }
   }
 
@@ -294,7 +289,6 @@
   async function stop() {
     try {
       await cancelJob(session.id);
-      preview = '';
       rewriteFrom = null;
       const updated = await getSession(session.id);
       if (updated) onUpdate?.(updated);
@@ -405,7 +399,7 @@
         <header>
           <h1>{session.title}</h1>
           <div class="metadata">
-            <span>{when}{#if speakerSummary} · {speakerSummary}{/if}{#if styleName} · {styleName}{/if}</span>
+            <span>{[when, speakerSummary, styleName].filter(Boolean).join(' · ')}</span>
             {@render speakerLink()}
           </div>
         </header>
@@ -424,11 +418,6 @@
     </div>
 
     {#if tab === 'note'}
-      {#snippet stopAction()}
-        {#if session.status === 'summarizing' || session.status === 'awaitingModel'}
-          <Button onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
-        {/if}
-      {/snippet}
       <div role="tabpanel" aria-label="Note">
         {#if session.status === 'failed'}
           <p role="alert">{session.error}</p>
@@ -442,37 +431,38 @@
               <strong>{session.status === 'summarizing'
                 ? (pendingStyle ? `Writing your note in ${pendingStyle}…` : 'Writing your note…')
                 : session.status === 'awaitingModel' ? 'Waiting for the summary model download…' : 'Preparing your transcript…'}</strong>
-              {@render stopAction()}
+              {#if session.status === 'summarizing' || session.status === 'awaitingModel'}
+                <Button class="writing-stop" onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
+              {/if}
             </div>
             <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
               value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
             <p class="writing-status" role="status">
               {#if session.transcript}<span class="transcribed">✓ Transcribed</span>{/if}
-              {#if progress?.message}<span>{progress.message}</span>{/if}
+              {#if session.status === 'summarizing'}
+                {#if session.transcript}{' · '}{/if}<span class="current-step">Writing note</span>{' · About a minute left'}
+              {:else if progress?.message}
+                {#if session.transcript}{' · '}{/if}<span class="current-step">{progress.message}</span>
+              {/if}
             </p>
           </section>
-          {#if !preview}
-            <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            {#if session.transcript}<p class="secondary">The transcript is ready. You can start another recording while this note is written.</p>{/if}
-          {/if}
+          <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          {#if session.transcript}<p class="secondary">The transcript is ready now. You can start another recording while this note is written.</p>{/if}
         {/if}
         {#if summaryAvailabilityError}
           <p role="alert">Couldn't check summary availability.</p>
           <Button disabled={summaryAvailabilityRetrying} onclick={() => retrySummaryAvailability?.()}>Check again</Button>
         {/if}
         {#if unavailable}
-          <Callout>
-            <SummaryUnavailable inSession transcriptReady={!!session.transcript}
-              loadFailed={summaryAvailability === 'loadFailed'} retrying={modelRetrying} onRetry={retryModel} />
-            {#if session.summary}<Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>{/if}
-            {@render stopAction()}
+          <Callout class="note-unavailable">
+            <span class="info-icon" aria-hidden="true">ⓘ</span>
+            <div>
+              <SummaryUnavailable inSession transcriptReady={!!session.transcript}
+                loadFailed={summaryAvailability === 'loadFailed'} retrying={modelRetrying} onRetry={retryModel} />
+              {#if session.summary}<Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>{/if}
+            </div>
           </Callout>
-        {/if}
-        {#if undoLine && session.previousSummary}
-          <div class="undo" role="status">
-            <span>{#if rewrittenStyle}Rewritten as <strong>{rewrittenStyle}</strong>.{:else}Note rewritten.{/if}</span>
-            <Button onclick={() => void undo()} disabled={!writable}>Undo</Button>
-          </div>
+          {#if session.transcript}<p class="secondary">Open the Transcript tab to read it, or use Copy Transcript.</p>{/if}
         {/if}
         {#if coach && active && session.summary && !session.isSample && coach.firstNoteTip(session.id)}
           <aside class="tip">
@@ -483,8 +473,14 @@
             {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
           </aside>
         {/if}
-        {#if preview && working && !unavailable}<pre aria-label="Note in progress">{preview}</pre>
-        {:else if session.summary && !working}
+        {#if undoLine && session.previousSummary}
+          <div class="undo" role="status">
+            <Sparkles size={13} />
+            <span>{#if rewrittenStyle}Rewritten as <strong>{rewrittenStyle}</strong>.{:else}Note rewritten.{/if}</span>
+            <Button onclick={() => void undo()} disabled={!writable}>Undo</Button>
+          </div>
+        {/if}
+        {#if session.summary && !working}
           {#if writable}
             <div class="note-editor">
               <pre class="note-text" aria-hidden="true">{@render noteText(draft)}</pre>
@@ -580,28 +576,43 @@
   [role='tab'][aria-selected='true'] { background: var(--theme-surface); border-color: var(--theme-separator); box-shadow: none; font-weight: 600; }
   [role='tab'][aria-disabled='true'] { opacity: .55; cursor: default; }
   .audio-tooltip {
-    position: absolute; z-index: 2; top: calc(100% + 4px); inset-inline-end: 0;
+    position: absolute; z-index: 2; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
     width: min(13rem, 42vw); padding: 7px 9px; border-radius: var(--radius-control);
     background: var(--theme-text); color: var(--theme-surface); box-shadow: var(--shadow-popover);
     font-size: var(--font-size-caption); visibility: hidden; pointer-events: none;
   }
+  .audio-tooltip::before {
+    content: ''; position: absolute; top: -4px; left: 50%; width: 8px; height: 8px;
+    transform: translateX(-50%) rotate(45deg); background: inherit;
+  }
   .tab:hover .audio-tooltip, .tab:focus-within .audio-tooltip { visibility: visible; }
   .actions { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; align-items: center; flex-wrap: wrap; padding-inline: 4px; }
   .style-pill :global(summary), .style-pill :global(.select-pill) { border: 1px solid var(--theme-separator); }
-  .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { color: var(--theme-secondary-text); }
+  .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { opacity: .5; }
   .style-pill :global(.native-picker > span:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .copy-action { position: relative; }
   .copy-offer { position: absolute; z-index: 1; display: flex; gap: 4px; width: max-content; border: 1px solid #8885; border-radius: 6px; padding: 6px; background: Canvas; color: CanvasText; }
   .writing-card { padding: 12px; border-radius: var(--radius-card); border: 1px solid var(--theme-separator); background: var(--theme-card); }
-  .writing-heading, .writing-status, .undo { display: flex; align-items: center; gap: 8px; }
+  .writing-heading, .undo { display: flex; align-items: center; gap: 8px; }
   .writing-heading strong, .undo span { flex: 1; }
-  .writing-status { margin: 4px 0 0; flex-wrap: wrap; }
-  .writing-status, .secondary { color: var(--theme-secondary-text); }
-  .transcribed { color: var(--theme-text); }
+  .writing-heading :global(.writing-stop) { background: color-mix(in srgb, var(--theme-text) 9%, var(--theme-card)); }
+  .writing-status { margin: 4px 0 0; }
+  .writing-status, .secondary { color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
+  .writing-status .transcribed { color: var(--theme-switch-on); }
+  .current-step { color: var(--theme-accent); font-weight: 600; }
   .skeleton { display: grid; gap: 7px; margin-block: 14px; }
   .skeleton span { height: 7px; width: 93%; border-radius: 999px; background: var(--theme-card); }
-  .skeleton span:nth-child(odd) { width: 30%; }
-  .skeleton span:last-child { width: 78%; }
+  .skeleton span:nth-child(3) { width: 78%; }
+  .skeleton span:nth-child(4) { margin-top: 7px; }
+  .skeleton span:nth-child(1), .skeleton span:nth-child(4) { width: 30%; }
+  .skeleton span:last-child { width: 85%; }
+  .session-scroll :global(.note-unavailable) {
+    display: flex; align-items: center; gap: 10px; border: 1px solid var(--theme-separator);
+    background: var(--theme-card);
+  }
+  .session-scroll :global(.note-unavailable p) { margin: 0; }
+  .session-scroll :global(.note-unavailable button) { margin-top: 6px; }
+  .info-icon { flex: none; color: var(--theme-secondary-text); }
   .undo { padding: 4px 8px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)); }
   .tip { border: 1px solid #8885; border-radius: 6px; padding: 10px; margin-block: 8px; }
   .tip p { margin-block: 5px; }

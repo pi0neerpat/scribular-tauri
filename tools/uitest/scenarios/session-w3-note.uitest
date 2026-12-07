@@ -23,6 +23,7 @@ wait 35s
 click "Stop"
 stop-audio
 expect "Writing your note" timeout 120s
+expect "The transcript is ready now."
 screenshot "rec-11"
 expect "Ask Coach to change the note" timeout 400s
 screenshot "rec-12"

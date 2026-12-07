@@ -131,7 +131,7 @@
       {/each}
       <div class="speaker-actions">
         {#if pending}
-          <Button variant="link" onclick={skip} disabled={busy || locked}>Skip</Button>
+          <Button class="skip" onclick={skip} disabled={busy || locked}>Skip</Button>
           <Button variant="primary" onclick={confirm} disabled={busy || locked}>Done</Button>
         {:else}
           <Button variant="primary" onclick={done} disabled={busy || locked}>Done</Button>
@@ -164,10 +164,12 @@
   h2 { margin: 0; font-size: var(--font-size-headline); }
   .instructions { margin: 4px 0 8px; color: var(--theme-secondary-text); }
   .speaker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 8px; border-bottom: 1px solid var(--theme-separator); }
-  .speaker q { flex: 1 1 11rem; font-style: italic; overflow-wrap: anywhere; }
+  .speaker strong, .speaker :global(fieldset) { flex: none; }
+  .speaker q { flex: 1 1 0; min-width: 0; font-style: italic; overflow-wrap: anywhere; }
   .speaker label { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; }
-  .speaker-name { color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
+  .speaker-name { flex-basis: 100%; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
   .speaker-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .speaker-actions :global(.skip) { background: transparent; color: var(--theme-secondary-text); }
   .color-0 { --speaker-ink: var(--theme-accent); }
   .color-1 { --speaker-ink: var(--theme-danger); }
   .color-2 { --speaker-ink: var(--theme-switch-on); }

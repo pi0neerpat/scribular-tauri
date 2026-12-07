@@ -63,8 +63,8 @@ describe('player helpers (R15)', () => {
   it('explains why the Audio tab is disabled', () => {
     expect(audioUnavailable({ hasAudio: true, audioExpiresAt: 2000, status: 'done' }, 1000)).toBeNull();
     expect(audioUnavailable({ hasAudio: true, audioExpiresAt: 2000, status: 'done' }, 2000)).toContain('deleted after seven days');
-    expect(audioUnavailable({ hasAudio: false, audioExpiresAt: null, status: 'done' })).toContain('No audio was kept');
-    expect(audioUnavailable({ hasAudio: false, audioExpiresAt: null, status: 'summarizing' })).toContain('No audio was kept');
+    expect(audioUnavailable({ hasAudio: false, audioExpiresAt: null, status: 'done' })).toContain("Audio isn't kept for this session.");
+    expect(audioUnavailable({ hasAudio: false, audioExpiresAt: null, status: 'summarizing' })).toContain("Audio isn't kept for this session.");
   });
 
   it('does not claim audio was not kept before the transcript is saved (R15)', () => {

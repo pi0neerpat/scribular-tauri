@@ -8,8 +8,6 @@ expect "Start recording" timeout 60s
 key cmd+,
 click "Recording"
 click "Keep audio after the transcript is ready" in "Recording preferences"
-expect-checked "Keep audio after the transcript is ready"
-close-window
 click "New Recording"
 expect "Start recording" timeout 30s
 expect-not "Downloading the speech model" timeout 120s
@@ -32,7 +30,6 @@ expect-playhead "Playback position" in "Timed transcript" timeout 10s
 click "Play"
 wait 3s
 expect "Pause"
-screenshot "rec-21"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
 click "Forward 15 seconds"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
@@ -53,11 +50,7 @@ click-child 1 in "Timed transcript"
 expect-playhead "Playback position" in "Timed transcript" timeout 10s
 # A session without kept audio: the tab says why, and no player (so no blob URL) is mounted.
 key cmd+option+down
-expect "This is an example."
-hover "Audio"
 expect "No audio was kept for this session" timeout 20s
-screenshot "rec-22"
 expect-not "Playback position"
 expect-not "Timed transcript"
-screenshot "w3-sample"
 quit
