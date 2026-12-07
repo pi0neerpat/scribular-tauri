@@ -27,6 +27,7 @@ describe('preview fixtures and mock-api', () => {
 
   it('stashes and restores undone summary in undoSummary/redoSummary and clears redo on manual edit', async () => {
     await markNoteCopied('sess-main', DAP_NOTE);
+    expect((await getSession('sess-main'))?.copiedAt).not.toBeNull();
     await regenerateSummary('sess-main', 'narrative');
     const regen = (await getSession('sess-main'))!;
     expect(regen.summary).toBe(NARRATIVE_NOTE);
