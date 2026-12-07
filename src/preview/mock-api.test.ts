@@ -6,11 +6,13 @@ import {
   duplicatePrompt,
   getPromptList,
   getSession,
+  markNoteCopied,
   redoSummary,
   regenerateSummary,
   setPromptVisibility,
   undoSummary,
   updatePrompt,
+  updateSession,
 } from './mock-api';
 
 describe('preview fixtures and mock-api', () => {
@@ -20,12 +22,15 @@ describe('preview fixtures and mock-api', () => {
     expect(a.sessions.map((s) => s.createdAt)).toEqual(b.sessions.map((s) => s.createdAt));
     const main = a.sessions.find((s) => s.id === 'sess-main')!;
     expect(main.durationMs).toBe(50_000);
-    expect(main.audioExpiresAt).toBe(PREVIEW_EPOCH + 5 * 86_400_000);
+    expect(main.audioExpiresAt).toBe(PREVIEW_EPOCH + 7 * 86_400_000);
   });
 
-  it('stashes and restores undone summary in undoSummary/redoSummary', async () => {
+  it('stashes and restores undone summary in undoSummary/redoSummary and clears redo on manual edit', async () => {
+    await markNoteCopied('sess-main', DAP_NOTE);
     await regenerateSummary('sess-main', 'narrative');
-    expect((await getSession('sess-main'))?.summary).toBe(NARRATIVE_NOTE);
+    const regen = (await getSession('sess-main'))!;
+    expect(regen.summary).toBe(NARRATIVE_NOTE);
+    expect(regen.copiedAt).toBeNull();
 
     const undone = await undoSummary('sess-main');
     expect(undone.summary).toBe(DAP_NOTE);
@@ -37,9 +42,18 @@ describe('preview fixtures and mock-api', () => {
     expect(redone.promptId).toBe('narrative');
     expect(redone.canRedo).toBe(false);
     expect(redone.previousSummary).toBe(DAP_NOTE);
+
+    await undoSummary('sess-main');
+    const edited = await updateSession('sess-main', { summary: 'Manual edit' });
+    expect(edited.canRedo).toBe(false);
+    await expect(redoSummary('sess-main')).rejects.toThrow('Nothing to redo');
   });
 
   it('mutates promptList across create, duplicate, update, visibility, and delete', async () => {
+    const untitled = await createPrompt('   ', 'Blank name test', true);
+    expect(untitled.prompts.find((p) => p.id === untitled.createdId)?.name).toBe('Untitled Style');
+    await deletePrompt(untitled.createdId!);
+
     const created = await createPrompt('SOAP', 'Write SOAP note', false);
     expect(created.createdId).toBeTruthy();
     const id = created.createdId!;

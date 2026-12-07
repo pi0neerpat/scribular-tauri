@@ -223,7 +223,7 @@ export function parsePreviewParams(search: string): { screen: PreviewScreenId; t
 
 export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): PreviewConfig {
   const { screen, theme } = parsePreviewParams(search);
-  const audioExpiresAt = epoch + 5 * 86_400_000;
+  const audioExpiresAt = epoch + 7 * 86_400_000;
   const sessions: Session[] = [
     {
       id: 'sess-main',

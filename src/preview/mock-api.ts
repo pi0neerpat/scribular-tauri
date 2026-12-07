@@ -145,10 +145,13 @@ export async function getSessionSegments(id: string): Promise<TranscriptSegment[
 export async function updateSession(id: string, patch: SessionPatch): Promise<Session> {
   const current = sessions.get(id);
   if (!current) throw new Error(`Session not found: ${id}`);
+  const summaryChanged = patch.summary !== null && patch.summary !== undefined && patch.summary !== current.summary;
+  if (summaryChanged) redoSnapshots.delete(id);
   const next: Session = {
     ...current,
     ...(patch.title !== null && patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.summary !== null && patch.summary !== undefined ? { summary: patch.summary } : {}),
+    ...(summaryChanged ? { canRedo: false, copiedAt: null } : {}),
   };
   sessions.set(id, next);
   return structuredClone(next);
@@ -229,7 +232,7 @@ export async function getPromptList(): Promise<PromptList> { return structuredCl
 export async function createPrompt(name: string, text: string, showInStyleMenu = true): Promise<PromptList> {
   const created: Prompt = {
     id: `custom-${nextPromptSeq++}`,
-    name: name.trim() || 'Untitled style',
+    name: name.trim() || 'Untitled Style',
     description: '',
     text,
     isDefault: false,
@@ -393,6 +396,7 @@ export async function regenerateSummary(sessionId: string, promptId: string): Pr
     previousSummary,
     previousPromptId,
     previousModelId,
+    copiedAt: null,
     status: 'done',
     canRedo: false,
   });
