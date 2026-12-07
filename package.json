@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run && node --test scripts/release-tools.test.mjs",
+    "test": "vitest run && node --test scripts/release-tools.test.mjs tools/visual-loop/run.test.mjs",
+    "visual:loop": "node tools/visual-loop/run.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
