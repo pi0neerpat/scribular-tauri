@@ -2,14 +2,15 @@
   import type { Snippet } from 'svelte';
   import Sparkles from './icons/Sparkles.svelte';
 
-  let { side = 'coach', children }: {
+  let { side = 'coach', showLabel = true, children }: {
     side?: 'coach' | 'person';
+    showLabel?: boolean;
     children: Snippet;
   } = $props();
 </script>
 
 <div class="message" class:person={side === 'person'}>
-  {#if side === 'coach'}
+  {#if side === 'coach' && showLabel}
     <div class="speaker"><Sparkles size={12} /> Coach</div>
   {/if}
   <div class="bubble">{@render children()}</div>

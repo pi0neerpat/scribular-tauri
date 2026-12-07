@@ -11,6 +11,7 @@ click "Note Styles"
 click "Use a Sample Note" timeout 300s
 click "DAP"
 click "Build My Style"
+expect-within "Reading your example" in "Coach conversation"
 screenshot "03-reading-example"
 expect "Should each section have 2 sentences"
 expect "Your practice note will appear here after a few questions"
@@ -22,6 +23,7 @@ screenshot "05-answers"
 click "Reply to the coach"
 paste-verified "Only when discussed" in "Coach conversation"
 key enter
+expect-within "Preparing your practice note" in "Coach conversation"
 screenshot "06-writing"
 expect "Practice note ready" timeout 300s
 expect "Matches your style"
@@ -35,16 +37,20 @@ expect "Struck-through text is removed. Nothing changes until you choose in the 
 expect-not "Reply to the coach"
 expect-disabled "Continue"
 click "Before"
+expect-checked "Before"
 screenshot "08-before"
 click "After"
+expect-checked "After"
 screenshot "08-after"
 click "Changes"
+expect-checked "Changes"
+expect-within "Note changes" in "Practice note"
 screenshot "08-change"
 click "Keep the Old One"
 expect "I’ll keep the earlier version"
 expect-disabled "Changes" index 1
 click "Make it shorter" index 2
-expect "Which version would you like to keep?" timeout 300s
+expect "Choose one:" timeout 300s
 click "Use This"
 expect "Done. I’ll use that change. Anything else?"
 expect-disabled "Changes" index 1

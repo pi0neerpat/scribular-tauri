@@ -79,6 +79,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   unmount(app);
   target.remove();
 });
@@ -94,6 +95,7 @@ it('validates intake, asks in order, and only shows formatting results in the co
   const example = 'é'.repeat(100);
   textInput(target.querySelector('textarea')!, example);
   expect(target.textContent).toContain('100 characters');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   button('Build My Style').click();
   await vi.waitFor(() => expect(rpc.coachBuild).toHaveBeenCalledWith(example, 'draft'));
   expect(target.querySelectorAll('progress')).toHaveLength(1);
@@ -106,7 +108,10 @@ it('validates intake, asks in order, and only shows formatting results in the co
   expect(target.querySelector('textarea')).toBeNull();
 
   finishReading({ ...original, spec, question });
-  await vi.waitFor(() => expect(button('No quotes')).toBeDefined());
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
+  expect(button('No quotes')).toBeDefined();
+  expect(target.querySelectorAll('[role="log"] .speaker')).toHaveLength(1);
   expect(button('Skip, use your best guess')).toBeDefined();
   textInput(reply(), '2 quotes');
   button('Send').click();
@@ -152,39 +157,41 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   button('Make it shorter').click();
   emitNote(revision);
   expect(button('Continue').disabled).toBe(true);
-  expect(target.querySelector('del')?.textContent).toContain('found a routine');
-  expect(target.querySelector('ins')?.textContent).toContain('took a break');
+  const edits = (tag: string) => [...target.querySelectorAll(tag)].map((part) => part.textContent?.trim());
+  expect(edits('del')).toEqual(['found', 'routine.']);
+  expect(edits('ins')).toEqual(['took', 'break.']);
   expect(target.querySelector('input[aria-label="Reply to the coach"]')).toBeNull();
   expect(target.querySelector('[role=group][aria-label="Choose one:"]')).not.toBeNull();
   const comparison = (name: string) => target.querySelector<HTMLInputElement>(`input[type=radio][value="${name}"]`)!;
+  const practiceText = () => [...target.querySelectorAll('.paper .note > div')].map((line) => line.textContent).join('\n');
   const status = () => target.querySelector('.practice-status')?.textContent?.trim();
   const comparisonKey = 'Struck-through text is removed. Nothing changes until you choose in the chat.';
   expect(status()).toBe(comparisonKey);
   comparison('Before').click();
   flushSync();
-  expect(target.querySelector('pre')?.textContent).toBe(before.text);
+  expect(practiceText()).toBe(before.text);
   comparison('After').click();
   flushSync();
-  expect(target.querySelector('pre')?.textContent).toBe(after.text);
+  expect(practiceText()).toBe(after.text);
   expect(status()).toBe(comparisonKey);
   comparison('Changes').click();
   flushSync();
-  expect(target.querySelector('del')?.textContent).toContain('found a routine');
+  expect(edits('del')).toEqual(['found', 'routine.']);
   button('Keep the Old One').click();
-  await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toBe(before.text));
+  await vi.waitFor(() => expect(practiceText()).toBe(before.text));
   expect(button('Continue').disabled).toBe(true);
   expect(comparison('Changes').matches(':disabled')).toBe(true);
   expect(status()).toBe('Practice session, not a real client');
   expect(target.querySelector('input[aria-label="Reply to the coach"]')).not.toBeNull();
   button('Make it shorter').click();
   emitNote(adjusted, 'I couldn’t write the practice note. Try again.');
-  expect(target.querySelector('pre')?.textContent).toBe(before.text);
+  expect(practiceText()).toBe(before.text);
 
   button('Make it shorter').click();
   emitNote(revision);
   button('Use This').click();
   await vi.waitFor(() => expect(button('Continue').disabled).toBe(false));
-  expect(target.querySelector('pre')?.textContent).toBe(after.text);
+  expect(practiceText()).toBe(after.text);
   button('Continue').click();
   flushSync();
   expect(target.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);

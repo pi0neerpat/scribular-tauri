@@ -12,7 +12,7 @@
   } = $props();
 </script>
 
-<form onsubmit={(event) => {
+<form class:dimmed={disabled && !onStop} onsubmit={(event) => {
   event.preventDefault();
   if (!disabled && !onStop && value.trim()) onSend(value.trim());
 }}>
@@ -34,7 +34,7 @@
   input { flex: 1; min-width: 0; border: 0; outline: none; padding-inline-start: 8px; background: transparent; color: var(--theme-text); }
   input:focus-visible { outline: none; }
   input::placeholder { color: var(--theme-secondary-text); }
-  input:disabled { opacity: .7; }
+  form.dimmed { opacity: .55; }
   form :global(button) { flex: none; background: var(--theme-separator); }
   form :global(.active) { background: var(--theme-accent); color: var(--theme-on-accent); }
   .stop { width: 8px; height: 8px; border-radius: 1px; background: currentColor; }

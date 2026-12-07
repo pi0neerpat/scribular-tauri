@@ -246,6 +246,7 @@ it('shared parts have no hex or rgb color literals, including icons', () => {
 it('ChatBubble labels Coach messages while showing person replies on their own', () => {
   const children = text('Try a shorter note');
   expect(render(ChatBubble, { children }).textContent).toContain('Coach');
+  expect(render(ChatBubble, { showLabel: false, children }).textContent?.trim()).toBe('Try a shorter note');
   const person = render(ChatBubble, { side: 'person', children });
   expect(person.textContent?.trim()).toBe('Try a shorter note');
   expect(person.querySelector('.person')).not.toBeNull();
@@ -278,10 +279,27 @@ it('DiffView marks duplicate lines and keeps the diff in reading order', () => {
     after: 'Data:\nKeep this.\nAdd this.\nPlan:', headings: ['Data', 'Plan'],
   });
   const diff = target.querySelector('[role="group"][aria-label="Note changes"]')!;
-  expect([...diff.children].map((row) => [row.tagName, row.textContent])).toEqual([
-    ['SPAN', 'Data:'], ['SPAN', 'Keep this.'], ['DEL', 'Keep this.'], ['INS', 'Add this.'], ['SPAN', 'Plan:'],
-  ]);
+  expect([...diff.children].map((row) => row.textContent)).toEqual(['Data:', 'Keep this.', 'KeepAdd this.', 'Plan:']);
+  expect(diff.querySelector('del')?.textContent).toBe('Keep');
+  expect(diff.querySelector('ins')?.textContent).toBe('Add');
   expect(target.querySelector('strong')?.textContent).toBe('Data:');
+});
+
+it('DiffView marks inline edits while leaving section headings and shared text plain', () => {
+  const target = render(DiffView, {
+    before: 'Data: Client felt tired after lunch. They took a walk.\nAssessment: Mood was flat.',
+    after: 'Data: Client felt better after lunch.\nAssessment: Mood was stable.\nPlan: Follow up.',
+    headings: ['Data', 'Assessment', 'Plan'],
+  });
+  const rows = target.querySelector('[aria-label="Note changes"]')!.children;
+  expect([...rows].slice(0, 2).map((row) => row.firstElementChild?.textContent)).toEqual(['Data:', 'Assessment:']);
+  expect([...rows[0].querySelectorAll('del, ins')].map((edit) => [edit.tagName, edit.textContent])).toEqual([
+    ['DEL', ' tired'], ['INS', ' better'], ['DEL', ' They took a walk.'],
+  ]);
+  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch.')).toBe(true);
+  expect(rows[1].querySelector('del')?.textContent).toBe(' flat.');
+  expect(rows[2].matches('.section')).toBe(true);
+  expect(rows[2].querySelector('ins strong')?.textContent).toBe('Plan:');
 });
 
 it('ReplyChips dispatches a reply and skip separately and supports disabled actions', () => {

@@ -175,9 +175,14 @@
     await tick();
     if (!confirmStop) stepTitle?.focus();
     if (disposed) return;
-    const pending = coachBuild(example, draft.id);
     try {
-      const built = await pending;
+      // Keep the progress cue readable when local extraction finishes almost instantly.
+      // Debug builds leave extra time for Accessibility discovery and window capture.
+      const minimumReadingMs = import.meta.env.DEV ? 4000 : 1600;
+      const [built] = await Promise.all([
+        coachBuild(example, draft.id),
+        new Promise((resolve) => setTimeout(resolve, minimumReadingMs)),
+      ]);
       if (disposed) return;
       draft = built;
       example = '';
@@ -334,6 +339,11 @@
   }
 
   let headings = $derived(draft?.spec?.sections.map((section) => section.heading) ?? []);
+
+  function startsCoachRun(index: number) {
+    const previous = messages[index - 1]?.side;
+    return previous !== 'coach' && previous !== 'description';
+  }
   let showingChanges = $derived(!!proposal && contrast === 'Changes');
 </script>
 
@@ -383,17 +393,17 @@
           <section class="conversation" aria-label="Coach conversation">
             <div class="messages" role="log" aria-live="polite" aria-label="Coach messages" bind:this={transcript}>
               <div class="thread">
-                {#each messages as message}
+                {#each messages as message, index}
                   {#if message.side === 'status'}
                     <div class="ready" role="status"><span aria-hidden="true">✓</span> {message.text}</div>
                   {:else if message.side === 'description'}
-                    <ChatBubble>I found <strong>{message.sections.length} {message.sections.length === 1 ? 'section' : 'sections'}</strong> ({message.sections.join(', ')}). I’ll use <strong>{message.length}</strong> per section and {message.voice}.</ChatBubble>
+                    <ChatBubble showLabel={startsCoachRun(index)}>I found <strong>{message.sections.length} {message.sections.length === 1 ? 'section' : 'sections'}</strong> ({message.sections.join(', ')}). I’ll use <strong>{message.length}</strong> per section and {message.voice}.</ChatBubble>
                   {:else}
-                    <ChatBubble side={message.side}>{message.text}</ChatBubble>
+                    <ChatBubble side={message.side} showLabel={startsCoachRun(index)}>{message.text}</ChatBubble>
                   {/if}
                 {/each}
                 {#if work === 'opening' || work === 'reading' || work === 'writing'}
-                  <ChatBubble>
+                  <ChatBubble showLabel={startsCoachRun(messages.length)}>
                     <div class="progress" role="status">
                       <span>{work === 'reading' ? 'Thanks. I’m reading your example note to see how it’s laid out.' : work === 'opening' ? 'Opening your style…' : 'I’m writing your practice note.'}</span>
                       <ProgressBar aria-label={work === 'reading' ? 'Reading your example' : 'Preparing your practice note'} max={3} value={attempt || undefined} />
@@ -531,11 +541,13 @@
   .privacy, .adjust-hint { display: flex; align-items: start; gap: 6px; }
   .privacy :global(svg), .adjust-hint :global(svg) { flex: none; }
   .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
+  .adjust-title:focus { outline: none; }
   .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; color: var(--theme-text); }
   .practice-note { padding: 8px; background: var(--theme-surface); border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); }
   .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
   .conversation { padding: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }
   .paper, .messages { min-height: 0; flex: 1; overflow: auto; }
+  .messages { padding-inline-end: 8px; }
   .thread { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; }
   .ready { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
   .ready span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: var(--theme-switch-on); color: var(--theme-switch-thumb); }
@@ -543,10 +555,11 @@
   .progress-detail { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
   .answers { max-height: 42%; overflow: auto; padding: 2px; }
   .conversation :global(.keep-reply) { background: var(--theme-surface); border-color: var(--theme-separator); }
-  .paper { padding: 12px; border: 1px solid var(--theme-separator); background: var(--theme-surface); border-radius: var(--radius-sheet); font-size: calc(var(--font-size-body) + 2px); line-height: 1.4; }
+  .paper { padding: 12px; border: 1px solid var(--theme-separator); background: var(--theme-surface); border-radius: var(--radius-sheet); font-size: var(--font-size-body); line-height: 1.4; }
   .paper.marked { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }
   .paper.empty { display: grid; align-items: safe center; justify-items: center; background: var(--theme-card); }
   .placeholder { width: min(100%, 270px); display: grid; gap: 16px; text-align: center; }
+  .placeholder strong { font-size: var(--font-size-body); font-weight: 500; }
   .skeleton { width: min(90%, 220px); margin-inline: auto; display: grid; gap: 5px; }
   .skeleton i { display: block; block-size: 7px; border-radius: 999px; background: var(--theme-separator); }
   .skeleton i:nth-child(1), .skeleton i:nth-child(4) { width: 34%; }
