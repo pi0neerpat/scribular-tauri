@@ -1,4 +1,4 @@
-# W3 AS1: when summaries are unsupported, the Note view offers Copy Transcript.
+# W3 AS1: unavailable notes explain unsupported hardware and load failures, and allow transcript copy.
 launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
 expect "Welcome to Scribular"
 key escape
@@ -18,15 +18,21 @@ click "Stop"
 stop-audio
 expect "Notes can't be written on this Mac." timeout 120s
 expect-not "Ask Coach to change the note"
+expect "Your transcript is ready, and you can copy it." timeout 120s
 screenshot "rec-17"
 click "Copy Transcript" timeout 60s
+click "Transcript"
 expect-clipboard-matches "Client:"
 quit
 wait-for-app-exit timeout 15s
-launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=loadFailed"
 expect "Start recording" timeout 60s
 key cmd+option+down
-expect "Notes can't be written on this Mac." timeout 30s
+expect "Notes couldn't load." timeout 30s
+expect "Try Again"
 click "Copy Transcript"
+click "Transcript"
 expect-clipboard-matches "Client:"
+click "Note style · Therapy (DORA)" index 1
+expect-disabled "Therapy (DORA)" index 2
 quit

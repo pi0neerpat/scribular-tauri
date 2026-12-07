@@ -112,7 +112,7 @@
     {@const pending = session.diarizationState === 'pending' || addingLater}
     <section bind:this={card} aria-labelledby={titleId}>
       <h2 id={titleId}>Who's who?</h2>
-      <p class="instructions">Scribular heard {speakers.length} voices. Pick who said each line so the note and transcript use the right names.</p>
+      <p class="instructions">Scribular heard {speakers.length} {speakers.length === 1 ? 'voice' : 'voices'}. Pick who said each line so the note and transcript use the right names.</p>
       {#each speakers as [id, name], i (id)}
         {@const custom = name !== 'You' && name !== 'Client'}
         {@const naming = other.includes(id) || (custom && session.diarizationState === 'confirmed')}

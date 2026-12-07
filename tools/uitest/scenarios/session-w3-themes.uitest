@@ -1,4 +1,4 @@
-# W3 AS2: reveal the same sample in Light, Dark, and a picture theme, then reopen read-only.
+# W3 AS2: show the same sample in each preset and a custom picture, then reopen read-only.
 launch
 expect "Welcome to Scribular"
 key escape
@@ -23,9 +23,28 @@ screenshot "w3-dark-note"
 
 key cmd+,
 click "Appearance"
-click "Customize…"
+press "Scribular V1" in "Theme"
+expect "Scribular V1 is always dark"
+close-window
+expect "Copy Note"
+screenshot "w3-v1-note"
+
+key cmd+,
+click "Appearance"
+press "Sage" in "Theme"
+expect-not "Scribular V1 is always dark"
+close-window
+expect "Copy Note"
+screenshot "w3-sage-note"
+
+key cmd+,
+click "Appearance"
+press "Default" in "Theme"
+press "Customize…" in "Theme"
+expect-not "Customize…"
 expect "Background picture"
-click "Dawn" in "Background picture"
+press "Dawn" in "Background picture"
+expect-slider "Brightness" above 0
 close-window
 expect "Copy Note"
 screenshot "w3-picture-note"

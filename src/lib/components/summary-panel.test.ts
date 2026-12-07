@@ -110,7 +110,10 @@ it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () =
   const state = fromStore(current);
   const onUpdate = vi.fn((next: Session) => current.set(next));
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { get session() { return state.current; }, management: true, prompts, onUpdate } });
+  const app = mount(SummaryPanel, { target, props: {
+    get session() { return state.current; }, management: true, prompts, onUpdate,
+    progress: { sessionId: session.id, state: 'summarizing', stepIndex: 2, stepCount: 2, message: 'Generating summary...' },
+  } });
   await vi.waitFor(() => expect(styleSelect(target).disabled).toBe(false));
   pick(target, 'prompt-1');
   await vi.waitFor(() => expect(api.regenerateSummary).toHaveBeenCalled());
@@ -119,10 +122,10 @@ it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () =
   expect(named(target, 'Stop')).toBeDefined();
   expect(named(target, 'Copy Note')?.disabled).toBe(true);
   expect(target.textContent).toContain('Writing your note in Style…');
-  expect(target.querySelector('progress')).not.toBeNull();
+  expect(target.querySelector('progress')?.position).toBe(0.5);
   current.set(rewritten);
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeDefined());
-  expect(target.querySelector('.undo strong')?.textContent).toBe('Style');
+  expect(target.querySelector('.undo span')?.textContent).toBe('Rewritten as Style.');
   expect(noteBox(target)!.value).toBe('rewritten');
   await app.copy();
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeUndefined());
@@ -490,8 +493,11 @@ it('keeps an existing summary visible, offers Try Again and disables rewrites wh
 it('offers Copy Transcript as the primary action when notes are unsupported', async () => {
   api.getSummaryAvailability.mockResolvedValueOnce('unsupported');
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session: { ...session, summary: '' }, management: true, prompts } });
-  await vi.waitFor(() => expect(target.textContent).toContain("Notes can't be written on this Mac."));
+  const app = mount(SummaryPanel, { target, props: {
+    session: { ...session, status: 'awaitingModel', summary: '' }, management: true, prompts,
+  } });
+  await vi.waitFor(() => expect(target.textContent).toContain("Notes can't be written on this Mac. Your transcript is ready, and you can copy it."));
+  expect(target.querySelector('progress')).toBeNull();
   expect(named(target, 'Try Again')).toBeUndefined();
   expect(named(target, 'Copy Note')).toBeUndefined();
   expect(named(target, 'Copy Transcript')?.classList.contains('primary')).toBe(true);

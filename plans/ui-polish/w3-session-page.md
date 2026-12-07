@@ -4,7 +4,7 @@ Status: approved by Patrick 2026-12-06; Date: 2026-12-06
 
 Task scope from the approved [UI polish design](../2026-11-28-ui-polish-design.md), W3. Depends on W2 (merged) and the [W1/W2 follow-up](2026-12-02-w1-w2-design-followups.md) (merged). Run in parallel with W5b (Lane C), keeping changes strictly within W3 ownership. W4 and W6 follow after W3 merges.
 
-Design references (README wins over PNG; PNG wins where README is silent): `/Users/admin/Projects/Scribular/docs/design/recording-and-session/README.md` (chosen option A) and screens `11, 12, 13, 16, 17, 21, 22` in `/Users/admin/Projects/Scribular/docs/design/recording-and-session/screens/`. Gap checklist: [recording/onboarding gap table](visual-gaps-recording-onboarding.md).
+Design references (README wins over PNG; PNG wins where README is silent): `/Users/admin/Projects/Scribular/docs/design/recording-and-session/README.md` (chosen option A) and screens `11, 12, 13, 16, 17, 21, 22` in `/Users/admin/Projects/Scribular/docs/design/recording-and-session/screens/`. The README and PNGs are tracked under `design/recording-and-session/` in `forgejo:pi0neerpat/scribular-docs.git` at `01dfc849b6e2b4eeff50f39711755bdb9d801b38`. Gap checklist: [recording/onboarding gap table](visual-gaps-recording-onboarding.md).
 
 ## Requirements
 

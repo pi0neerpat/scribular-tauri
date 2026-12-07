@@ -430,7 +430,7 @@
         {:else if session.status === 'cancelled'}
           <p>Stopped.</p>
         {/if}
-        {#if working}
+        {#if working && !unavailable}
           <section class="writing-card" aria-label="Note progress">
             <div class="writing-heading">
               <Spinner label="Processing session" />
@@ -442,7 +442,7 @@
               {/if}
             </div>
             <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
-              value={progress && progress.stepCount > 1 ? progress.stepIndex : undefined} />
+              value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
             <p class="writing-status" role="status">
               {#if session.transcript}<span class="transcribed">✓ Transcribed</span>{/if}
               {#if progress?.message}<span>{progress.message}</span>{/if}
@@ -479,7 +479,7 @@
             {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
           </aside>
         {/if}
-        {#if preview && working}<pre aria-label="Note in progress">{preview}</pre>
+        {#if preview && working && !unavailable}<pre aria-label="Note in progress">{preview}</pre>
         {:else if session.summary && !working}
           {#if writable}
             <div class="note-editor">

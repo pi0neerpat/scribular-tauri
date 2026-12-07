@@ -29,16 +29,21 @@ screenshot "rec-12"
 click "Note style · Therapy (DORA)" index 1
 click "Narrative Therapy"
 expect "Undo" timeout 400s
+expect "Rewritten as"
+expect "Narrative Therapy"
 screenshot "rec-13"
 click "Undo"
 expect-not "Undo" timeout 30s
 click "Note" index 2
-type " AS12 marker edit"
+screenshot "rec-12-edit"
+key cmd+a
+type "marker edit"
 # Leave the tab (blur saves), open the next older session, then come back.
 click "Transcript"
 key cmd+option+down
+expect "This is an example."
 key cmd+option+up
-labels
+expect-not "This is an example."
 click "Note" index 1
-expect "AS12 marker edit"
+expect "marker edit"
 quit
