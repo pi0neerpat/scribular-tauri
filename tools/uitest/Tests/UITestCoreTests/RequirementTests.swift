@@ -10,11 +10,10 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     # gate
     requires release-build # only release builds hide Developer
     requires on-device-llm
-    requires speaker-model
     launch
     quit
     """
-    #expect(try parseRequirements(script) == [.releaseBuild, .onDeviceLLM, .speakerModel])
+    #expect(try parseRequirements(script) == [.releaseBuild, .onDeviceLLM])
     #expect(try parseScript(script).map(\.command) == [.launch(keepData: false), .quit])
 }
 
@@ -63,6 +62,12 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     #expect(line.contains("UITEST_MIC_FIXTURE=1"))
     let ready = RequirementContext(appPath: debugApp, llmURL: nil, micFixtureReady: true)
     #expect(skipLine([.micFixture], context: ready) == nil)
+}
+
+@Test func speakerModelRequirementIsParsedAndNotRun() throws {
+    let script = "requires speaker-model\nlaunch\nquit"
+    #expect(try parseRequirements(script) == [.speakerModel])
+    #expect(try parseScript(script).map(\.command) == [.launch(keepData: false), .quit])
 }
 
 @Test func speakerModelRequiresVerifiedContentsInTheRunnerCache() throws {
