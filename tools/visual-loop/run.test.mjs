@@ -38,7 +38,7 @@ test('buildStylesDiff captures color, backgroundColor, borderColor, and typograp
   dir = await mkdtemp(path.join(tmpdir(), 'visual-loop-diff-'));
   await writeFile(path.join(dir, 'rec-12.preview.json'), JSON.stringify({
     sidebar: {
-      fontSize: '13px',
+      fontSize: '14px',
       fontWeight: '400',
       lineHeight: '18.2px',
       color: 'rgb(29, 29, 31)',
@@ -46,7 +46,7 @@ test('buildStylesDiff captures color, backgroundColor, borderColor, and typograp
       borderColor: 'rgb(220, 220, 224)',
       padding: '8px',
       borderRadius: '0px',
-      height: 520,
+      height: 540,
     },
   }));
   await writeFile(path.join(dir, 'rec-12.mockup.json'), JSON.stringify({
@@ -63,8 +63,29 @@ test('buildStylesDiff captures color, backgroundColor, borderColor, and typograp
     },
   }));
   const diff = buildStylesDiff([{ id: 'rec-12' }], dir);
-  const props = diff.screens['rec-12'].diffs.map((d) => d.property).sort();
-  assert.deepEqual(props, ['backgroundColor', 'borderColor', 'color']);
+  const byProp = Object.fromEntries(diff.screens['rec-12'].diffs.map((d) => [d.property, d]));
+  assert.deepEqual(Object.keys(byProp).sort(), ['backgroundColor', 'borderColor', 'color', 'fontSize', 'height']);
+  assert.equal(byProp.fontSize.design, '13px');
+  assert.equal(byProp.fontSize.actual, '14px');
+  assert.equal(byProp.height.design, '520px');
+  assert.equal(byProp.height.actual, '540px');
+});
+
+test('buildStylesDiff flags elements present on only one side', async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'visual-loop-missing-'));
+  await writeFile(path.join(dir, 'rec-12.preview.json'), JSON.stringify({
+    sidebar: { fontSize: '13px' },
+    toolbar: null,
+  }));
+  await writeFile(path.join(dir, 'rec-12.mockup.json'), JSON.stringify({
+    sidebar: null,
+    toolbar: { fontSize: '13px' },
+  }));
+  const diff = buildStylesDiff([{ id: 'rec-12' }], dir);
+  assert.deepEqual(diff.screens['rec-12'].diffs, [
+    { screen: 'rec-12', element: 'sidebar', property: 'element', design: 'missing', actual: 'present' },
+    { screen: 'rec-12', element: 'toolbar', property: 'element', design: 'present', actual: 'missing' },
+  ]);
 });
 
 test('resolveReviewPath prefers manifest-result.json review_md over stdout and fallback', async () => {

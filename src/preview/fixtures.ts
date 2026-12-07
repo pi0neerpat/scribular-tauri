@@ -4,7 +4,6 @@ import type { CoachAvailability } from '../lib/types/CoachAvailability';
 import type { PromptList } from '../lib/types/PromptList';
 import type { Session } from '../lib/types/Session';
 import type { SessionListItem } from '../lib/types/SessionListItem';
-import type { SessionProgress } from '../lib/types/SessionProgress';
 import type { SummaryAvailability } from '../lib/types/SummaryAvailability';
 import type { TranscriptSegment } from '../lib/types/TranscriptSegment';
 
@@ -28,7 +27,6 @@ export interface PreviewConfig {
   prompts: PromptList;
   sessions: Session[];
   segmentsBySession: Record<string, TranscriptSegment[]>;
-  initialProgress?: SessionProgress;
 }
 
 const VALID_SCREENS = new Set<PreviewScreenId>([
@@ -41,21 +39,42 @@ const VALID_SCREENS = new Set<PreviewScreenId>([
 
 const VALID_THEMES = new Set<PreviewThemeId>(['light', 'dark', 'v1', 'sage', 'dawn']);
 
-function todayAt(hours: number, minutes: number): number {
-  const d = new Date();
+const RealDate = Date;
+
+/** Fixed local preview clock (Nov 16, 2026 14:00) so date groups, audio retention, and timestamps are reproducible across days. */
+export const PREVIEW_EPOCH = new RealDate(2026, 10, 16, 14, 0, 0, 0).getTime();
+
+/** Freezes Date.now() and zero-arg Date() to PREVIEW_EPOCH so UI date buckets and audio retention match the fixture epoch. */
+export function installPreviewClock(epoch = PREVIEW_EPOCH): void {
+  globalThis.Date = new Proxy(RealDate, {
+    construct(target, args) {
+      return Reflect.construct(target, args.length === 0 ? [epoch] : args);
+    },
+    apply() {
+      return new RealDate(epoch).toString();
+    },
+    get(target, prop, receiver) {
+      if (prop === 'now') return () => epoch;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
+function todayAt(hours: number, minutes: number, epoch = PREVIEW_EPOCH): number {
+  const d = new RealDate(epoch);
   d.setHours(hours, minutes, 0, 0);
   return d.getTime();
 }
 
-function yesterdayAt(hours: number, minutes: number): number {
-  const d = new Date();
+function yesterdayAt(hours: number, minutes: number, epoch = PREVIEW_EPOCH): number {
+  const d = new RealDate(epoch);
   d.setDate(d.getDate() - 1);
   d.setHours(hours, minutes, 0, 0);
   return d.getTime();
 }
 
-function daysAgo(days: number): number {
-  const d = new Date();
+function daysAgo(days: number, epoch = PREVIEW_EPOCH): number {
+  const d = new RealDate(epoch);
   d.setDate(d.getDate() - days);
   d.setHours(11, 0, 0, 0);
   return d.getTime();
@@ -202,14 +221,14 @@ export function parsePreviewParams(search: string): { screen: PreviewScreenId; t
   };
 }
 
-export function buildPreviewConfig(search: string): PreviewConfig {
+export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): PreviewConfig {
   const { screen, theme } = parsePreviewParams(search);
-  const audioExpiresAt = Date.now() + 5 * 86_400_000;
+  const audioExpiresAt = epoch + 5 * 86_400_000;
   const sessions: Session[] = [
     {
       id: 'sess-main',
       title: 'Session at 10:42 AM',
-      createdAt: todayAt(10, 42),
+      createdAt: todayAt(10, 42, epoch),
       inputMode: 'micAndSystem',
       status: 'done',
       error: null,
@@ -221,7 +240,7 @@ export function buildPreviewConfig(search: string): PreviewConfig {
       speakerMap: { SPEAKER_0: 'Client', SPEAKER_1: 'You' },
       diarizationState: 'confirmed',
       summary: DAP_NOTE,
-      durationMs: 50 * 60_000,
+      durationMs: 50_000,
       timings: null,
       hasAudio: true,
       audioExpiresAt,
@@ -235,7 +254,7 @@ export function buildPreviewConfig(search: string): PreviewConfig {
     {
       id: 'sess-9am',
       title: 'Session at 9:00 AM',
-      createdAt: todayAt(9, 0),
+      createdAt: todayAt(9, 0, epoch),
       inputMode: 'mic',
       status: 'done',
       error: null,
@@ -255,13 +274,13 @@ export function buildPreviewConfig(search: string): PreviewConfig {
       previousPromptId: null,
       previousModelId: null,
       canRedo: false,
-      copiedAt: todayAt(9, 55),
+      copiedAt: todayAt(9, 55, epoch),
       isSample: false,
     },
     {
       id: 'sess-yesterday',
       title: 'Session at 3:15 PM',
-      createdAt: yesterdayAt(15, 15),
+      createdAt: yesterdayAt(15, 15, epoch),
       inputMode: 'micAndSystem',
       status: 'done',
       error: null,
@@ -281,13 +300,13 @@ export function buildPreviewConfig(search: string): PreviewConfig {
       previousPromptId: null,
       previousModelId: null,
       canRedo: false,
-      copiedAt: yesterdayAt(16, 10),
+      copiedAt: yesterdayAt(16, 10, epoch),
       isSample: false,
     },
     {
       id: 'sess-sample',
       title: 'Sample session',
-      createdAt: daysAgo(12),
+      createdAt: daysAgo(12, epoch),
       inputMode: 'mic',
       status: 'done',
       error: null,

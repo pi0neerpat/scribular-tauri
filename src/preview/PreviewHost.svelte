@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import App from '../App.svelte';
-  import { emitPreviewProgress, getPreviewConfig } from './mock-api';
+  import { getPreviewConfig } from './mock-api';
 
   type PreviewWindow = Window & { __PREVIEW_READY__?: boolean; __PREVIEW_ERROR__?: string };
   const previewWindow = window as PreviewWindow;
@@ -23,8 +23,8 @@
     await tick();
   }
 
-  // In a background/offscreen WKWebView, macOS evaluates CSS `AccentColorText` to black instead of
-  // white because the app is not key. Mirror an active macOS window's AccentColorText when unfocused.
+  // In an unfocused offscreen WKWebView, macOS resolves CSS `AccentColorText` to black.
+  // Override `--theme-on-accent` to white for preview captures (assumes white text on accent).
   function fixInactiveAccentText(): void {
     if (document.hasFocus()) return;
     const probe = document.createElement('span');
@@ -71,10 +71,6 @@
           row.click();
           await waitFor('session tabs', () => document.querySelector('article [role="tablist"]'));
 
-          if (cfg.initialProgress) {
-            emitPreviewProgress(cfg.initialProgress);
-          }
-
           if (cfg.screen === 'rec-21') {
             const audioTab = await waitFor('Audio tab', () =>
               [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')]
@@ -109,7 +105,7 @@
         previewWindow.__PREVIEW_READY__ = true;
       } catch (err) {
         previewWindow.__PREVIEW_ERROR__ = String(err);
-        previewWindow.__PREVIEW_READY__ = true;
+        previewWindow.__PREVIEW_READY__ = false;
       }
     })();
   });

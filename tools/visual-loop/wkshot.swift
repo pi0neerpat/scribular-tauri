@@ -128,11 +128,24 @@ final class Runner: NSObject, WKNavigationDelegate {
       return
     }
 
-    wv.evaluateJavaScript("Boolean(\(expr))") { [weak self] result, _ in
+    let js = "({ ready: Boolean(\(expr)), error: window.__PREVIEW_ERROR__ ? String(window.__PREVIEW_ERROR__) : '' })"
+    wv.evaluateJavaScript(js) { [weak self] result, error in
       guard let self = self, self.currentJob?.id == job.id else { return }
-      if let ready = result as? Bool, ready {
-        self.settleAndCapture(job: job)
-      } else if Date() >= deadline {
+      if let error = error {
+        self.finishJob(ok: false, width: nil, height: nil, error: "waitReadyExpr JS failed (\(expr)): \(error.localizedDescription)")
+        return
+      }
+      if let dict = result as? [String: Any] {
+        if let errStr = dict["error"] as? String, !errStr.isEmpty {
+          self.finishJob(ok: false, width: nil, height: nil, error: "Preview error: \(errStr)")
+          return
+        }
+        if let ready = dict["ready"] as? Bool, ready {
+          self.settleAndCapture(job: job)
+          return
+        }
+      }
+      if Date() >= deadline {
         self.finishJob(ok: false, width: nil, height: nil, error: "Timed out waiting for ready expression: \(expr)")
       } else {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
@@ -149,10 +162,17 @@ final class Runner: NSObject, WKNavigationDelegate {
       wv.evaluateJavaScript("window.__PREVIEW_ERROR__ || ''") { [weak self] errVal, _ in
         guard let self = self, self.currentJob?.id == job.id else { return }
         if let errStr = errVal as? String, !errStr.isEmpty {
-          fputs("[wkshot] preview warning (\(job.id)): \(errStr)\n", stderr)
+          self.finishJob(ok: false, width: nil, height: nil, error: "Preview error: \(errStr)")
+          return
         }
-        self.extractStylesIfRequested(job: job) {
+        self.extractStylesIfRequested(job: job) { styleError in
+          guard self.currentJob?.id == job.id else { return }
+          if let styleError = styleError {
+            self.finishJob(ok: false, width: nil, height: nil, error: styleError)
+            return
+          }
           self.resolveCropRect(job: job) { rect, rectError in
+            guard self.currentJob?.id == job.id else { return }
             if let rectError = rectError {
               self.finishJob(ok: false, width: nil, height: nil, error: rectError)
               return
@@ -164,15 +184,15 @@ final class Runner: NSObject, WKNavigationDelegate {
     }
   }
 
-  private func extractStylesIfRequested(job: Job, completion: @escaping () -> Void) {
+  private func extractStylesIfRequested(job: Job, completion: @escaping (String?) -> Void) {
     guard let outPath = job.outStylesJson, let wv = self.webView else {
-      completion()
+      completion(nil)
       return
     }
     let selectors = job.styleSelectors ?? [:]
     guard let selData = try? JSONSerialization.data(withJSONObject: selectors),
           let selJson = String(data: selData, encoding: .utf8) else {
-      completion()
+      completion("Failed to encode styleSelectors")
       return
     }
 
@@ -209,13 +229,23 @@ final class Runner: NSObject, WKNavigationDelegate {
     })()
     """
 
-    wv.evaluateJavaScript(js) { result, _ in
-      if let jsonText = result as? String {
-        let url = URL(fileURLWithPath: outPath)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? jsonText.write(to: url, atomically: true, encoding: .utf8)
+    wv.evaluateJavaScript(js) { result, error in
+      if let error = error {
+        completion("Style extraction JS failed: \(error.localizedDescription)")
+        return
       }
-      completion()
+      guard let jsonText = result as? String else {
+        completion("Style extraction returned non-string result")
+        return
+      }
+      let url = URL(fileURLWithPath: outPath)
+      do {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try jsonText.write(to: url, atomically: true, encoding: .utf8)
+        completion(nil)
+      } catch {
+        completion("Failed to write styles JSON (\(outPath)): \(error.localizedDescription)")
+      }
     }
   }
 
@@ -359,7 +389,9 @@ func main() {
 
   let runner = Runner(jobs: batch.jobs)
   DispatchQueue.main.async { runner.start() }
-  app.run()
+  withExtendedLifetime(runner) {
+    app.run()
+  }
 }
 
 main()

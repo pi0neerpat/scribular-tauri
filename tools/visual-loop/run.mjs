@@ -112,9 +112,20 @@ function getFreePort() {
   });
 }
 
-async function waitForHttp(url, timeoutMs = 15_000) {
+async function waitForHttp(url, { timeoutMs = 15_000, proc = null, getStderr = null, getSpawnError = null } = {}) {
   const deadline = Date.now() + timeoutMs;
+  const formatStderr = () => {
+    const text = getStderr ? getStderr().trim() : '';
+    return text ? `\n${text}` : '';
+  };
   while (Date.now() < deadline) {
+    const spawnErr = getSpawnError ? getSpawnError() : null;
+    if (spawnErr) {
+      throw new Error(`Vite preview server failed to spawn: ${spawnErr.message}${formatStderr()}`);
+    }
+    if (proc && (proc.exitCode !== null || proc.signalCode !== null)) {
+      throw new Error(`Vite preview server exited early (code=${proc.exitCode}, signal=${proc.signalCode})${formatStderr()}`);
+    }
     try {
       const res = await fetch(url);
       if (res.ok) return;
@@ -123,7 +134,7 @@ async function waitForHttp(url, timeoutMs = 15_000) {
     }
     await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`Timed out waiting for Vite preview server at ${url}`);
+  throw new Error(`Timed out waiting for Vite preview server at ${url}${formatStderr()}`);
 }
 
 export function buildPreviewQuery(baseQuery, themeOverride) {
@@ -154,7 +165,17 @@ export function buildStylesDiff(screens, stylesDir) {
     for (const role of Object.keys(PREVIEW_SELECTORS)) {
       const a = preview[role];
       const d = mockup[role];
-      if (!a || !d) continue;
+      if (!a && !d) continue;
+      if (!a || !d) {
+        diffs.push({
+          screen: screen.id,
+          element: role,
+          property: 'element',
+          design: d ? 'present' : 'missing',
+          actual: a ? 'present' : 'missing',
+        });
+        continue;
+      }
       for (const prop of DIFF_PROPS) {
         const av = normalizeCssValue(prop, a[prop]);
         const dv = normalizeCssValue(prop, d[prop]);
@@ -242,11 +263,17 @@ async function main() {
   );
 
   let viteStderr = '';
+  let viteSpawnError = null;
   vite.stderr.on('data', (chunk) => { viteStderr += String(chunk); });
+  vite.on('error', (err) => { viteSpawnError = err; });
 
   let wkReport = [];
   try {
-    await waitForHttp(`http://127.0.0.1:${port}/preview.html`);
+    await waitForHttp(`http://127.0.0.1:${port}/preview.html`, {
+      proc: vite,
+      getStderr: () => viteStderr,
+      getSpawnError: () => viteSpawnError,
+    });
 
     const jobs = [];
     for (const screen of screens) {
@@ -264,19 +291,20 @@ async function main() {
       });
       if (!args.skipMockup && screen.mockupHtml) {
         const absMockup = path.resolve(designRoot, screen.mockupHtml);
-        if (fs.existsSync(absMockup)) {
-          const fileUrl = `${pathToFileURL(absMockup).href}${screen.mockupHash || ''}`;
-          jobs.push({
-            id: `mockup:${screen.id}`,
-            url: fileUrl,
-            outPng: path.join(mockupDir, `${screen.id}.png`),
-            outStylesJson: path.join(stylesDir, `${screen.id}.mockup.json`),
-            width: vp.width,
-            height: vp.height,
-            cropSelector: '.win',
-            styleSelectors: MOCKUP_SELECTORS,
-          });
+        if (!fs.existsSync(absMockup)) {
+          throw new Error(`Missing mockupHtml for screen "${screen.id}": ${absMockup} (designRoot: ${designRoot})`);
         }
+        const fileUrl = `${pathToFileURL(absMockup).href}${screen.mockupHash || ''}`;
+        jobs.push({
+          id: `mockup:${screen.id}`,
+          url: fileUrl,
+          outPng: path.join(mockupDir, `${screen.id}.png`),
+          outStylesJson: path.join(stylesDir, `${screen.id}.mockup.json`),
+          width: vp.width,
+          height: vp.height,
+          cropSelector: '.win',
+          styleSelectors: MOCKUP_SELECTORS,
+        });
       }
     }
 
@@ -293,8 +321,12 @@ async function main() {
     wkReport = JSON.parse(shot.stdout);
     console.log(`[visual-loop] captured ${wkReport.length} views (${screens.length} screens) in ${capMs} ms`);
   } finally {
-    vite.kill('SIGTERM');
-    setTimeout(() => { if (!vite.killed) vite.kill('SIGKILL'); }, 1500).unref();
+    if (vite.exitCode === null && vite.signalCode === null) {
+      vite.kill('SIGTERM');
+      setTimeout(() => {
+        if (vite.exitCode === null && vite.signalCode === null) vite.kill('SIGKILL');
+      }, 1500).unref();
+    }
   }
 
   let stylesDiffPath = null;
@@ -321,11 +353,11 @@ async function main() {
       if (!args.skipMockup) reviewArgs.push('--design-dir', mockupDir);
       if (stylesDiffPath) reviewArgs.push('--styles-diff', stylesDiffPath);
       const rev = spawnSync(cwf, reviewArgs, { encoding: 'utf8' });
-      if (rev.status === 0) {
-        reviewPath = resolveReviewPath(args.outDir, rev.stdout);
-      } else {
-        console.warn(`[visual-loop] cwf visual-review build returned ${rev.status}: ${rev.stderr || rev.stdout}`);
+      if (rev.status !== 0) {
+        const detail = (rev.stderr || rev.stdout || rev.error?.message || '').trim();
+        throw new Error(`cwf visual-review build exited with code ${rev.status}${detail ? `: ${detail}` : ''}`);
       }
+      reviewPath = resolveReviewPath(args.outDir, rev.stdout);
     } else {
       console.log('[visual-loop] cwf visual-review not found on PATH; skipped review packet generation.');
     }

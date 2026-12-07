@@ -58,8 +58,10 @@ export type FileDrop = { type: 'over' | 'drop' | 'leave'; paths: string[]; x: nu
 
 const config: PreviewConfig = buildPreviewConfig(typeof location !== 'undefined' ? location.search : '');
 const sessions = new Map<string, Session>(config.sessions.map((s) => [s.id, structuredClone(s)]));
+const redoSnapshots = new Map<string, { summary: string; promptId: string | null; modelId: string | null }>();
 let appearanceState: Appearance = structuredClone(config.appearance);
 let promptList: PromptList = structuredClone(config.prompts);
+let nextPromptSeq = 1;
 let appSettingsState: AppSettings = {
   notifySummaryComplete: true,
   showBackgroundAnimation: false,
@@ -168,21 +170,29 @@ export const onQuitRequested = (_handler: (restartForUpdate: boolean) => void) =
 export const onWindowCloseRequested = (_handler: () => void) => noopUnlisten();
 export const onTrayStopFailed = (_handler: (message: string) => void) => noopUnlisten();
 export async function takeEncryptionNotice(): Promise<boolean> { return false; }
-export async function deleteSession(id: string): Promise<boolean> { return sessions.delete(id); }
+export async function deleteSession(id: string): Promise<boolean> {
+  redoSnapshots.delete(id);
+  return sessions.delete(id);
+}
 export async function clearAllSessions(): Promise<ClearSessionsResult | null> {
   const deleted = sessions.size;
   sessions.clear();
+  redoSnapshots.clear();
   return { deleted, skipped: 0 };
 }
 export async function undoSummary(id: string): Promise<Session> {
   const s = sessions.get(id);
   if (!s || !s.previousSummary) throw new Error('Nothing to undo');
+  redoSnapshots.set(id, { summary: s.summary, promptId: s.promptId, modelId: s.modelId });
   const next: Session = {
     ...s,
     summary: s.previousSummary,
     promptId: s.previousPromptId ?? s.promptId,
+    modelId: s.previousModelId ?? s.modelId,
     previousSummary: null,
     previousPromptId: null,
+    previousModelId: null,
+    copiedAt: null,
     canRedo: true,
   };
   sessions.set(id, next);
@@ -191,7 +201,22 @@ export async function undoSummary(id: string): Promise<Session> {
 export async function redoSummary(id: string): Promise<Session> {
   const s = sessions.get(id);
   if (!s) throw new Error('Session not found');
-  return structuredClone(s);
+  const redo = redoSnapshots.get(id);
+  if (!redo) throw new Error('Nothing to redo');
+  redoSnapshots.delete(id);
+  const next: Session = {
+    ...s,
+    previousSummary: s.summary,
+    previousPromptId: s.promptId,
+    previousModelId: s.modelId,
+    summary: redo.summary,
+    promptId: redo.promptId,
+    modelId: redo.modelId,
+    copiedAt: null,
+    canRedo: false,
+  };
+  sessions.set(id, next);
+  return structuredClone(next);
 }
 export async function markNoteCopied(id: string, _summary: string): Promise<void> {
   const s = sessions.get(id);
@@ -201,13 +226,75 @@ export async function copyText(_text: string): Promise<void> {}
 
 export async function listPrompts(): Promise<Prompt[]> { return structuredClone(promptList.prompts); }
 export async function getPromptList(): Promise<PromptList> { return structuredClone(promptList); }
-export async function createPrompt(_name: string, _text: string, _showInStyleMenu?: boolean): Promise<PromptList> { return structuredClone(promptList); }
-export async function duplicatePrompt(_id: string): Promise<PromptList> { return structuredClone(promptList); }
-export async function updatePrompt(_id: string, _name: string, _text: string, _showInStyleMenu?: boolean, _detachCoach?: boolean): Promise<PromptList> { return structuredClone(promptList); }
-export async function deletePrompt(_id: string): Promise<PromptList> { return structuredClone(promptList); }
-export async function setPromptVisibility(_id: string, _showInStyleMenu: boolean): Promise<PromptList> { return structuredClone(promptList); }
+export async function createPrompt(name: string, text: string, showInStyleMenu = true): Promise<PromptList> {
+  const created: Prompt = {
+    id: `custom-${nextPromptSeq++}`,
+    name: name.trim() || 'Untitled style',
+    description: '',
+    text,
+    isDefault: false,
+    showInStyleMenu,
+    styleSpec: null,
+  };
+  promptList = { ...promptList, prompts: [...promptList.prompts, created], createdId: null };
+  return { ...structuredClone(promptList), createdId: created.id };
+}
+export async function duplicatePrompt(id: string): Promise<PromptList> {
+  const src = promptList.prompts.find((p) => p.id === id);
+  if (!src) throw new Error(`Prompt not found: ${id}`);
+  const copy: Prompt = {
+    ...structuredClone(src),
+    id: `custom-${nextPromptSeq++}`,
+    name: `${src.name} (Copy)`,
+    isDefault: false,
+    showInStyleMenu: true,
+    styleSpec: null,
+  };
+  promptList = { ...promptList, prompts: [...promptList.prompts, copy], createdId: null };
+  return { ...structuredClone(promptList), createdId: copy.id };
+}
+export async function updatePrompt(
+  id: string,
+  name: string,
+  text: string,
+  showInStyleMenu?: boolean,
+  _detachCoach?: boolean,
+): Promise<PromptList> {
+  const idx = promptList.prompts.findIndex((p) => p.id === id);
+  if (idx === -1) throw new Error(`Prompt not found: ${id}`);
+  const existing = promptList.prompts[idx];
+  if (existing.isDefault) throw new Error('Cannot edit built-in prompt');
+  const updated: Prompt = {
+    ...existing,
+    name: name.trim() || existing.name,
+    text,
+    showInStyleMenu: showInStyleMenu ?? existing.showInStyleMenu,
+    styleSpec: text === existing.text ? existing.styleSpec : null,
+  };
+  const nextPrompts = [...promptList.prompts];
+  nextPrompts[idx] = updated;
+  promptList = { ...promptList, prompts: nextPrompts, createdId: null };
+  return structuredClone(promptList);
+}
+export async function deletePrompt(id: string): Promise<PromptList> {
+  const existing = promptList.prompts.find((p) => p.id === id);
+  if (!existing) throw new Error(`Prompt not found: ${id}`);
+  if (existing.isDefault) throw new Error('Cannot delete built-in prompt');
+  const nextPrompts = promptList.prompts.filter((p) => p.id !== id);
+  const activeId = promptList.activeId === id ? (nextPrompts[0]?.id ?? '') : promptList.activeId;
+  promptList = { ...promptList, activeId, prompts: nextPrompts, createdId: null };
+  return structuredClone(promptList);
+}
+export async function setPromptVisibility(id: string, showInStyleMenu: boolean): Promise<PromptList> {
+  const idx = promptList.prompts.findIndex((p) => p.id === id);
+  if (idx === -1) throw new Error(`Prompt not found: ${id}`);
+  const nextPrompts = [...promptList.prompts];
+  nextPrompts[idx] = { ...nextPrompts[idx], showInStyleMenu };
+  promptList = { ...promptList, prompts: nextPrompts, createdId: null };
+  return structuredClone(promptList);
+}
 export async function setActivePrompt(id: string): Promise<PromptList> {
-  promptList = { ...promptList, activeId: id };
+  promptList = { ...promptList, activeId: id, createdId: null };
   return structuredClone(promptList);
 }
 
@@ -294,8 +381,10 @@ export const onSummaryModelChanged = (_handler: (modelId: string) => void) => no
 export async function regenerateSummary(sessionId: string, promptId: string): Promise<void> {
   const s = sessions.get(sessionId);
   if (!s) return;
+  redoSnapshots.delete(sessionId);
   const previousSummary = s.summary;
   const previousPromptId = s.promptId;
+  const previousModelId = s.modelId;
   const nextSummary = promptId === 'narrative' ? NARRATIVE_NOTE : DAP_NOTE;
   sessions.set(sessionId, {
     ...s,
@@ -303,6 +392,7 @@ export async function regenerateSummary(sessionId: string, promptId: string): Pr
     summary: nextSummary,
     previousSummary,
     previousPromptId,
+    previousModelId,
     status: 'done',
     canRedo: false,
   });
