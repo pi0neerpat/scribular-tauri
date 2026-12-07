@@ -46,32 +46,47 @@ const tints: Record<Exclude<Tint, 'none'>, { light: string; dark: string }> = {
   sage: { light: '#fcfbf8', dark: '#110f0d' }, rose: { light: '#fff0f3', dark: '#38252d' },
 };
 
-function parseRgb(color: string): [number, number, number] | null {
+function parseRgb(color: string): { space: 'srgb' | 'display-p3'; channels: [number, number, number] } | null {
   const value = color.trim();
   const hex = /^#(?:([\da-f]{2})([\da-f]{2})([\da-f]{2})|([\da-f])([\da-f])([\da-f]))$/i.exec(value);
   if (hex) {
-    return hex[1]
-      ? [parseInt(hex[1], 16) / 255, parseInt(hex[2], 16) / 255, parseInt(hex[3], 16) / 255]
-      : [parseInt(hex[4], 16) / 15, parseInt(hex[5], 16) / 15, parseInt(hex[6], 16) / 15];
+    return {
+      space: 'srgb',
+      channels: hex[1]
+        ? [parseInt(hex[1], 16) / 255, parseInt(hex[2], 16) / 255, parseInt(hex[3], 16) / 255]
+        : [parseInt(hex[4], 16) / 15, parseInt(hex[5], 16) / 15, parseInt(hex[6], 16) / 15],
+    };
   }
   const rgb = /^rgba?\(\s*([\d.]+%?)[,\s]+([\d.]+%?)[,\s]+([\d.]+%?)(?:\s*[,/]\s*[\d.]+%?)?\s*\)$/i.exec(value);
   if (rgb) {
-    return [rgb[1], rgb[2], rgb[3]].map((part) => (part.endsWith('%') ? parseFloat(part) / 100 : parseFloat(part) / 255)) as [number, number, number];
+    return {
+      space: 'srgb',
+      channels: [rgb[1], rgb[2], rgb[3]].map((part) => (part.endsWith('%') ? parseFloat(part) / 100 : parseFloat(part) / 255)) as [number, number, number],
+    };
   }
-  const space = /^color\(\s*(?:srgb|display-p3)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+%?)?\s*\)$/i.exec(value);
-  if (space) return [parseFloat(space[1]), parseFloat(space[2]), parseFloat(space[3])];
+  const space = /^color\(\s*(srgb|display-p3)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+%?)?\s*\)$/i.exec(value);
+  if (space) {
+    return {
+      space: space[1].toLowerCase() as 'srgb' | 'display-p3',
+      channels: [parseFloat(space[2]), parseFloat(space[3]), parseFloat(space[4])],
+    };
+  }
   return null;
 }
 
 export function accentText(color: string): string {
-  const channels = parseRgb(color);
-  if (!channels) return '#fff';
-  const [r, g, b] = channels.map((channel) => {
+  const parsed = parseRgb(color);
+  if (!parsed) return '#fff';
+  const [r, g, b] = parsed.channels.map((channel) => {
     const clamped = Math.max(0, Math.min(1, channel));
     return clamped <= 0.04045 ? clamped / 12.92 : ((clamped + 0.055) / 1.055) ** 2.4;
   });
-  // Perceptual crossover keeps white ink on saturated macOS accents (#007aff) and black on bright ones (#ffcc00).
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? '#000' : '#fff';
+  const luminance = parsed.space === 'display-p3'
+    ? 0.22897 * r + 0.69174 * g + 0.07929 * b
+    : 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Keep white ink on saturated macOS/V1 blues; otherwise choose the higher WCAG contrast ink.
+  if (b > r && b > g && luminance <= 0.25) return '#fff';
+  return (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05) ? '#000' : '#fff';
 }
 
 export function resolveAppearance(state: Appearance, systemDark: boolean, systemAccent: string) {
@@ -103,6 +118,7 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
     separator,
     card: v1 ? '#1a1a1a' : tintSurfaces ? mixTint(3) : dark ? '#2c2c2e' : '#f5f5f7',
     onAccent: accentText(accent),
+    info: dark ? '#4da3ff' : '#005ec4',
     background: values.background,
     blur: values.blur, brightness: values.brightness, starsMotion: values.starsMotion,
   };

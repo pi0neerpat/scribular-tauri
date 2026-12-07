@@ -43,7 +43,7 @@
   --theme-separator: var(--system-separator);
   --theme-card: var(--system-card);
   --theme-on-accent: var(--system-on-accent);
-  --theme-info: #007aff;
+  --theme-info: #005ec4;
   --theme-warning: #b25b00;
   --theme-danger: #c42b22;
   --theme-switch-on: #24843e;
@@ -63,7 +63,7 @@
     --system-card: #2c2c2e;
   }
   :root, [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
-    --theme-info: #0a84ff;
+    --theme-info: #4da3ff;
     --theme-warning: #ffb340;
     --theme-danger: #ff6961;
     --theme-switch-on: #30a852;
@@ -92,8 +92,8 @@ body { margin: 0; background: Canvas; color: CanvasText; }
 }
 [data-system-dialog]:not(.theme-dialog), .theme-window :is(dialog, [role='dialog'], [role='alertdialog']):not(.theme-dialog) {
   color-scheme: var(--system-scheme);
-  background: var(--system-surface);
-  color: var(--system-text);
+  background: Canvas;
+  color: CanvasText;
   --focus-ink: Highlight;
   accent-color: auto;
 }

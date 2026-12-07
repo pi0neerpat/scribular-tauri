@@ -23,7 +23,7 @@ describe('appearance state', () => {
   });
 
   it('provides surface colors for every preset and mode', () => {
-    const keys = ['sidebar', 'page', 'pageBorder', 'secondaryText', 'heading', 'selectedBg', 'selectedBorder', 'separator', 'card', 'onAccent'] as const;
+    const keys = ['sidebar', 'page', 'pageBorder', 'secondaryText', 'heading', 'selectedBg', 'selectedBorder', 'separator', 'card', 'onAccent', 'info'] as const;
     for (const [state, dark] of [
       [defaultAppearance, false], [defaultAppearance, true],
       [{ ...defaultAppearance, selected: 'scribularV1' }, true],
@@ -33,22 +33,30 @@ describe('appearance state', () => {
       const resolved = resolveAppearance(state, dark, '#007aff');
       expect(resolved.dark).toBe(dark);
       for (const key of keys) expect(resolved[key]).toMatch(/^(?:#[\da-f]{3,6}$|rgba?\(.+\)$|color-mix\(.+\)$)/i);
-      expect(resolved.onAccent).toBe('#fff');
+      expect(resolved.onAccent).toBe(state.selected === 'sage' && dark ? '#000' : '#fff');
+      expect(resolved.info).toBe(dark ? '#4da3ff' : '#005ec4');
     }
     expect(resolveAppearance({ ...defaultAppearance, selected: 'scribularV1' }, false, '#007aff')).toMatchObject({
       sidebar: '#1a1a1a', page: '#0d0d0d', pageBorder: '#2a2a2a', secondaryText: '#999', heading: '#bfdff1',
-      selectedBg: 'rgba(5,125,205,.25)', selectedBorder: '#057dcd', onAccent: '#fff',
+      selectedBg: 'rgba(5,125,205,.25)', selectedBorder: '#057dcd', onAccent: '#fff', info: '#4da3ff',
     });
+    expect(resolveAppearance({ ...defaultAppearance, mode: 'light' }, true, '#007aff').info).toBe('#005ec4');
+    expect(resolveAppearance({ ...defaultAppearance, mode: 'dark' }, false, '#007aff').info).toBe('#4da3ff');
     expect(resolveAppearance({ ...defaultAppearance, selected: 'sage' }, false, '#007aff').sidebar).toBe('#f1efe9');
   });
 
-  it('computes high-contrast accent ink for hex, rgb, color(srgb), and fallback inputs', () => {
-    for (const darkAccent of ['#007aff', '#0a84ff', '#07f', 'rgb(0, 122, 255)', 'rgba(0, 122, 255, 1)', 'rgb(0 122 255)', 'color(srgb 0 0.4784 1)', 'color(display-p3 0 0.48 1)', '', 'AccentColor']) {
-      expect(accentText(darkAccent), darkAccent).toBe('#fff');
+  it('computes high-contrast accent ink for hex, rgb, sRGB, Display-P3, and fallback inputs', () => {
+    for (const whiteInk of ['#007aff', '#0a84ff', '#057dcd', '#af52de', '#467c63', '#07f', 'rgb(0, 122, 255)', 'rgba(0, 122, 255, 1)', 'rgb(0 122 255)', 'color(srgb 0 0.4784 1)', 'color(display-p3 0 0.48 1)', '', 'AccentColor']) {
+      expect(accentText(whiteInk), whiteInk).toBe('#fff');
     }
-    for (const brightAccent of ['#ffcc00', '#ffff00', '#ff0', 'rgb(255, 204, 0)', 'color(srgb 1 0.8 0)']) {
-      expect(accentText(brightAccent), brightAccent).toBe('#000');
+    for (const blackInk of ['#ff3b30', '#ff2d55', '#ff9500', '#ffcc00', '#34a853', '#8e8e93', '#59a682', '#ffff00', '#ff0', 'rgb(255, 204, 0)', 'color(srgb 1 0.8 0)']) {
+      expect(accentText(blackInk), blackInk).toBe('#000');
     }
+    // Display-P3 uses P3 luminance coefficients rather than sRGB ones near the WCAG crossover.
+    expect(accentText('color(srgb 0.9 0 0)')).toBe('#fff');
+    expect(accentText('color(display-p3 0.9 0 0)')).toBe('#000');
+    expect(accentText('color(srgb 0 0.54 0)')).toBe('#000');
+    expect(accentText('color(display-p3 0 0.54 0)')).toBe('#fff');
     expect(resolveAppearance(defaultAppearance, false, 'rgb(0, 122, 255)').onAccent).toBe('#fff');
     expect(resolveAppearance(defaultAppearance, false, 'color(srgb 0 0.4784 1)').onAccent).toBe('#fff');
     expect(resolveAppearance(defaultAppearance, false, 'rgb(255, 204, 0)').onAccent).toBe('#000');
@@ -140,7 +148,7 @@ it('defines system fallbacks, the type scale and a zero-specificity selection un
   const app = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
   const theme = readFileSync(new URL('../theme.css', import.meta.url), 'utf8');
   const tokens = [...app.matchAll(/style:(--theme-[\w-]+)=/g)].map(([, name]) => name);
-  expect(new Set(tokens).size).toBe(14);
+  expect(new Set(tokens).size).toBe(15);
   const root = [...theme.split('@media')[0].matchAll(/:root[^{]*\{([^}]+)\}/g)].map(([, rules]) => rules).join('\n');
   expect(root).toContain('font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;');
   expect(root).toContain('font-size: var(--font-size-body);');
@@ -157,6 +165,8 @@ it('defines system fallbacks, the type scale and a zero-specificity selection un
     expect(root).toMatch(new RegExp(`--${token}:\\s*[^;]+;`));
   }
   expect(root).toContain('--system-on-accent: #ffffff;');
+  expect(root).toContain('--theme-on-accent: var(--system-on-accent);');
+  expect(theme).toMatch(/\[data-system-dialog\]:not\(\.theme-dialog\)[^{]*\{\s*color-scheme:\s*var\(--system-scheme\);\s*background:\s*Canvas;\s*color:\s*CanvasText;/);
   expect(theme).not.toContain('AccentColorText');
   expect(theme).toMatch(/:where\([^{}]*\[aria-pressed[^{}]*\[aria-current[^{}]*\[aria-selected[^{}]*\)\s*\{\s*box-shadow: inset/);
 });
