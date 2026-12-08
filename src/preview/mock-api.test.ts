@@ -148,8 +148,31 @@ describe('session Coach preview commands', () => {
     const promptId = created.createdId!;
     await api.regenerateSummary(id, promptId);
     await api.sessionCoachAccept(id, 'combined');
+    expect(await api.sessionCoachStylePreview('combined')).not.toBeNull();
     await api.deletePrompt(promptId);
     expect(await api.sessionCoachStylePreview('combined')).toBeNull();
+  });
+
+  it('returns no preview after the accepted session is deleted', async () => {
+    const api = await import('./mock-api');
+    const id = api.getPreviewConfig().targetSessionId;
+    await api.sessionCoachAccept(id, 'combined');
+    const preview = await api.sessionCoachStylePreview('combined');
+    expect(preview).not.toBeNull();
+    await api.deleteSession(id);
+    expect(await api.sessionCoachStylePreview('combined')).toBeNull();
+    expect(await api.sessionCoachStyleSave(preview!.previewId)).toBeNull();
+  });
+
+  it('returns no preview after all sessions are cleared', async () => {
+    const api = await import('./mock-api');
+    const id = api.getPreviewConfig().targetSessionId;
+    await api.sessionCoachAccept(id, 'combined');
+    const preview = await api.sessionCoachStylePreview('combined');
+    expect(preview).not.toBeNull();
+    await api.clearAllSessions();
+    expect(await api.sessionCoachStylePreview('combined')).toBeNull();
+    expect(await api.sessionCoachStyleSave(preview!.previewId)).toBeNull();
   });
 
   it('invalidates the accepted edit after undo or a summary edit', async () => {

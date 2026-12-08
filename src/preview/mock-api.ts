@@ -182,12 +182,14 @@ export const onTrayStopFailed = (_handler: (message: string) => void) => noopUnl
 export async function takeEncryptionNotice(): Promise<boolean> { return false; }
 export async function deleteSession(id: string): Promise<boolean> {
   redoSnapshots.delete(id);
+  clearAcceptedStyleEditFor(id);
   return sessions.delete(id);
 }
 export async function clearAllSessions(): Promise<ClearSessionsResult | null> {
   const deleted = sessions.size;
   sessions.clear();
   redoSnapshots.clear();
+  clearAcceptedStyleEdit();
   return { deleted, skipped: 0 };
 }
 export async function undoSummary(id: string): Promise<Session> {
