@@ -28,7 +28,8 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 For current builds, use these scenarios in place of the historical versions:
 
 - `w7a-settings-palette.uitest` targeted the former Appearance mode control. The current scenario checks the disabled Dark radio. [w7a-settings-palette-radio.uitest](scenarios/w7a-settings-palette-radio.uitest)
-- `recording-pr3-as11-variants.uitest` matched the displayed note style. The current scenario checks the disabled rewrite button in all three variants. [recording-pr3-as11-variants-menu.uitest](scenarios/recording-pr3-as11-variants-menu.uitest)
+- `recording-pr3-as11-variants.uitest` and `recording-pr3-as11-variants-menu.uitest` use the previous session copy. Use the W3 scenarios below for current availability and lapsed-license checks.
+- For the W3 session states, run [the note and rewrite scenario](scenarios/session-w3-note.uitest), [unavailable notes](scenarios/session-w3-unavailable.uitest), [speaker naming](scenarios/session-w3-speakers.uitest), [playback and sample](scenarios/session-w3-audio.uitest), and [themes and lapsed access](scenarios/session-w3-themes.uitest). The W3 audio scenario uses the current tooltip copy and replaces `recording-pr3-as15-playhead.uitest`.
 
 ## Build and run
 
@@ -109,6 +110,8 @@ When `~/.config/scribular-uitest/isolated.env` exists (and `SCRIBULAR_UITEST_LOC
 ### Model cache
 
 `launch` points the app's `models` folder (`~/Library/Application Support/com.app.scribular.tauri/models`) at a symlink to `~/Library/Caches/scribular-uitest/models`. The first run downloads about 1.85 GB of models into it; later runs reuse it and skip the download. If app data already holds a real `models` folder from a manual run, `launch` moves its files into the cache instead of into the run folder. Files already in the cache are never overwritten or deleted; the app verifies them itself.
+
+The speaker model is optional. On a new runner, first complete a scenario without `requires speaker-model` so `launch` sets up the cache link. Then open Scribular as the runner user, go to Settings → Recording, click **Download speaker model**, and wait for **Identify speakers** to appear.
 
 Clear it with `rm -rf ~/Library/Caches/scribular-uitest` only to free disk space. Do not clear it to "fix" a failing test: a missing model means a 1.85 GB re-download, not a different result.
 
@@ -239,6 +242,7 @@ A script can declare preconditions with `requires <name>` lines before its first
 | `release-build` | The `--app` bundle (following symlinks) is not under a `debug/bundle/` directory and its executable does not contain the debug-only `SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY` marker. | `dev-controls-release` |
 | `on-device-llm` | uitest passes no `SCRIBULAR_LLM_URL` to the app. Session Coach refuses a remote LLM ("Session Coach requires the on-device model."), so in a VM with the host llama-server up these scenarios skip. Run them with `SCRIBULAR_LLM_URL=` to force on-device (slow on the VM CPU). | `session-coach-pr3-as11-literal-input`, `session-coach-pr3-as11-overlap`, `session-coach-pr3-as11-overlap-ax` |
 | `mic-fixture` | The default microphone can hear `afplay` through the speakers or an audio loopback. Play `tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a` and confirm the input meter in Sound settings moves with the speech. Once the route is verified, stop playback and run with `UITEST_MIC_FIXTURE=1`. The baseline VM's Apple Virtual Sound Device captured silence during fixture playback. | `keyboard-pr3-background-mic-long-audio` |
+| `speaker-model` | The optional speaker model in the runner user's model cache matches the app manifest's size and SHA-256. In isolated runs the check happens after cache sync. See [Model cache](#model-cache) to set up the model. | `session-w3-speakers` |
 
 To explore a screen, write a short script that navigates there and ends with `labels` and `screenshot`. Put an `expect` before `labels`: right after `launch` the web content is not loaded yet, and `labels` lists only the window and menu bar.
 

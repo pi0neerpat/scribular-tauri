@@ -263,11 +263,10 @@ struct IsolatedRunner {
     }
 
     private func syncModelCacheIfNeeded() {
-        let callerModels = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/scribular-uitest/models", isDirectory: true)
+        let callerModels = modelCacheDirectory(in: FileManager.default.homeDirectoryForCurrentUser)
         guard let entries = try? FileManager.default.contentsOfDirectory(at: callerModels, includingPropertiesForKeys: nil),
               !entries.isEmpty else { return }
-        let targetModels = targetHome.appendingPathComponent("Library/Caches/scribular-uitest/models", isDirectory: true)
+        let targetModels = modelCacheDirectory(in: targetHome)
         _ = runTool("/usr/bin/sudo", ["-n", "/bin/mkdir", "-p", targetModels.path])
         var copiedAny = false
         for entry in entries {

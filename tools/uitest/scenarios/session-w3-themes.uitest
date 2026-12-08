@@ -1,0 +1,62 @@
+# W3 AS2: show the same sample in each preset and a custom picture, then reopen read-only.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "This is an example."
+labels
+key cmd+,
+click "Appearance"
+click "Light" in "Appearance mode"
+close-window
+expect "Copy Note"
+screenshot "w3-light-note"
+
+key cmd+,
+click "Appearance"
+click "Dark" in "Appearance mode"
+close-window
+expect "Copy Note"
+screenshot "w3-dark-note"
+
+key cmd+,
+click "Appearance"
+press "Scribular V1" in "Theme"
+expect "Scribular V1 is always dark"
+close-window
+expect "Copy Note"
+screenshot "w3-v1-note"
+
+key cmd+,
+click "Appearance"
+press "Sage" in "Theme"
+expect-not "Scribular V1 is always dark"
+close-window
+expect "Copy Note"
+screenshot "w3-sage-note"
+
+key cmd+,
+click "Appearance"
+press "Default" in "Theme"
+press "Customize…" in "Theme"
+expect-not "Customize…"
+expect "Background picture"
+press "Dawn" in "Background picture"
+expect-slider "Brightness" above 0
+close-window
+expect "Copy Note"
+screenshot "w3-picture-note"
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
+expect "Licence not verified" timeout 60s
+key cmd+option+down
+expect "Your existing notes are still available."
+expect-read-only-text "Note"
+click "Copy Note"
+expect "Copied"
+screenshot "w3-lapsed-picture-note"
+quit

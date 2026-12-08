@@ -44,7 +44,7 @@ final class AppLifecycle {
             try terminateExisting()
             let home = FileManager.default.homeDirectoryForCurrentUser
             let source = home.appendingPathComponent("Library/Application Support/com.app.scribular.tauri", isDirectory: true)
-            let cache = home.appendingPathComponent("Library/Caches/scribular-uitest/models", isDirectory: true)
+            let cache = modelCacheDirectory(in: home)
             if !keepData && !dataMoved {
                 // seed the cache from a real models dir first, so 1.85 GB of models never moves into the run folder
                 if FileManager.default.fileExists(atPath: source.path) { try linkCache(source, cache) }

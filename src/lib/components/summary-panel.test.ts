@@ -6,17 +6,14 @@ import { COACH_CONTEXT, type CoachContext } from '../coach-context';
 import type { Session } from '../types/Session';
 
 const api = vi.hoisted(() => ({
-  cancelJob: vi.fn(), copyText: vi.fn(), markNoteCopied: vi.fn().mockResolvedValue(undefined), getPromptList: vi.fn(), listSummaryModels: vi.fn(),
+  cancelJob: vi.fn(), copyText: vi.fn(), markNoteCopied: vi.fn().mockResolvedValue(undefined), getPromptList: vi.fn(),
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn(), sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
   sessionCoachStylePreview: vi.fn(), sessionCoachStyleSave: vi.fn(), sessionCoachStyleDiscard: vi.fn().mockResolvedValue(undefined),
   getSummaryAvailability: vi.fn().mockResolvedValue('ready'), onSummaryAvailability: vi.fn(async () => () => {}),
   subscribeSummaryAvailability: vi.fn(async (callback: (state: string) => void, _onError: (error: unknown) => void) => { callback(await api.getSummaryAvailability()); return () => {}; }),
-  onSummaryDelta: vi.fn(), openSettings: vi.fn(), openExternalLink: vi.fn(), regenerateSummary: vi.fn(), undoSummary: vi.fn(), redoSummary: vi.fn(), updateSession: vi.fn(), getSession: vi.fn(), delta: undefined as ((d: unknown) => void) | undefined,
+  openSettings: vi.fn(), openExternalLink: vi.fn(), regenerateSummary: vi.fn(), undoSummary: vi.fn(), redoSummary: vi.fn(), updateSession: vi.fn(), getSession: vi.fn(),
 }));
-vi.mock('../api', () => ({
-  ...api,
-  onSummaryDelta: (handler: (d: unknown) => void) => { api.delta = handler; return Promise.resolve(() => {}); },
-}));
+vi.mock('../api', () => api);
 const { default: SummaryPanel } = await import('./SummaryPanel.svelte');
 const { accessState } = await import('../license');
 
@@ -29,7 +26,7 @@ const session: Session = {
 const prompts = { prompts: [{ id: 'prompt-1', name: 'Style', description: '', text: '', isDefault: false, showInStyleMenu: true, styleSpec: null }], activeId: 'prompt-1', createdId: null };
 
 afterEach(() => accessState.set(null));
-const named = (target: HTMLElement, label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent === label);
+const named = (target: HTMLElement, label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim().replace(/^✓\s*/, '') === label);
 const noteBox = (target: HTMLElement) => target.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]');
 const styleSelect = (target: HTMLElement) => target.querySelector<HTMLSelectElement>('select')!;
 function pick(target: HTMLElement, id: string) {
@@ -38,10 +35,20 @@ function pick(target: HTMLElement, id: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-it('shows Copied only after a copy in this view, never from the saved marker (R13)', () => {
-  api.listSummaryModels.mockResolvedValue([]);
+it('separates the duration, speakers, and style in the session header', () => {
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session: { ...session, copiedAt: 123 }, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { prompts, session: {
+    ...session, createdAt: Date.now(), durationMs: 60_000,
+    diarizationState: 'confirmed', speakerMap: { 'Speaker 1': 'You', 'Speaker 2': 'Client' },
+  } } });
+  flushSync();
+  expect(target.querySelector('.metadata span')?.textContent).toBe('Today · 1 min · You and Client · Style');
+  unmount(app);
+});
+
+it('shows Copied only after a copy in this view, never from the saved marker (R13)', () => {
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { session: { ...session, copiedAt: 123 }, management: true, prompts } });
   flushSync();
   expect(named(target, 'Copy Note')).toBeDefined();
   expect(named(target, 'Copied')).toBeUndefined();
@@ -50,9 +57,8 @@ it('shows Copied only after a copy in this view, never from the saved marker (R1
 
 it('keeps view and copy but blocks edits and rewrites for a lapsed licence', async () => {
   accessState.set({ kind: 'licenseLapsed' });
-  api.listSummaryModels.mockResolvedValue([]);
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   await vi.waitFor(() => expect(target.textContent).toContain('Your existing notes are still available.'));
   expect(named(target, 'Copy Note')!.disabled).toBe(false);
   expect(styleSelect(target).disabled).toBe(true);
@@ -66,11 +72,10 @@ it('keeps view and copy but blocks edits and rewrites for a lapsed licence', asy
 
 it('copies the saved summary, reports success, and rewrites when a style is picked (R12)', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
-  api.listSummaryModels.mockResolvedValue([]);
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   named(target, 'Copy Note')!.click();
   await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('saved summary'));
   await vi.waitFor(() => expect(api.markNoteCopied).toHaveBeenCalledWith('session-1', 'saved summary'));
@@ -83,12 +88,11 @@ it('copies the saved summary, reports success, and rewrites when a style is pick
 });
 
 it('saves an in-place edit on blur and before a rewrite (R12)', async () => {
-  api.listSummaryModels.mockResolvedValue([]);
   api.updateSession.mockClear().mockImplementation(async (_id: string, patch: { summary: string }) => ({ ...session, summary: patch.summary }));
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const onUpdate = vi.fn();
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [], onUpdate } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, onUpdate } });
   const box = noteBox(target)!;
   box.value = 'my edit';
   box.dispatchEvent(new Event('input', { bubbles: true }));
@@ -106,7 +110,6 @@ it('saves an in-place edit on blur and before a rewrite (R12)', async () => {
 });
 
 it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () => {
-  api.listSummaryModels.mockResolvedValue([]);
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const rewritten: Session = { ...session, summary: 'rewritten', previousSummary: 'saved summary' };
   api.undoSummary.mockClear().mockResolvedValue({ ...session, canRedo: true });
@@ -115,15 +118,27 @@ it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () =
   const state = fromStore(current);
   const onUpdate = vi.fn((next: Session) => current.set(next));
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { get session() { return state.current; }, management: true, prompts, models: [], onUpdate } });
+  const app = mount(SummaryPanel, { target, props: {
+    get session() { return state.current; }, management: true, prompts, onUpdate,
+    progress: { sessionId: session.id, state: 'summarizing', stepIndex: 2, stepCount: 2, message: 'Generating summary...' },
+  } });
   await vi.waitFor(() => expect(styleSelect(target).disabled).toBe(false));
   pick(target, 'prompt-1');
   await vi.waitFor(() => expect(api.regenerateSummary).toHaveBeenCalled());
   current.set({ ...session, status: 'summarizing' });
   flushSync();
   expect(named(target, 'Stop')).toBeDefined();
+  expect(named(target, 'Copy Note')?.disabled).toBe(true);
+  expect(target.textContent).toContain('Writing your note in Style…');
+  expect(target.querySelector('.writing-status')?.textContent?.replace(/\s+/g, ' ').trim())
+    .toBe('✓ Transcribed · Writing note · About a minute left');
+  expect(target.querySelector('.style-pill.dimmed')).not.toBeNull();
+  expect(target.querySelector('progress')?.position).toBe(0.5);
   current.set(rewritten);
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeDefined());
+  expect(target.querySelector('.undo span')?.textContent).toBe('Rewritten as Style.');
+  expect(target.querySelector('.undo > svg')).not.toBeNull();
+  expect(target.querySelector('.undo')?.nextElementSibling?.classList.contains('note-editor')).toBe(true);
   expect(noteBox(target)!.value).toBe('rewritten');
   await app.copy();
   await vi.waitFor(() => expect(named(target, 'Undo')).toBeUndefined());
@@ -133,18 +148,21 @@ it('shows Undo after a rewrite finishes and clears it on copy (R12)', async () =
 });
 
 it('opens on Note, copies the transcript without marking the note, and disables Audio without kept audio (R11, R13, R15)', async () => {
-  api.listSummaryModels.mockResolvedValue([]);
   api.markNoteCopied.mockClear();
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   flushSync();
   const tabs = [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   expect(tabs.map((t) => t.textContent)).toEqual(['Note', 'Transcript', 'Audio']);
   expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-  expect(tabs[2].disabled).toBe(true);
-  expect(tabs[2].title).toContain('No audio was kept');
+  expect(tabs[2].getAttribute('aria-disabled')).toBe('true');
+  expect(tabs[2].getAttribute('aria-describedby')).toBe(target.querySelector('[role="tooltip"]')?.id);
+  expect(target.querySelector('[role="tooltip"]')?.textContent).toBe("Audio isn't kept for this session. To keep audio for new sessions, turn on Keep audio in Settings ▸ Recording.");
+  tabs[2].click();
+  flushSync();
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
   app.showTab('transcript');
   flushSync();
   expect(target.querySelector('[role="tabpanel"]')?.getAttribute('aria-label')).toBe('Transcript');
@@ -158,13 +176,12 @@ it('opens on Note, copies the transcript without marking the note, and disables 
 });
 
 it('keeps Audio enabled while the transcript is still processing (R15)', () => {
-  api.listSummaryModels.mockResolvedValue([]);
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session: { ...session, status: 'finalizing', summary: '' }, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session: { ...session, status: 'finalizing', summary: '' }, management: true, prompts } });
   flushSync();
   const audioTab = [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')][2];
-  expect(audioTab.disabled).toBe(false);
-  expect(target.textContent).not.toContain('No audio was kept');
+  expect(audioTab.hasAttribute('aria-disabled')).toBe(false);
+  expect(target.querySelector('[role="tooltip"]')).toBeNull();
   app.showTab('audio');
   flushSync();
   expect(target.querySelector('[role="tabpanel"]')?.getAttribute('aria-label')).toBe('Audio');
@@ -177,7 +194,7 @@ it('does not mark a failed clipboard copy as copied', async () => {
   api.markNoteCopied.mockClear();
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   await app.copy();
   expect(api.markNoteCopied).not.toHaveBeenCalled();
   expect(target.textContent).toContain('clipboard denied');
@@ -198,7 +215,7 @@ it('copies the saved note while a candidate stays pending', async () => {
     open: vi.fn(), firstNoteTip: () => false, tipSaving: () => false, tipSaveFailed: () => false, dismissTip: vi.fn(), styles: () => prompts, updateStyles: vi.fn(),
   };
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] }, context: new Map([[COACH_CONTEXT, coach]]) });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts }, context: new Map([[COACH_CONTEXT, coach]]) });
   const input = target.querySelector<HTMLTextAreaElement>('#coach-request')!;
   input.value = 'Shorten Plan';
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -213,8 +230,7 @@ it('copies the saved note while a candidate stays pending', async () => {
   unmount(app);
 });
 
-it('streams a rewrite after the first summary arrives in place', async () => {
-  api.delta = undefined;
+it('keeps the progress skeleton visible while rewriting and shows the completed note in place', async () => {
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const current = writable<Session>({ ...session, status: 'awaitingModel', summary: '' });
   const state = fromStore(current);
@@ -229,31 +245,27 @@ it('streams a rewrite after the first summary arrives in place', async () => {
     expect(named(target, 'Cancel')).toBeDefined();
     expect(named(target, 'Style')?.disabled).toBe(true);
     // The completed first summary replaces the pending session without remounting the panel.
-    const delta = (sessionId: string, text: string) => api.delta?.({ sessionId, text });
-    delta(session.id, 'first pass');
     current.set(session);
     await vi.waitFor(() => expect(named(target, 'Style')?.disabled).toBe(false));
-    expect(target.querySelector('[aria-label="Note in progress"]')).toBeNull();
+    expect(target.querySelector('.skeleton')).toBeNull();
     named(target, 'Style')!.click();
     await vi.waitFor(() => expect(api.regenerateSummary).toHaveBeenCalledWith(session.id, 'prompt-1'));
     current.set({ ...session, status: 'summarizing' });
-    delta('other-session', 'unrelated delta');
-    delta(session.id, 'regeneration delta');
     flushSync();
     expect(named(target, 'Stop')).toBeDefined();
     expect(named(target, 'Copy Note')?.disabled).toBe(true);
-    expect(target.querySelector('[aria-label="Note in progress"]')?.textContent).toBe('regeneration delta');
+    expect(target.querySelector('.skeleton')).not.toBeNull();
+    expect(target.textContent).toContain('The transcript is ready now. You can start another recording while this note is written.');
     current.set({ ...session, summary: 'regenerated summary' });
     flushSync();
     expect(noteBox(target)?.value).toBe('regenerated summary');
-    expect(target.querySelector('[aria-label="Note in progress"]')).toBeNull();
+    expect(target.querySelector('.skeleton')).toBeNull();
   } finally {
     unmount(app);
   }
 });
 
 it('shows Undo after a rewrite whose job starts after regenerateSummary resolves', async () => {
-  api.delta = undefined;
   api.regenerateSummary.mockClear().mockResolvedValue(undefined);
   const current = writable<Session>({ ...session, previousSummary: null });
   const state = fromStore(current);
@@ -271,12 +283,12 @@ it('shows Undo after a rewrite whose job starts after regenerateSummary resolves
     await vi.waitFor(() => expect(named(target, 'Style')?.disabled).toBe(false));
     flushSync();
     // Status is still 'done' here: the job has not started yet.
-    expect(target.textContent).not.toContain('Note rewritten.');
+    expect(target.textContent).not.toContain('Rewritten as');
     current.set({ ...session, status: 'summarizing', previousSummary: null });
     flushSync();
     current.set({ ...session, summary: 'rewritten summary', previousSummary: session.summary });
     flushSync();
-    expect(target.textContent).toContain('Note rewritten.');
+    expect(target.textContent).toContain('Rewritten as Style.');
     expect(named(target, 'Undo')).toBeDefined();
   } finally {
     unmount(app);
@@ -284,7 +296,6 @@ it('shows Undo after a rewrite whose job starts after regenerateSummary resolves
 });
 
 function mountLive(initial: Session) {
-  api.delta = undefined;
   const current = writable<Session>(initial);
   const state = fromStore(current);
   const coach: CoachContext = {
@@ -444,32 +455,29 @@ it('does not show Undo for a manual edit saved while a rewrite is queued', async
 
 it('uses the panel copy action for menu requests', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
-  api.listSummaryModels.mockResolvedValue([]);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   await app.copy();
   expect(writeText).toHaveBeenCalledWith('saved summary');
   unmount(app);
 });
 
 it('disables Copy when both summary and transcript are empty', () => {
-  api.listSummaryModels.mockResolvedValue([]);
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: {
-    session: { ...session, summary: '', transcript: '' }, management: true, prompts, models: [],
+    session: { ...session, summary: '', transcript: '' }, management: true, prompts,
   } });
   expect([...target.querySelectorAll('button')].find((b) => b.textContent === 'Copy Note')?.disabled).toBe(true);
   unmount(app);
 });
 
 it('does not copy a transcript as a note when the saved note is empty', async () => {
-  api.listSummaryModels.mockResolvedValue([]);
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: {
-    session: { ...session, summary: '' }, management: true, prompts, models: [],
+    session: { ...session, summary: '' }, management: true, prompts,
   } });
   expect([...target.querySelectorAll('button')].find((b) => b.textContent === 'Copy Note')?.disabled).toBe(true);
   expect(writeText).not.toHaveBeenCalled();
@@ -478,11 +486,10 @@ it('does not copy a transcript as a note when the saved note is empty', async ()
 
 it('keeps an existing summary visible, offers Try Again and disables rewrites when summaries fail to load', async () => {
   api.getSummaryAvailability.mockResolvedValueOnce('loadFailed');
-  api.listSummaryModels.mockResolvedValue([]);
   api.retrySummaryModel.mockClear().mockResolvedValue(undefined);
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
-  await vi.waitFor(() => expect(target.textContent).toContain("Summaries couldn't load."));
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
+  await vi.waitFor(() => expect(target.textContent).toContain("Notes couldn't load."));
   expect(noteBox(target)?.value).toBe('saved summary');
   expect(styleSelect(target).disabled).toBe(true);
   named(target, 'Try Again')!.click();
@@ -490,13 +497,59 @@ it('keeps an existing summary visible, offers Try Again and disables rewrites wh
   unmount(app);
 });
 
-it('explains unsupported Macs without a retry', async () => {
+it('offers Copy Transcript as the primary action when notes are unsupported', async () => {
   api.getSummaryAvailability.mockResolvedValueOnce('unsupported');
-  api.listSummaryModels.mockResolvedValue([]);
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
-  await vi.waitFor(() => expect(target.textContent).toContain("Summaries aren't available on this Mac."));
+  const app = mount(SummaryPanel, { target, props: {
+    session: { ...session, status: 'awaitingModel', summary: '' }, management: true, prompts,
+  } });
+  await vi.waitFor(() => expect(target.textContent).toContain("Notes can't be written on this Mac. Your transcript is ready, and you can copy it."));
+  expect(target.textContent).toContain('Open the Transcript tab to read it, or use Copy Transcript.');
+  expect(target.querySelector('progress')).toBeNull();
   expect(named(target, 'Try Again')).toBeUndefined();
+  expect(named(target, 'Copy Note')).toBeUndefined();
+  expect(named(target, 'Copy Transcript')?.classList.contains('primary')).toBe(true);
+  expect(styleSelect(target).disabled).toBe(true);
+  unmount(app);
+});
+
+it.each([
+  ['summarizing', 'loadFailed', 'Stop', "Notes couldn't load."],
+  ['awaitingModel', 'unsupported', 'Cancel', "Notes can't be written on this Mac."],
+] as const)('replaces the %s progress card when availability changes to %s', async (status, unavailable, action, message) => {
+  let setAvailability!: (state: string) => void;
+  api.subscribeSummaryAvailability.mockImplementationOnce(async (callback) => {
+    setAvailability = callback;
+    callback('ready');
+    return () => {};
+  });
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { session: { ...session, status, summary: '' } } });
+  flushSync();
+  expect(target.querySelector('progress')).not.toBeNull();
+  expect(named(target, action)).toBeDefined();
+  setAvailability(unavailable);
+  flushSync();
+  expect(target.textContent).toContain(message);
+  expect(target.querySelector('progress')).toBeNull();
+  expect(named(target, action)).toBeUndefined();
+  setAvailability('ready');
+  flushSync();
+  api.cancelJob.mockClear().mockResolvedValue(undefined);
+  api.getSession.mockResolvedValueOnce(null);
+  named(target, action)!.click();
+  expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith(session.id);
+  await unmount(app);
+});
+
+it('formats sample note headings while preserving the exact editor value', () => {
+  const summary = 'Data:\nExample.\n\nAssessment\nSupporting detail.\n\n## Plan\nAnother example.';
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { session: { ...session, summary, isSample: true } } });
+  flushSync();
+  expect(target.querySelector('[role="note"]')?.textContent).toContain('This is an example.');
+  expect([...target.querySelectorAll('.note-text strong')].map((head) => head.textContent)).toEqual(['Data:', 'Assessment', 'Plan']);
+  expect(noteBox(target)?.value).toBe(summary);
   unmount(app);
 });
 
@@ -517,11 +570,10 @@ it('shows and retries an availability error in the normal record view', async ()
 it('copies nothing when saving an unsaved edit fails (R13)', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  api.listSummaryModels.mockResolvedValue([]);
   api.markNoteCopied.mockClear();
   api.updateSession.mockReset().mockRejectedValue('disk full');
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session, management: true, prompts } });
   flushSync();
   const box = noteBox(target)!;
   box.value = 'unsaved edit';
@@ -540,9 +592,8 @@ it('runs Undo only after an in-flight save of the draft finishes (R12)', async (
   api.updateSession.mockReset().mockImplementation((_id: string, patch: { summary: string }) =>
     new Promise((resolve) => { finishSave = () => resolve({ ...rewritten, summary: patch.summary }); }));
   api.undoSummary.mockReset().mockResolvedValue({ ...session, summary: 'older note', canRedo: true });
-  api.listSummaryModels.mockResolvedValue([]);
   const target = document.createElement('div');
-  const app = mount(SummaryPanel, { target, props: { session: rewritten, management: true, prompts, models: [] } });
+  const app = mount(SummaryPanel, { target, props: { session: rewritten, management: true, prompts } });
   const box = noteBox(target)!;
   box.value = 'typed';
   box.dispatchEvent(new Event('input', { bubbles: true }));

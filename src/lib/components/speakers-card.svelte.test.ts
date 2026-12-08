@@ -20,14 +20,21 @@ const session: Session = {
 };
 
 describe('speaker assignment card', () => {
-  it('shows speaker quotes, typed-name chips, confirm/skip actions, and cycles five colours', () => {
+  it('shows quotes and naming choices for every detected voice', () => {
     const { body } = render(SpeakersCard, { props: { session } });
     for (let i = 1; i <= 6; i++) {
       expect(body).toContain(`Speaker ${i}`);
       expect(body).toContain(`quote ${i}`);
     }
-    expect(body).toContain('Confirm speakers');
+    for (const label of ['Me', 'Client', 'Other…', 'Done']) expect(body).toContain(label);
     expect(body).toContain('Skip');
-    for (let i = 0; i < 5; i++) expect(body).toContain(`color-${i}`);
+  });
+
+  it('cycles five speaker colors in the confirmed transcript', () => {
+    const transcript = Object.values(names).map((name) => `${name}: hello`).join('\n');
+    const { body } = render(SpeakersCard, {
+      props: { session: { ...session, diarizationState: 'confirmed', transcript }, part: 'transcript' },
+    });
+    expect(body.match(/\bcolor-[0-4]\b/g)).toEqual(['color-0', 'color-1', 'color-2', 'color-3', 'color-4', 'color-0']);
   });
 });
