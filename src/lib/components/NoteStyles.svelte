@@ -397,7 +397,7 @@
   .sparkle { color: var(--theme-info); }
   .styles-page .veil { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--theme-scrim); }
   .alert-card { display: grid; gap: 7px; width: min(230px, calc(100vw - 54px)); padding: 16px; border-radius: var(--radius-sheet); background: var(--theme-surface); color: var(--theme-text); text-align: center; box-shadow: var(--shadow-sheet); }
-  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-info); color: white; }
+  .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-accent); color: var(--theme-on-accent); }
   .alert-card h3, .alert-card p { margin: 0; }
   .alert-card p { margin-bottom: 5px; color: var(--theme-secondary-text); }
 </style>
