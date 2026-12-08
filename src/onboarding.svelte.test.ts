@@ -146,6 +146,8 @@ describe('AS6 first-note tip', () => {
     await vi.waitFor(() => expect(tip()?.textContent ?? '').toContain('Want notes that look like yours?'));
     expect(calls('get_prompt_list').length).toBeGreaterThan(0);
     expect(target.querySelector('summary[aria-label^="Note style"]')).toBeNull();
+    expect(tip()?.textContent).toContain('Paste a note you like and Scribular learns its layout.');
+    expect(tip()?.textContent).not.toContain('You can also switch to another style here.');
     const coachAction = button('New Style from Example Note…', tip()!);
     expect(coachAction.getAttribute('aria-disabled')).toBe('false');
     expect(dismiss().disabled).toBe(false);

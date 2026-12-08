@@ -393,7 +393,7 @@
               <span class="tip-icon"><Sparkles size={22} /></span>
               <div>
                 <strong>Want notes that look like yours?</strong>
-                <p>Paste a note you like and Scribular learns its layout. You can also switch to another style here.</p>
+                <p>Paste a note you like and Scribular learns its layout.{prompts ? ' You can also switch to another style here.' : ''}</p>
                 <CoachEntry {availability} variant="link" onOpen={(opener) => coach.open({}, opener, coach.dismissTip)} showRetry />
                 {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
               </div>
