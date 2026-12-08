@@ -342,7 +342,9 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     await accept('A');
     expect(target.querySelector('.undo span')?.textContent).toBe('Changed with the Coach ·');
     expect(noteBox(target)?.value).toBe('accepted A');
-    expect(target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.');
+    const offerBubbles = () => [...target.querySelectorAll('[role="log"] .bubble')].map((bubble) => bubble.textContent);
+    expect(offerBubbles()).toContain('Updated this session note. Also use these changes for your Style style?');
+    expect(chat()?.querySelector('.bubble')).toBeNull();
     named(target, 'Transcript')!.click();
     flushSync();
     named(target, 'Note')!.click();
@@ -353,7 +355,8 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     expect(copy()).toBeNull();
     await app.copy();
     flushSync();
-    expect(copy()?.textContent).toContain('Update "Style" for future notes?');
+    expect(copy()?.querySelector('strong')?.textContent).toBe('Update “Style” for future notes?');
+    expect(copy()?.querySelector('p')?.textContent).toBe('These changes could be used in future notes. Built-in styles get a custom copy. This note is already copied.');
     expect(named(target, 'Undo')).toBeDefined();
     expect(writeText).toHaveBeenLastCalledWith('accepted A');
     named(copy()!, 'Just This Note')!.click();
@@ -364,6 +367,8 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     expect(copy()).toBeNull();
 
     await accept('B');
+    expect(offerBubbles().filter((text) => text === 'Updated this session note.')).toHaveLength(1);
+    expect(offerBubbles().filter((text) => text?.includes('Also use these changes'))).toHaveLength(1);
     await app.copy();
     flushSync();
     named(chat()!, 'Also use this for my Style style')!.click();

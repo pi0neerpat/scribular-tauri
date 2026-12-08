@@ -401,7 +401,8 @@
           aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span aria-hidden="true">✓ </span>Copied{:else}Copy Note{/if}</Button>
         <Popover open={stylePhase === 'offered' && copyOffer} class="copy-offer" id={copyOfferId}
           role="group" aria-label="Style offer after copying">
-          <strong>Update "{offeredStyle}" for future notes?</strong>
+          <strong>Update “{offeredStyle}” for future notes?</strong>
+          <p class="secondary copy-explanation">These changes could be used in future notes. Built-in styles get a custom copy. This note is already copied.</p>
           <div class="copy-choices">
             <Button variant="primary" onclick={reviewStyle} disabled={!canSaveStyle}>Update Style</Button>
             <Button onclick={dismissStyle}>Just This Note</Button>
@@ -422,7 +423,7 @@
 
   {#key sessionId}
     {#key active}
-      <SessionCoach {session} {availability} onUpdate={coachAccepted} beforeAccept={flushDraft} {styleOffer}
+      <SessionCoach {session} {availability} onUpdate={coachAccepted} beforeAccept={flushDraft} {styleOffer} {styleOfferPrompt}
         visible={showSessionCoach}>
         {#snippet children(conversation)}
           {@render sessionBody(conversation)}
@@ -572,10 +573,15 @@
   {/each}
 {/snippet}
 
+{#snippet styleOfferPrompt(acceptedEditId: string)}
+  {#if stylePhase === 'offered' && styleEdit?.id === acceptedEditId}
+    {' '}Also use these changes for your {styleName ? `${styleName} style` : 'style'}?
+  {/if}
+{/snippet}
+
 {#snippet styleOffer()}
   {#if stylePhase === 'offered'}
     <div class="style-offer" bind:this={chatStyleOffer} role="group" aria-label="Style offer in Coach">
-      <ChatBubble showLabel={false}>Also use these changes for your {styleName ? `${styleName} style` : 'style'}?</ChatBubble>
       <ReplyChips options={[carryStyleLabel]} primary skipFirst
         skipLabel="Just this note" onSkip={dismissStyle} onReply={reviewStyle} replyDisabled={!canSaveStyle} />
     </div>
@@ -640,9 +646,9 @@
   .copy-action { position: relative; }
   .copy-action :global(.copy-offer) { inset-inline: auto 0; max-inline-size: min(18rem, 55vw); padding: 12px; }
   .copy-action :global(.copy-offer)::before { inset-inline: auto 16px; }
+  .copy-explanation { margin-block: 4px; }
   .copy-choices, .style-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .copy-choices { margin-block-start: 8px; }
-  .style-offer { display: grid; gap: 6px; }
   .style-preview { padding: 10px; }
   .style-preview h5 { margin: 0; font-size: inherit; }
   .style-preview-actions { justify-content: flex-end; border-block-start: 1px solid var(--theme-separator); padding-block-start: 8px; }

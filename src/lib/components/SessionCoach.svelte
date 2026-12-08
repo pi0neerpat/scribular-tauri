@@ -5,18 +5,19 @@
   import type { Session } from '../types/Session';
   import { Button, ChatBubble, ChatComposer, DiffView, ReplyChips, SegmentedControl } from '../ui';
 
-  let { session, availability, onUpdate, beforeAccept, styleOffer, children, visible = true }: {
+  let { session, availability, onUpdate, beforeAccept, styleOffer, styleOfferPrompt, children, visible = true }: {
     session: Session;
     availability: CoachAvailability | null;
     beforeAccept?: () => Promise<boolean>;
     onUpdate?: (session: Session, acceptedEditId: string) => void;
     styleOffer?: Snippet;
+    styleOfferPrompt?: Snippet<[string]>;
     children?: Snippet<[Snippet]>;
     visible?: boolean;
   } = $props();
   let input = $state('');
   let requests = $state<string[]>([]);
-  let messages = $state<{ side: 'coach' | 'person'; text: string }[]>([]);
+  let messages = $state<{ side: 'coach' | 'person'; text: string; acceptedEditId?: string }[]>([]);
   let candidate = $state<{ id: string; note: string; base: string; messageIndex: number } | null>(null);
   let job = $state<string | null>(null);
   let pending = $state(false);
@@ -158,7 +159,7 @@
       }
       candidate = null;
       onUpdate?.(updated, id);
-      reply('Updated this session note.');
+      messages.push({ side: 'coach', text: 'Updated this session note.', acceptedEditId: id });
     } catch (error) {
       const text = String(error);
       reply(text);
@@ -175,7 +176,7 @@
 </script>
 
 {#snippet bubble(message: (typeof messages)[number])}
-  <ChatBubble side={message.side}>{message.text}</ChatBubble>
+  <ChatBubble side={message.side}>{message.text}{#if message.acceptedEditId}{@render styleOfferPrompt?.(message.acceptedEditId)}{/if}</ChatBubble>
 {/snippet}
 
 {#snippet preparing()}
