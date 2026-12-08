@@ -19,7 +19,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import SessionCoach from './SessionCoach.svelte';
   import SampleBanner from './SampleBanner.svelte';
-  import { Button, Callout, Card, ChatBubble, Popover, ProgressBar, ReplyChips, Sparkles, Spinner } from '../ui';
+  import { Button, Callout, Card, ChatBubble, IconButton, Popover, ProgressBar, ReplyChips, Sparkles, Spinner } from '../ui';
 
   const coach = getCoachContext();
   const availability = $derived(coach?.availability() ?? null);
@@ -74,6 +74,7 @@
   const writable = $derived(allows($accessState));
   const canSaveStyle = $derived(writable && availability?.reason === null);
   const unavailable = $derived(summaryAvailability === 'unsupported' || summaryAvailability === 'loadFailed');
+  const showTip = $derived(coach && active && tab === 'note' && !!session.summary && !session.isSample && coach.firstNoteTip(session.id));
   const dirty = $derived(draft !== savedSummary);
   const noAudio = $derived(audioUnavailable(session));
   const styleName = $derived(session.promptId && prompts
@@ -410,10 +411,30 @@
         </Popover>
       </div>
     {/if}
-    {#if prompts}
-      <div class="style-pill" class:dimmed={working || unavailable || !writable}>
-        <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
-          onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
+    {#if prompts || showTip}
+      <div class="style-pill" class:dimmed={working || unavailable || !writable} class:has-tip={showTip} class:unanchored={!prompts}>
+        {#if prompts}
+          <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
+            onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
+        {/if}
+        {#if coach && showTip}
+          <Popover open class="first-note-tip">
+            <aside class="tip" aria-label="Note style tip">
+              <span class="tip-icon"><Sparkles size={22} /></span>
+              <div>
+                <strong>Want notes that look like yours?</strong>
+                <p>Paste a note you like and Scribular learns its layout.{prompts ? ' You can also switch to another style here.' : ''}</p>
+                <CoachEntry {availability} variant="link" onOpen={(opener) => coach.open({}, opener, coach.dismissTip)} showRetry />
+                {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
+              </div>
+              <IconButton class="tip-close" aria-label="Dismiss tip" disabled={coach.tipSaving()} onclick={coach.dismissTip}>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+                  <path d="m2 2 8 8M10 2l-8 8" />
+                </svg>
+              </IconButton>
+            </aside>
+          </Popover>
+        {/if}
       </div>
     {/if}
     {#snippet newStyle()}
@@ -506,15 +527,6 @@
             </div>
           </Callout>
           {#if session.transcript}<p class="secondary">Open the Transcript tab to read it, or use Copy Transcript.</p>{/if}
-        {/if}
-        {#if coach && active && session.summary && !session.isSample && coach.firstNoteTip(session.id)}
-          <aside class="tip">
-            <strong>Want notes that look like yours?</strong>
-            <p>Give the coach an example of how you write so it can make a style for your future notes.</p>
-            <CoachEntry {availability} onOpen={(opener) => coach.open({}, opener, coach.dismissTip)} showRetry />
-            <button disabled={coach.tipSaving()} onclick={coach.dismissTip}>Dismiss tip</button>
-            {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
-          </aside>
         {/if}
         {#if undoLine && session.previousSummary}
           <div class="undo" role="status">
@@ -674,6 +686,24 @@
   .session-scroll :global(.note-unavailable button) { margin-top: 6px; }
   .info-icon { flex: none; color: var(--theme-secondary-text); }
   .undo { padding: 4px 8px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)); }
-  .tip { border: 1px solid #8885; border-radius: 6px; padding: 10px; margin-block: 8px; }
-  .tip p { margin-block: 5px; }
+  .style-pill.has-tip { position: relative; }
+  .style-pill.unanchored { display: contents; }
+  .has-tip :global(details:not([open]) > summary) { box-shadow: 0 0 0 2px var(--theme-selected-bg); }
+  .has-tip :global(details[open] ~ .first-note-tip) { display: none; }
+  .has-tip :global(.first-note-tip) {
+    inset-inline: auto 0;
+    box-sizing: border-box;
+    width: 318px;
+    padding: 12px 30px 12px 14px;
+    border-radius: var(--radius-sheet);
+  }
+  .has-tip :global(.first-note-tip::before) { inset-inline: auto 44px; }
+  .unanchored :global(.first-note-tip::before) { display: none; }
+  .tip { display: flex; gap: 10px; }
+  .tip-icon { flex: none; color: var(--theme-info); }
+  .tip strong { font-weight: var(--font-weight-headline); }
+  .tip p { margin: 3px 0 6px; color: var(--theme-secondary-text); font-size: 12px; line-height: 1.35; }
+  .tip :global(.coach-entry) { min-height: 18px; padding: 0; text-decoration: none; text-align: start; }
+  .tip :global(.coach-entry:hover:not([aria-disabled="true"])) { text-decoration: underline; }
+  .tip :global(.tip-close) { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; background: transparent; color: var(--theme-secondary-text); }
 </style>

@@ -14,6 +14,8 @@ export type PreviewScreenId =
   | 'rec-01'
   | 'rec-12'
   | 'rec-21'
+  | 'onboard-01'
+  | 'onboard-05'
   | 'nsc-01'
   | (typeof SESSION_COACH_SCREENS)[number];
 
@@ -22,6 +24,7 @@ export type PreviewThemeId = 'light' | 'dark' | 'v1' | 'sage' | 'dawn';
 export interface PreviewConfig {
   screen: PreviewScreenId;
   theme: PreviewThemeId;
+  epoch: number;
   targetSessionId: string;
   appearance: Appearance;
   access: AccessState;
@@ -37,6 +40,8 @@ const VALID_SCREENS = new Set<PreviewScreenId>([
   'rec-01',
   'rec-12',
   'rec-21',
+  'onboard-01',
+  'onboard-05',
   'nsc-01',
   ...SESSION_COACH_SCREENS,
 ]);
@@ -47,8 +52,9 @@ const RealDate = Date;
 
 /** Fixed local preview clock (Nov 16, 2026 14:00) so date groups, audio retention, and timestamps are reproducible across days. */
 export const PREVIEW_EPOCH = new RealDate(2026, 10, 16, 14, 0, 0, 0).getTime();
+const FIRST_NOTE_EPOCH = new RealDate(2026, 10, 17, 14, 0, 0, 0).getTime();
 
-/** Freezes Date.now() and zero-arg Date() to PREVIEW_EPOCH so UI date buckets and audio retention match the fixture epoch. */
+/** Freezes Date.now() and zero-arg Date() so UI date buckets and audio retention match the fixture epoch. */
 export function installPreviewClock(epoch = PREVIEW_EPOCH): void {
   globalThis.Date = new Proxy(RealDate, {
     construct(target, args) {
@@ -225,8 +231,9 @@ export function parsePreviewParams(search: string): { screen: PreviewScreenId; t
   };
 }
 
-export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): PreviewConfig {
+export function buildPreviewConfig(search: string, previewEpoch?: number): PreviewConfig {
   const { screen, theme } = parsePreviewParams(search);
+  const epoch = previewEpoch ?? (screen === 'onboard-05' ? FIRST_NOTE_EPOCH : PREVIEW_EPOCH);
   const audioExpiresAt = epoch + 7 * 86_400_000;
   const sessions: Session[] = [
     {
@@ -335,18 +342,45 @@ export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): Previ
     },
   ];
 
+  const prompts = buildPrompts();
+  if (screen === 'onboard-01' || screen === 'onboard-05') {
+    prompts.activeId = 'soap';
+    prompts.prompts.unshift({
+      id: 'soap', name: 'SOAP Note', description: '', text: '',
+      isDefault: true, showInStyleMenu: true, styleSpec: null,
+    });
+    const firstNote = sessions[0];
+    const date = new RealDate(firstNote.createdAt);
+    const weekday = date.toLocaleDateString('en-US', { weekday: 'long' });
+    const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    firstNote.title = `${weekday}, ${time}`;
+    firstNote.promptId = 'soap';
+    firstNote.durationMs = 18 * 60_000;
+    firstNote.summary = [
+      'Subjective\nReports sleeping better since starting an evening routine. Work stress remains the main concern.',
+      'Objective\nEngaged and on time. Speech normal in rate and tone.',
+      'Assessment\nProgress toward the sleep goal; stress management still developing.',
+      'Plan\nContinue the routine. Practise one boundary-setting script before next week.',
+    ].join('\n\n');
+  }
+
+  const visibleSessions = screen === 'onboard-01' ? sessions.filter((session) => session.isSample)
+    : screen === 'onboard-05' ? sessions.filter((session) => session.id === 'sess-main' || session.isSample)
+    : sessions;
+
   return {
     screen,
     theme,
-    targetSessionId: 'sess-main',
+    epoch,
+    targetSessionId: screen === 'onboard-01' ? 'sess-sample' : 'sess-main',
     appearance: appearanceForTheme(theme),
     access: { kind: 'trial', daysLeft: 12 },
     summaryAvailability: 'ready',
     coachAvailability: screen === 'sc-21'
       ? { reason: 'recording', message: "The coach isn't available while you're recording.", sessionMessage: null, retry: null }
       : { reason: null, message: null, sessionMessage: null, retry: null },
-    prompts: buildPrompts(),
-    sessions,
+    prompts,
+    sessions: visibleSessions,
     segmentsBySession: {
       'sess-main': TIMED_SEGMENTS,
     },

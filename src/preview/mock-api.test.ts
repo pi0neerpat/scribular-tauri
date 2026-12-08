@@ -25,6 +25,18 @@ describe('preview fixtures and mock-api', () => {
     expect(main.audioExpiresAt).toBe(PREVIEW_EPOCH + 7 * 86_400_000);
   });
 
+  it('sets the first-note preview clock and note to Tuesday while other previews keep their dates', () => {
+    const onboarding = buildPreviewConfig('?screen=onboard-05');
+    const note = onboarding.sessions.find((session) => session.id === onboarding.targetSessionId)!;
+    expect(note.title).toBe('Tuesday, 10:42 AM');
+    expect(note.createdAt).toBe(new Date(2026, 10, 17, 10, 42).getTime());
+    expect(new Date(onboarding.epoch).toDateString()).toBe(new Date(note.createdAt).toDateString());
+
+    const recording = buildPreviewConfig('?screen=rec-21');
+    expect(recording.epoch).toBe(PREVIEW_EPOCH);
+    expect(recording.sessions[0].createdAt).toBe(new Date(2026, 10, 16, 10, 42).getTime());
+  });
+
   it('stashes and restores undone summary in undoSummary/redoSummary and clears redo on manual edit', async () => {
     await markNoteCopied('sess-main', DAP_NOTE);
     expect((await getSession('sess-main'))?.copiedAt).not.toBeNull();

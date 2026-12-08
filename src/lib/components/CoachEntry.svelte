@@ -4,7 +4,7 @@
   import type { CoachAvailability } from '../types/CoachAvailability';
 
   let { availability, label = 'New Style from Example Note…', onOpen, showRetry = false, variant = 'pill', icon }:
-    { availability: CoachAvailability | null; label?: string; onOpen: (opener: HTMLElement) => void; showRetry?: boolean; variant?: 'pill' | 'primary'; icon?: 'plus' | 'sparkles' } = $props();
+    { availability: CoachAvailability | null; label?: string; onOpen: (opener: HTMLElement) => void; showRetry?: boolean; variant?: 'pill' | 'primary' | 'link'; icon?: 'plus' | 'sparkles' } = $props();
   const descriptionId = $props.id();
   let blocked = $derived(!availability || availability.reason !== null);
   let message = $derived(availability?.message ?? (blocked ? 'Checking whether the coach is available…' : ''));

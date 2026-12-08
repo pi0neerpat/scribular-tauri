@@ -43,6 +43,24 @@
       "designNotes": "Audio tab selected with player controls (play/pause, skip -15s/+15s, scrubber, speed) and highlighted timed transcript."
     },
     {
+      "id": "onboard-01",
+      "title": "Welcome sheet",
+      "designPng": "onboarding/screens/01-welcome.png",
+      "mockupHtml": "onboarding/mockup.html",
+      "mockupHash": "#01",
+      "previewQuery": "screen=onboard-01&theme=light",
+      "designNotes": "First-launch system sheet with three features, the default-off usage-data checkbox, and Continue, over the speech model download."
+    },
+    {
+      "id": "onboard-05",
+      "title": "First-note tip",
+      "designPng": "onboarding/screens/05-first-note.png",
+      "mockupHtml": "onboarding/mockup.html",
+      "mockupHash": "#05",
+      "previewQuery": "screen=onboard-05&theme=light",
+      "designNotes": "A one-time tip below the note-style menu, with a Coach link and a close control."
+    },
+    {
       "id": "nsc-01",
       "title": "Note Styles",
       "designPng": "note-style-coach/screens/01-note-styles.png",

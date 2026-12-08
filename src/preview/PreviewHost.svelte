@@ -117,7 +117,11 @@
           () => document.querySelector<HTMLButtonElement>(`button.session[data-session-id="${cfg.targetSessionId}"]`),
         );
 
-        if (cfg.screen === 'app-shell-01' || cfg.screen === 'rec-01') {
+        if (cfg.screen === 'onboard-01') {
+          await waitFor('welcome sheet ready', () =>
+            document.querySelector('dialog.welcome-sheet[open] .welcome-continue:not(:disabled)'));
+          await waitFor('speech model downloading', () => document.querySelector('.record-plate .progress-ring'));
+        } else if (cfg.screen === 'app-shell-01' || cfg.screen === 'rec-01') {
           await waitFor('ready record screen', () =>
             document.querySelector<HTMLButtonElement>('section.record-plate button.start-button:not(:disabled)'),
           );
@@ -161,6 +165,9 @@
           } else {
             await waitFor('note body', () => document.querySelector('article textarea[aria-label="Note"], article .note-text'));
             if (cfg.screen.startsWith('sc-')) await showSessionCoach(cfg.screen);
+            if (cfg.screen === 'onboard-05') {
+              await waitFor('first-note tip', () => document.querySelector('.first-note-tip .coach-entry[aria-disabled="false"]'));
+            }
           }
         }
 
