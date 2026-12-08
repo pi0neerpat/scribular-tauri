@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import App from '../App.svelte';
   import { getPreviewConfig } from './mock-api';
+  import type { PreviewScreenId } from './fixtures';
 
   type PreviewWindow = Window & { __PREVIEW_READY__?: boolean; __PREVIEW_ERROR__?: string };
   const previewWindow = window as PreviewWindow;
@@ -38,6 +39,70 @@
       if (win && win.style.getPropertyValue('--theme-on-accent').trim() === 'AccentColorText') {
         win.style.setProperty('--theme-on-accent', '#ffffff');
       }
+    }
+  }
+
+  async function showSessionCoach(screen: PreviewScreenId) {
+    const button = (label: string, selector = '[aria-label="Session Coach"] button') =>
+      waitFor(label, () => Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
+        .find((el) => (el.getAttribute('aria-label') ?? el.textContent?.trim()) === label && !el.disabled));
+    const composer = await waitFor('Coach input', () =>
+      document.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]'));
+    const send = async (request: string) => {
+      composer.value = request;
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      (await button('Send')).click();
+    };
+    if (screen === 'sc-15' || screen === 'sc-21') {
+      await waitFor('idle or recording composer', () =>
+        (screen === 'sc-21'
+          ? composer.disabled && composer.placeholder.startsWith('Recording in progress ·')
+          : !composer.disabled && composer.placeholder === 'Ask the Coach for a change…') || null);
+      return;
+    }
+    if (screen === 'sc-14') {
+      await send('Add a diagnosis.');
+      await waitFor('Coach reply', () =>
+        document.querySelector('[role="log"]')?.textContent?.includes('I can change length, quotes and sections.') || null);
+      return;
+    }
+    await send('Use bullet points in Assessment.');
+    await button('Use This');
+    if (screen === 'sc-16') return;
+
+    await send('Also shorten Plan.');
+    if (screen === 'sc-17' || screen === 'sc-22') {
+      const stop = await button('Stop');
+      await waitFor('superseded proposal disabled', () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Candidate note"] button')]
+          .some((el) => el.textContent?.trim() === 'Use This' && el.disabled) || null);
+      if (screen === 'sc-22') {
+        stop.click();
+        await button('Use This');
+        await waitFor('stopped confirmation', () =>
+          document.querySelector('[role="log"]')?.textContent?.includes('Stopped. Your note and earlier proposal are unchanged.') || null);
+      }
+      return;
+    }
+    await waitFor('combined proposal', () =>
+      [...document.querySelectorAll('[aria-label="Candidate note"] strong')].some((heading) => heading.textContent === 'Plan') || null);
+    if (screen === 'sc-18') return;
+    if (screen === 'sc-20') {
+      (await button('Keep the Old One')).click();
+      await waitFor('kept note reply', () =>
+        document.querySelector('[role="log"]')?.textContent?.includes('Kept your note as it was.') || null);
+      return;
+    }
+    (await button('Use This')).click();
+    await button('Also use this for my Brief DAP style');
+    await waitFor('Coach Undo', () =>
+      document.querySelector('.undo')?.textContent?.includes('Changed with the Coach ·') || null);
+    if (screen === 'sc-10') {
+      // Synthetic clicks in the offscreen WKWebView cannot write the host clipboard.
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } });
+      (await button('Copy Note', 'article .copy-action button')).click();
+      await button('Update Style', '.copy-offer button');
+      document.querySelector('.session-scroll')?.scrollTo(0, 0);
     }
   }
 
@@ -99,6 +164,7 @@
             );
           } else {
             await waitFor('note body', () => document.querySelector('article textarea[aria-label="Note"], article .note-text'));
+            if (cfg.screen.startsWith('sc-')) await showSessionCoach(cfg.screen);
             if (cfg.screen === 'onboard-05') {
               await waitFor('first-note tip', () => document.querySelector('.first-note-tip .coach-entry[aria-disabled="false"]'));
             }

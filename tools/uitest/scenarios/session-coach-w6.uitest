@@ -1,0 +1,62 @@
+# Option 3 on a fictional sample with real on-device inference.
+# The sample has no saved style. The visual-loop fixture covers the style offer and copy popover.
+requires on-device-llm
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+key cmd+option+down
+expect "This is an example."
+expect "Ask Coach to change the note"
+expect-disabled "Send"
+screenshot "sc-15"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Add a diagnosis." in "Session Coach" timeout 20s
+click "Send" in "Session Coach"
+expect "I can change length, quotes and sections."
+screenshot "sc-14"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Shorten Plan" in "Session Coach" timeout 20s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "Before" in "Candidate note"
+click "After" in "Candidate note"
+click "Changes" in "Candidate note"
+expect-within "Plan:" in "Candidate note"
+expect-not-within "Assessment:" in "Candidate note"
+screenshot "sc-16"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Use bullet points in Assessment" in "Session Coach" timeout 20s
+click "Send" in "Session Coach"
+click "Stop" in "Session Coach"
+expect "Stopped. Your note and earlier proposal are unchanged."
+screenshot "sc-22"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Also shorten Assessment" in "Session Coach" timeout 20s
+click "Send" in "Session Coach"
+expect "Updating the proposal…"
+expect-not "Updating the proposal…" timeout 400s
+expect "Use This"
+click "After" in "Candidate note"
+click "Changes" in "Candidate note"
+expect-within "Plan:" in "Candidate note"
+expect-within "Assessment:" in "Candidate note"
+screenshot "sc-18"
+click "Keep the Old One" in "Candidate note"
+expect "Kept your note as it was."
+screenshot "sc-20"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Shorten Plan" in "Session Coach" timeout 20s
+click "Send" in "Session Coach"
+click "Use This" in "Candidate note" timeout 400s
+expect "Changed with the Coach"
+expect "Updated this session note."
+click "Undo"
+expect-not "Changed with the Coach"
+quit

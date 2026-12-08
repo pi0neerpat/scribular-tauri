@@ -1,56 +1,69 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { retrySummaryModel, sessionCoachAccept, sessionCoachStart, sessionCoachStop, sessionCoachStyleDiscard } from '../api';
   import type { CoachAvailability } from '../types/CoachAvailability';
   import type { Session } from '../types/Session';
+  import { Button, ChatBubble, ChatComposer, DiffView, ReplyChips, SegmentedControl } from '../ui';
 
-  let { session, availability, onUpdate, styleOffer }: {
+  let { session, availability, onUpdate, beforeAccept, styleOffer, styleOfferPrompt, children, visible = true }: {
     session: Session;
     availability: CoachAvailability | null;
+    beforeAccept?: () => Promise<boolean>;
     onUpdate?: (session: Session, acceptedEditId: string) => void;
     styleOffer?: Snippet;
+    styleOfferPrompt?: Snippet<[string]>;
+    children?: Snippet<[Snippet]>;
+    visible?: boolean;
   } = $props();
   let input = $state('');
   let requests = $state<string[]>([]);
-  let messages = $state<{ request: string; reply?: string }[]>([]);
-  let candidate = $state<{ id: string; note: string; base: string } | null>(null);
+  let messages = $state<{ side: 'coach' | 'person'; text: string; acceptedEditId?: string }[]>([]);
+  let candidate = $state<{ id: string; note: string; base: string; messageIndex: number } | null>(null);
   let job = $state<string | null>(null);
   let pending = $state(false);
   let stopping = $state(false);
   let accepting = $state(false);
-  let notice = $state('');
-  let view = $state<'Changes' | 'Before' | 'After'>('Changes');
-  const beforeLines = $derived(session.summary.split('\n'));
-  const afterLines = $derived(candidate?.note.split('\n') ?? []);
-  const changes = $derived.by(() => {
-    const before = beforeLines, after = afterLines;
-    const lengths = Array.from({ length: before.length + 1 }, () => Array<number>(after.length + 1).fill(0));
-    for (let i = before.length - 1; i >= 0; i--)
-      for (let j = after.length - 1; j >= 0; j--)
-        lengths[i][j] = before[i] === after[j] ? lengths[i + 1][j + 1] + 1 : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
-    const rows: { kind: 'same' | 'removed' | 'added'; line: string }[] = [];
-    let i = 0, j = 0;
-    while (i < before.length || j < after.length) {
-      if (i < before.length && j < after.length && before[i] === after[j]) rows.push({ kind: 'same', line: before[i++] }), j++;
-      else if (i < before.length && (j === after.length || lengths[i + 1][j] >= lengths[i][j + 1])) rows.push({ kind: 'removed', line: before[i++] });
-      else rows.push({ kind: 'added', line: after[j++] });
-    }
-    return rows;
+  let view = $state('Changes');
+  let chatEnd = $state<HTMLDivElement>();
+  const tabs = ['Changes', 'Before', 'After'].map((label) => ({ value: label, label }));
+  const headings = $derived.by(() => {
+    const notes = [session.summary, candidate?.note ?? ''];
+    return [...new Set(notes.flatMap((note) => {
+      const lines = note.split('\n');
+      return lines.filter((line, index) => /^(?:#{1,6} +.+|\*\*.+?\*\*:?|[\p{L}][\p{L} /&’'-]{0,48}:)$/u.test(line)
+        || (!lines[index - 1]?.trim() && lines[index + 1]?.trim() && /^\p{Lu}[\p{L} /&’'-]{0,48}$/u.test(line)));
+    }))];
   });
   let unlisten: (() => void) | null = null;
   let starting: ReturnType<typeof sessionCoachStart> | null = null;
   let sequence = 0;
   const blocked = $derived(!availability || availability.reason !== null);
-  const reason = $derived(availability?.sessionMessage ?? 'Checking whether the coach is available…');
+  const reason = $derived(availability?.reason === 'recording'
+    ? "Recording in progress · The coach isn't available while you're recording."
+    : availability?.reason === 'unsupported' || availability?.reason === 'loadFailed'
+      ? 'Summaries unavailable · Coach unavailable.'
+      : availability?.sessionMessage ?? 'Checking whether the coach is available…');
+  const reasonId = $props.id();
+
+  function reply(text: string) {
+    messages.push({ side: 'coach', text });
+  }
 
   $effect(() => {
-    if (blocked && availability?.reason !== 'busy' && pending && job) void stop();
+    if (messages.length && chatEnd) {
+      const end = chatEnd;
+      void tick().then(() => end.scrollIntoView?.({ block: 'nearest' }));
+    }
+  });
+
+  $effect(() => {
+    if (blocked && availability?.reason !== 'busy' && pending) void stop();
   });
 
   $effect(() => {
     if (candidate && candidate.base !== session.summary) {
       candidate = null;
-      notice = 'The note changed. Ask for a new revision to review.';
+      untrack(() => reply('The note changed. Ask for a new revision to review.'));
     }
   });
 
@@ -62,16 +75,14 @@
     else void starting?.then(({ jobId }) => sessionCoachStop(jobId)).catch(() => {});
   });
 
-  async function send() {
-    const request = input.trim();
+  async function send(request: string) {
     if (!request || pending || stopping || accepting || blocked) return;
     const base = session.summary;
     const priorRequests = candidate ? requests : [];
     const current = ++sequence;
     pending = true;
-    notice = '';
     input = '';
-    messages = [...messages, { request }];
+    messages.push({ side: 'person', text: request });
     try {
       starting = sessionCoachStart(session.id, request, (result) => {
         if (current !== sequence || result.sessionId !== session.id || (job && job !== result.jobId)) return;
@@ -79,26 +90,32 @@
         job = null;
         unlisten?.(); unlisten = null;
         if (result.outcome.kind === 'candidate') {
-          candidate = { id: result.outcome.candidateId, note: result.outcome.note, base };
+          if (session.summary !== base) {
+            reply('The note changed. Ask for a new revision to review.');
+            return;
+          }
+          reply("Here's the change. Use it, or keep the old one?");
+          candidate = { id: result.outcome.candidateId, note: result.outcome.note, base, messageIndex: messages.length - 1 };
           view = 'Changes';
           requests = [...priorRequests, request].slice(-10);
-        } else {
-          const reply = result.outcome.message;
-          messages = messages.map((message, index) => index === messages.length - 1 ? { ...message, reply } : message);
-        }
+        } else reply(result.outcome.message);
       }, (stopped) => {
         if (current !== sequence || stopped.sessionId !== session.id || (job && job !== stopped.jobId)) return;
-        pending = false; job = null; notice = 'Stopped.';
+        pending = false; job = null; stoppedReply();
         unlisten?.(); unlisten = null;
       }, priorRequests, candidate?.id ?? null);
       const started = await starting;
       if (current === sequence && pending) { job = started.jobId; unlisten = started.unlisten; }
       else started.unlisten();
     } catch (error) {
-      if (current === sequence) { pending = false; job = null; notice = String(error); input = request; }
+      if (current === sequence) { pending = false; job = null; reply(String(error)); input = request; }
     } finally {
       starting = null;
     }
+  }
+
+  function stoppedReply() {
+    reply(candidate ? 'Stopped. Your note and earlier proposal are unchanged.' : 'Stopped. Your note is unchanged.');
   }
 
   async function stop() {
@@ -113,9 +130,9 @@
     try {
       const jobId = id ?? (await start)?.jobId;
       if (jobId) await sessionCoachStop(jobId);
-      notice = 'Stopped.';
+      stoppedReply();
     } catch (error) {
-      notice = String(error);
+      reply(String(error));
     } finally {
       stopping = false;
     }
@@ -126,7 +143,20 @@
     accepting = true;
     const { id } = candidate;
     const current = sequence;
+    messages.push({ side: 'person', text: 'Use This' });
     try {
+      const draftSaved = !beforeAccept || await beforeAccept();
+      if (current !== sequence || candidate?.id !== id) return;
+      if (!draftSaved) {
+        reply('I couldn’t save your draft, so I didn’t apply the change. Try Use This again.');
+        return;
+      }
+      if (blocked) return;
+      if (candidate.base !== session.summary) {
+        candidate = null;
+        reply('The note changed. Ask for a new revision to review.');
+        return;
+      }
       const updated = await sessionCoachAccept(session.id, id);
       if (current !== sequence) {
         void sessionCoachStyleDiscard(id).catch(() => {});
@@ -134,57 +164,86 @@
       }
       candidate = null;
       onUpdate?.(updated, id);
-      notice = 'Revision saved.';
+      messages.push({ side: 'coach', text: 'Updated this session note.', acceptedEditId: id });
     } catch (error) {
-      notice = String(error);
-      if (notice.includes('changed') || notice.includes('no longer')) candidate = null;
+      const text = String(error);
+      reply(text);
+      if (text.includes('changed') || text.includes('no longer')) candidate = null;
     } finally {
       accepting = false;
     }
   }
+  function keepOldNote() {
+    candidate = null;
+    messages.push({ side: 'person', text: 'Keep the Old One' });
+    reply('Kept your note as it was. What else would you like to change?');
+  }
 </script>
 
-<section aria-label="Session Coach">
-  <h4>Coach</h4>
-  {#each messages as message}
-    <p><strong>You:</strong> {message.request}</p>
-    {#if message.reply}<p role="status">{message.reply}</p>{/if}
-  {/each}
-  {#if candidate}
-    <section aria-label="Candidate note">
-      <nav aria-label="Compare notes">
-        {#each ['Changes', 'Before', 'After'] as tab}
-          <button aria-pressed={view === tab} onclick={() => (view = tab as typeof view)}>{tab}</button>
-        {/each}
-      </nav>
-      {#if view === 'Before'}<pre>{session.summary}</pre>
-      {:else if view === 'After'}<pre>{candidate.note}</pre>
-      {:else}
-        <div class="diff" aria-label="Note changes">
-          {#each changes as change}
-            {#if change.kind === 'removed'}<del>{change.line || ' '}</del>
-            {:else if change.kind === 'added'}<ins>{change.line || ' '}</ins>
-            {:else}<span>{change.line || ' '}</span>{/if}
-          {/each}
-        </div>
-      {/if}
-      <button disabled={pending || stopping || blocked || accepting} onclick={accept}>Use This</button>
-      <button disabled={pending || stopping || accepting} onclick={() => { candidate = null; notice = 'Kept the old note.'; }}>Keep the Old One</button>
-    </section>
+{#snippet bubble(message: (typeof messages)[number])}
+  <ChatBubble side={message.side}>{message.text}{#if message.acceptedEditId}{@render styleOfferPrompt?.(message.acceptedEditId)}{/if}</ChatBubble>
+{/snippet}
+
+{#snippet preparing()}
+  {#if pending}
+    <ChatBubble>{candidate ? 'Updating the proposal…' : 'Preparing your change…'}</ChatBubble>
   {/if}
-  {#if notice}<p role="status">{notice}</p>{/if}
-  {@render styleOffer?.()}
-  {#if blocked}<span id="coach-reason" hidden>{reason}</span>{/if}
-  {#if availability?.retry === 'tryAgain'}<button onclick={() => void retrySummaryModel().catch((error) => (notice = String(error)))}>Try Again</button>{/if}
-  <form onsubmit={(event) => { event.preventDefault(); if (pending) void stop(); else void send(); }}>
-    <label for="coach-request">Ask Coach to change the note</label>
-    <textarea id="coach-request" value={blocked ? '' : input} oninput={(event) => (input = event.currentTarget.value)}
-      disabled={blocked} placeholder={blocked ? reason : undefined} aria-describedby={blocked ? 'coach-reason' : undefined}></textarea>
-    <button disabled={stopping || accepting || (!pending && (blocked || !input.trim()))}>{pending || stopping ? 'Stop' : 'Send'}</button>
-  </form>
+{/snippet}
+
+{#snippet conversation()}
+  <div class="conversation">
+    <div class="messages" role="log" aria-label="Coach conversation">
+      {#each candidate ? messages.slice(0, candidate.messageIndex + 1) : messages as message}
+        {@render bubble(message)}
+      {/each}
+      {#if candidate}
+        <section class="candidate" aria-label="Candidate note">
+          <div class="proposal">
+            <SegmentedControl label="Compare notes" options={tabs} bind:value={view} fullWidth />
+            <div class="comparison">
+              <DiffView before={view === 'Changes' ? candidate.base : undefined}
+                after={view === 'Before' ? candidate.base : candidate.note} {headings} changesOnly />
+            </div>
+          </div>
+          {#each messages.slice(candidate.messageIndex + 1) as message}
+            {@render bubble(message)}
+          {/each}
+          {@render preparing()}
+          <ReplyChips options={['Use This']} primary skipFirst skipLabel="Keep the Old One" onSkip={keepOldNote}
+            onReply={accept} disabled={pending || stopping || accepting} replyDisabled={blocked} />
+        </section>
+      {:else}
+        {@render preparing()}
+      {/if}
+    </div>
+    {@render styleOffer?.()}
+    <div bind:this={chatEnd}></div>
+  </div>
+{/snippet}
+
+<section class="coach-layout" aria-label={visible ? 'Session Coach' : undefined}>
+  {#if children}{@render children(conversation)}
+  {:else if visible}{@render conversation()}{/if}
+  {#if visible}
+    <div class="coach-slot" class:with-retry={availability?.retry === 'tryAgain'}>
+      {#if blocked}<span id={reasonId} hidden>{reason}</span>{/if}
+      <ChatComposer bind:value={input} label="Ask Coach to change the note"
+        placeholder={blocked && !pending ? reason : 'Ask the Coach for a change…'}
+        describedBy={blocked && !pending ? reasonId : undefined} hideValue={blocked && !pending}
+        disabled={blocked || stopping || accepting} onSend={send} onStop={pending ? stop : undefined} />
+      {#if availability?.retry === 'tryAgain'}
+        <Button onclick={() => void retrySummaryModel().catch((error) => reply(String(error)))}>Try Again</Button>
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <style>
-  pre, .diff { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .diff > * { display: block; }
+  .coach-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; }
+  .coach-slot.with-retry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+  .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
+  .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block-start: 8px; }
+  .proposal { border: 1px solid var(--theme-separator); border-radius: var(--radius-card); padding: 8px; background: var(--theme-surface); }
+  .comparison { max-height: 14rem; overflow: auto; padding: 4px; font-size: var(--font-size-caption); }
 </style>

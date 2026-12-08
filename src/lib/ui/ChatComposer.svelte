@@ -1,10 +1,12 @@
 <script lang="ts">
   import IconButton from './IconButton.svelte';
 
-  let { value = $bindable(''), label, placeholder, disabled = false, maxlength, onSend, onStop }: {
+  let { value = $bindable(''), label, placeholder, describedBy, hideValue = false, disabled = false, maxlength, onSend, onStop }: {
     value?: string;
     label: string;
     placeholder?: string;
+    describedBy?: string;
+    hideValue?: boolean;
     disabled?: boolean;
     maxlength?: number;
     onSend: (text: string) => void;
@@ -12,11 +14,12 @@
   } = $props();
 </script>
 
-<form class:dimmed={disabled && !onStop} onsubmit={(event) => {
+<form class:dimmed={disabled && !onStop && !describedBy} class:unavailable={!!describedBy} onsubmit={(event) => {
   event.preventDefault();
   if (!disabled && !onStop && value.trim()) onSend(value.trim());
 }}>
-  <input bind:value aria-label={label} {placeholder} {maxlength} disabled={disabled || !!onStop} />
+  <input bind:value={() => hideValue ? '' : value, (text) => (value = text)}
+    aria-label={label} aria-describedby={describedBy} title={describedBy ? placeholder : undefined} {placeholder} {maxlength} disabled={disabled || !!onStop} />
   <IconButton class={onStop || (!disabled && value.trim()) ? 'active' : undefined}
     aria-label={onStop ? 'Stop' : 'Send'} type={onStop ? 'button' : 'submit'}
     disabled={!onStop && (disabled || !value.trim())} onclick={onStop}>
@@ -35,6 +38,8 @@
   input:focus-visible { outline: none; }
   input::placeholder { color: var(--theme-secondary-text); }
   form.dimmed { opacity: .55; }
+  form.unavailable { background: var(--theme-card); }
+  form.unavailable input, form.unavailable input::placeholder { opacity: 1; }
   form :global(button) { flex: none; background: var(--theme-separator); }
   form :global(.active) { background: var(--theme-accent); color: var(--theme-on-accent); }
   .stop { width: 8px; height: 8px; border-radius: 1px; background: currentColor; }

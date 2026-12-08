@@ -7,6 +7,8 @@ import type { SessionListItem } from '../lib/types/SessionListItem';
 import type { SummaryAvailability } from '../lib/types/SummaryAvailability';
 import type { TranscriptSegment } from '../lib/types/TranscriptSegment';
 
+const SESSION_COACH_SCREENS = ['sc-10', 'sc-14', 'sc-15', 'sc-16', 'sc-17', 'sc-18', 'sc-19', 'sc-20', 'sc-21', 'sc-22'] as const;
+
 export type PreviewScreenId =
   | 'app-shell-01'
   | 'rec-01'
@@ -14,7 +16,8 @@ export type PreviewScreenId =
   | 'rec-21'
   | 'onboard-01'
   | 'onboard-05'
-  | 'nsc-01';
+  | 'nsc-01'
+  | (typeof SESSION_COACH_SCREENS)[number];
 
 export type PreviewThemeId = 'light' | 'dark' | 'v1' | 'sage' | 'dawn';
 
@@ -40,6 +43,7 @@ const VALID_SCREENS = new Set<PreviewScreenId>([
   'onboard-01',
   'onboard-05',
   'nsc-01',
+  ...SESSION_COACH_SCREENS,
 ]);
 
 const VALID_THEMES = new Set<PreviewThemeId>(['light', 'dark', 'v1', 'sage', 'dawn']);
@@ -372,7 +376,9 @@ export function buildPreviewConfig(search: string, previewEpoch?: number): Previ
     appearance: appearanceForTheme(theme),
     access: { kind: 'trial', daysLeft: 12 },
     summaryAvailability: 'ready',
-    coachAvailability: { reason: null, message: null, sessionMessage: null, retry: null },
+    coachAvailability: screen === 'sc-21'
+      ? { reason: 'recording', message: "The coach isn't available while you're recording.", sessionMessage: null, retry: null }
+      : { reason: null, message: null, sessionMessage: null, retry: null },
     prompts,
     sessions: visibleSessions,
     segmentsBySession: {
