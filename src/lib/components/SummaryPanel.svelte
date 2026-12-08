@@ -70,6 +70,7 @@
   const writable = $derived(allows($accessState));
   const canSaveStyle = $derived(writable && availability?.reason === null);
   const unavailable = $derived(summaryAvailability === 'unsupported' || summaryAvailability === 'loadFailed');
+  const showTip = $derived(coach && active && tab === 'note' && !!session.summary && !session.isSample && coach.firstNoteTip(session.id));
   const dirty = $derived(draft !== savedSummary);
   const noAudio = $derived(audioUnavailable(session));
   const styleName = $derived(session.promptId && prompts
@@ -380,11 +381,12 @@
         {/if}
       </div>
     {/if}
-    {#if prompts}
-      {@const showTip = coach && active && tab === 'note' && !!session.summary && !session.isSample && coach.firstNoteTip(session.id)}
-      <div class="style-pill" class:dimmed={working || unavailable || !writable} class:has-tip={showTip}>
-        <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
-          onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
+    {#if prompts || showTip}
+      <div class="style-pill" class:dimmed={working || unavailable || !writable} class:has-tip={showTip} class:unanchored={!prompts}>
+        {#if prompts}
+          <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
+            onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
+        {/if}
         {#if coach && showTip}
           <Popover open class="first-note-tip">
             <aside class="tip" aria-label="Note style tip">
@@ -625,6 +627,7 @@
   .info-icon { flex: none; color: var(--theme-secondary-text); }
   .undo { padding: 4px 8px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)); }
   .style-pill.has-tip { position: relative; }
+  .style-pill.unanchored { display: contents; }
   .has-tip :global(details:not([open]) > summary) { box-shadow: 0 0 0 2px var(--theme-selected-bg); }
   .has-tip :global(details[open] ~ .first-note-tip) { display: none; }
   .has-tip :global(.first-note-tip) {
@@ -635,6 +638,7 @@
     border-radius: var(--radius-sheet);
   }
   .has-tip :global(.first-note-tip::before) { inset-inline: auto 44px; }
+  .unanchored :global(.first-note-tip::before) { display: none; }
   .tip { display: flex; gap: 10px; }
   .tip-icon { flex: none; color: var(--theme-info); }
   .tip strong { font-weight: var(--font-weight-headline); }

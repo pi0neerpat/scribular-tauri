@@ -21,6 +21,7 @@ export type PreviewThemeId = 'light' | 'dark' | 'v1' | 'sage' | 'dawn';
 export interface PreviewConfig {
   screen: PreviewScreenId;
   theme: PreviewThemeId;
+  epoch: number;
   targetSessionId: string;
   appearance: Appearance;
   access: AccessState;
@@ -47,8 +48,9 @@ const RealDate = Date;
 
 /** Fixed local preview clock (Nov 16, 2026 14:00) so date groups, audio retention, and timestamps are reproducible across days. */
 export const PREVIEW_EPOCH = new RealDate(2026, 10, 16, 14, 0, 0, 0).getTime();
+const FIRST_NOTE_EPOCH = new RealDate(2026, 10, 17, 14, 0, 0, 0).getTime();
 
-/** Freezes Date.now() and zero-arg Date() to PREVIEW_EPOCH so UI date buckets and audio retention match the fixture epoch. */
+/** Freezes Date.now() and zero-arg Date() so UI date buckets and audio retention match the fixture epoch. */
 export function installPreviewClock(epoch = PREVIEW_EPOCH): void {
   globalThis.Date = new Proxy(RealDate, {
     construct(target, args) {
@@ -225,8 +227,9 @@ export function parsePreviewParams(search: string): { screen: PreviewScreenId; t
   };
 }
 
-export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): PreviewConfig {
+export function buildPreviewConfig(search: string, previewEpoch?: number): PreviewConfig {
   const { screen, theme } = parsePreviewParams(search);
+  const epoch = previewEpoch ?? (screen === 'onboard-05' ? FIRST_NOTE_EPOCH : PREVIEW_EPOCH);
   const audioExpiresAt = epoch + 7 * 86_400_000;
   const sessions: Session[] = [
     {
@@ -343,7 +346,10 @@ export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): Previ
       isDefault: true, showInStyleMenu: true, styleSpec: null,
     });
     const firstNote = sessions[0];
-    firstNote.title = 'Tuesday, 10:42 AM';
+    const date = new RealDate(firstNote.createdAt);
+    const weekday = date.toLocaleDateString('en-US', { weekday: 'long' });
+    const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    firstNote.title = `${weekday}, ${time}`;
     firstNote.promptId = 'soap';
     firstNote.durationMs = 18 * 60_000;
     firstNote.summary = [
@@ -361,6 +367,7 @@ export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): Previ
   return {
     screen,
     theme,
+    epoch,
     targetSessionId: screen === 'onboard-01' ? 'sess-sample' : 'sess-main',
     appearance: appearanceForTheme(theme),
     access: { kind: 'trial', daysLeft: 12 },

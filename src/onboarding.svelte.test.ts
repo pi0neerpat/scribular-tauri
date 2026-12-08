@@ -135,6 +135,31 @@ describe('AS6 first-note tip', () => {
       .some((el) => ('value' in el ? el.value : el.textContent) === summary)).toBe(true));
   }
 
+  it.each(['dismiss', 'open coach'])('can %s when the note style list fails to load', async (action) => {
+    completed = true;
+    snapshot = Promise.resolve([speech('ready')]);
+    firstNoteId = realNote.id;
+    fail = 'get_prompt_list';
+    launch();
+    await openSession(realNote.id, realNote.summary);
+
+    await vi.waitFor(() => expect(tip()?.textContent ?? '').toContain('Want notes that look like yours?'));
+    expect(calls('get_prompt_list').length).toBeGreaterThan(0);
+    expect(target.querySelector('summary[aria-label^="Note style"]')).toBeNull();
+    const coachAction = button('New Style from Example Note…', tip()!);
+    expect(coachAction.getAttribute('aria-disabled')).toBe('false');
+    expect(dismiss().disabled).toBe(false);
+
+    if (action === 'dismiss') {
+      dismiss().click();
+    } else {
+      coachAction.click();
+      await vi.waitFor(() => expect(dialog()?.querySelector('[aria-current="step"]')?.textContent).toBe('Your example note'));
+    }
+    await vi.waitFor(() => expect(tip()).toBeNull());
+    expect(tipDismissed).toBe(true);
+  });
+
   it.each(['dismiss', 'open coach'])('persists after %s and relaunch', async (action) => {
     completed = true;
     snapshot = Promise.resolve([speech('ready')]);
