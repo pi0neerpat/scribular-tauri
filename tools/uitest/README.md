@@ -200,6 +200,8 @@ When several elements have the same label, an unindexed `click` can use the sole
 | `expect-checked "Show summarization complete alert"` | Wait for the named checkbox to be checked and enabled. Accepts a step timeout. |
 | `expect-unchecked "Enable background shortcut"` | Wait for the named checkbox to be unchecked and enabled. Accepts a step timeout. |
 
+`expect-checked` also waits for an enabled radio button to be selected, such as `expect-checked "Changes"`.
+
 `timeout 30s` also applies to `pick-call-app`, `expect-frontmost`, and `expect-active-app`. Both focus checks take a quoted bundle identifier. With the **Choose a call app** dialog open, `pick-app` uses the same selection behavior as `pick-call-app`.
 
 For Scribular's native picture picker, wait for `Cancel`, press `key /` to open Go to Folder, and use `paste-file-path`. Press Return once to select the file in the panel, then again to open it. See `scenarios/theme-pr3-as11-picture-import.uitest`.

@@ -58,11 +58,15 @@ final class AXDriver: Driver {
             guard attribute(element, kAXEnabledAttribute) as? Bool == false else { throw .retryable("enabled") }
             return nil
         case .expectChecked(let label):
-            let element = try resolve(label, index: nil, within: nil)
-            guard attribute(element, kAXRoleAttribute) as? String == kAXCheckBoxRole,
+            let controls = try scopedMatches(label, within: nil).filter {
+                let role = attribute($0, kAXRoleAttribute) as? String
+                return role == kAXCheckBoxRole || role == kAXRadioButtonRole
+            }
+            guard controls.count <= 1 else { throw .fatal("ambiguous: \(controls.count) checkboxes or radio buttons for \"\(label)\"") }
+            guard let element = controls.first,
                   attribute(element, kAXEnabledAttribute) as? Bool == true,
                   (attribute(element, kAXValueAttribute) as? NSNumber)?.boolValue == true else {
-                throw .retryable("\"\(label)\" is not an enabled, checked checkbox")
+                throw .retryable("\"\(label)\" is not an enabled, checked checkbox or radio button")
             }
             return nil
         case .expectUnchecked(let label):

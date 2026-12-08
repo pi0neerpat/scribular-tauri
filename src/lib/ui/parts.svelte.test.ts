@@ -3,7 +3,7 @@
 import { createRawSnippet, flushSync, mount, unmount, type Component } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  Alert, Badge, Button, Callout, Card, FormRow, IconButton, KeyCap, LevelMeter, Menu, Popover,
+  Alert, Badge, Button, Callout, Card, ChatBubble, ChatComposer, DiffView, ReplyBar, ReplyChips, FormRow, IconButton, KeyCap, LevelMeter, Menu, Popover,
   ProgressBar, RecorderField, Ring, SearchField, SectionHeader, SectionLabel, SegmentedControl,
   Sheet, SidebarRow, Spinner, Switch, Toolbar,
   Gear, Paintbrush, Mic, Keyboard, LicenseCard, RecordDot, Doc, Search, ChevronDown, Ellipsis,
@@ -240,4 +240,83 @@ it('shared parts have no hex or rgb color literals, including icons', () => {
   for (const [path, source] of Object.entries(sources)) {
     expect(source, path).not.toMatch(/#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b|\brgba?\s*\(/i);
   }
+});
+
+
+it('ChatBubble labels Coach messages while showing person replies on their own', () => {
+  const children = text('Try a shorter note');
+  expect(render(ChatBubble, { children }).textContent).toContain('Coach');
+  expect(render(ChatBubble, { showLabel: false, children }).textContent?.trim()).toBe('Try a shorter note');
+  const person = render(ChatBubble, { side: 'person', children });
+  expect(person.textContent?.trim()).toBe('Try a shorter note');
+  expect(person.querySelector('.person')).not.toBeNull();
+});
+
+it('ChatComposer sends a nonempty reply or exposes a separate stop action', () => {
+  const onSend = vi.fn();
+  const composer = render(ChatComposer, { label: 'Reply', onSend });
+  const send = composer.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  expect(send.disabled).toBe(true);
+  const input = composer.querySelector<HTMLInputElement>('input[aria-label="Reply"]')!;
+  input.value = '  Shorter  ';
+  input.dispatchEvent(new Event('input'));
+  flushSync();
+  expect(send.disabled).toBe(false);
+  send.click();
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('Shorter');
+
+  const onStop = vi.fn();
+  const working = render(ChatComposer, { label: 'Reply', onSend, onStop, value: 'Shorter', disabled: true });
+  expect(working.querySelector('input:disabled')).not.toBeNull();
+  working.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!.click();
+  expect(onStop).toHaveBeenCalledOnce();
+  expect(onSend).toHaveBeenCalledTimes(1);
+});
+
+it('DiffView marks duplicate lines and keeps the diff in reading order', () => {
+  const target = render(DiffView, {
+    before: 'Data:\nKeep this.\nKeep this.\nPlan:',
+    after: 'Data:\nKeep this.\nAdd this.\nPlan:', headings: ['Data', 'Plan'],
+  });
+  const diff = target.querySelector('[role="group"][aria-label="Note changes"]')!;
+  expect([...diff.children].map((row) => row.textContent)).toEqual(['Data:', 'Keep this.', 'KeepAdd this.', 'Plan:']);
+  expect(diff.querySelector('del')?.textContent).toBe('Keep');
+  expect(diff.querySelector('ins')?.textContent).toBe('Add');
+  expect(target.querySelector('strong')?.textContent).toBe('Data:');
+});
+
+it('DiffView marks inline edits while leaving section headings and shared text plain', () => {
+  const target = render(DiffView, {
+    before: 'Data: Client felt tired after lunch. They took a walk.\nAssessment: Mood was flat.',
+    after: 'Data: Client felt better after lunch.\nAssessment: Mood was stable.\nPlan: Follow up.',
+    headings: ['Data', 'Assessment', 'Plan'],
+  });
+  const rows = target.querySelector('[aria-label="Note changes"]')!.children;
+  expect([...rows].slice(0, 2).map((row) => row.firstElementChild?.textContent)).toEqual(['Data:', 'Assessment:']);
+  expect([...rows[0].querySelectorAll('del, ins')].map((edit) => [edit.tagName, edit.textContent])).toEqual([
+    ['DEL', ' tired'], ['INS', ' better'], ['DEL', ' They took a walk.'],
+  ]);
+  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch.')).toBe(true);
+  expect(rows[1].querySelector('del')?.textContent).toBe(' flat.');
+  expect(rows[2].matches('.section')).toBe(true);
+  expect(rows[2].querySelector('ins strong')?.textContent).toBe('Plan:');
+});
+
+it('ReplyChips dispatches a reply and skip separately and supports disabled actions', () => {
+  const onReply = vi.fn();
+  const onSkip = vi.fn();
+  const props = { options: ['Shorter'], onReply, skipLabel: 'Skip', onSkip };
+  const buttons = render(ReplyChips, props).querySelectorAll('button');
+  buttons[0].click();
+  buttons[1].click();
+  expect(onReply).toHaveBeenCalledExactlyOnceWith('Shorter');
+  expect(onSkip).toHaveBeenCalledOnce();
+  expect(render(ReplyChips, { ...props, disabled: true }).querySelectorAll('button:disabled')).toHaveLength(2);
+});
+
+it('ReplyBar groups the supplied actions under its visible prompt', () => {
+  const bar = render(ReplyBar, { label: 'Choose one:', children: snippet('<button>Use This</button>') });
+  const group = bar.querySelector('[role="group"][aria-label="Choose one:"]');
+  expect(group?.textContent).toContain('Choose one:');
+  expect(group?.querySelector('button')?.textContent).toBe('Use This');
 });

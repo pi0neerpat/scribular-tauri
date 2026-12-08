@@ -1,0 +1,123 @@
+<script lang="ts">
+  let { before, after, headings = [] }: { before?: string; after: string; headings?: string[] } = $props();
+
+  type Part = { kind: 'same' | 'removed' | 'added'; text: string; heading?: string };
+  type Row = { heading: string; parts: Part[] };
+
+  function matches(oldItems: string[], newItems: string[]) {
+    const lengths = Array.from({ length: oldItems.length + 1 }, () => new Uint32Array(newItems.length + 1));
+    for (let i = oldItems.length - 1; i >= 0; i--) {
+      for (let j = newItems.length - 1; j >= 0; j--) {
+        lengths[i][j] = oldItems[i] === newItems[j]
+          ? lengths[i + 1][j + 1] + 1
+          : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+      }
+    }
+
+    const pairs: [number, number][] = [];
+    let i = 0, j = 0;
+    while (i < oldItems.length && j < newItems.length) {
+      if (oldItems[i] === newItems[j]) pairs.push([i++, j++]);
+      else if (lengths[i + 1][j] >= lengths[i][j + 1]) i++;
+      else j++;
+    }
+    pairs.push([oldItems.length, newItems.length]);
+    return pairs;
+  }
+
+  function wordDiff(oldText: string, newText: string): Part[] {
+    if (oldText === newText) return [{ kind: 'same', text: newText }];
+    const oldWords = oldText.match(/\s*\S+|\s+$/g) ?? [];
+    const newWords = newText.match(/\s*\S+|\s+$/g) ?? [];
+    const parts: Part[] = [];
+    let oldIndex = 0, newIndex = 0;
+    for (const [i, j] of matches(oldWords, newWords)) {
+      if (oldIndex < i) parts.push({ kind: 'removed', text: oldWords.slice(oldIndex, i).join('') });
+      if (newIndex < j) parts.push({ kind: 'added', text: newWords.slice(newIndex, j).join('') });
+      if (j < newWords.length) {
+        const last = parts.at(-1);
+        if (last?.kind === 'same') last.text += newWords[j];
+        else parts.push({ kind: 'same', text: newWords[j] });
+      }
+      oldIndex = i + 1;
+      newIndex = j + 1;
+    }
+    return parts;
+  }
+
+  function noteLines(text: string) {
+    let section = '';
+    return text.split('\n').map((line) => {
+      const name = headings.find((heading) => line === heading || line.startsWith(heading + ':'));
+      const end = name ? name.length + Number(line[name.length] === ':') : 0;
+      if (name) section = name;
+      return { section, heading: line.slice(0, end), text: line.slice(end) };
+    });
+  }
+
+  let rows = $derived.by((): Row[] => {
+    const newLines = noteLines(after);
+    if (before === undefined) return newLines.map(({ heading, text }) => ({
+      heading, parts: [{ kind: 'same', text }],
+    }));
+
+    const oldLines = noteLines(before);
+    const pairs = matches(
+      oldLines.map(({ section, heading, text }) => JSON.stringify([section, heading, heading ? '' : text])),
+      newLines.map(({ section, heading, text }) => JSON.stringify([section, heading, heading ? '' : text])),
+    );
+    const rows: Row[] = [];
+    let oldIndex = 0, newIndex = 0;
+    for (const [i, j] of pairs) {
+      // Unchanged lines and headings anchor each run of edited lines.
+      while (oldIndex < i || newIndex < j) {
+        const oldLine = oldIndex < i ? oldLines[oldIndex] : undefined;
+        const newLine = newIndex < j ? newLines[newIndex] : undefined;
+        if (oldLine && newLine && !oldLine.heading && !newLine.heading && oldLine.section === newLine.section) {
+          rows.push({ heading: '', parts: wordDiff(oldLine.text, newLine.text) });
+          oldIndex++;
+          newIndex++;
+        } else if (oldLine) {
+          rows.push({ heading: '', parts: [{ kind: 'removed', heading: oldLine.heading, text: oldLine.text }] });
+          oldIndex++;
+        } else if (newLine) {
+          rows.push({ heading: '', parts: [{ kind: 'added', heading: newLine.heading, text: newLine.text }] });
+          newIndex++;
+        }
+      }
+      if (j < newLines.length) {
+        rows.push({ heading: newLines[j].heading, parts: wordDiff(oldLines[i].text, newLines[j].text) });
+      }
+      oldIndex = i + 1;
+      newIndex = j + 1;
+    }
+    return rows;
+  });
+</script>
+
+{#snippet notePart(heading: string | undefined, text: string)}
+  {#if heading}<strong>{heading}</strong>{/if}{text}
+{/snippet}
+
+<div class="note" role={before === undefined ? undefined : 'group'} aria-label={before === undefined ? undefined : 'Note changes'}>
+  {#each rows as { heading, parts }}
+    {@const startsSection = heading || parts[0]?.heading}
+    <div class:section={startsSection} class:blank={!startsSection && parts.every(({ text }) => !text.trim())}>
+      {#if heading}<strong>{heading}</strong>{/if}{#each parts as { kind, heading: editedHeading, text }}
+        {#if kind === 'removed'}<del>{@render notePart(editedHeading, text)}</del>
+        {:else if kind === 'added'}<ins>{@render notePart(editedHeading, text)}</ins>
+        {:else}{text}{/if}
+      {/each}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .section:not(:first-child) { margin-block-start: 8px; }
+  .blank { min-block-size: 8px; }
+  .blank + .section { margin-block-start: 0; }
+  del { color: var(--theme-secondary-text); text-decoration: line-through; }
+  ins { background: color-mix(in srgb, var(--theme-switch-on) 21%, var(--theme-surface)); text-decoration: none; }
+  del + ins { margin-inline-start: .2em; }
+</style>
