@@ -12,6 +12,8 @@ export type PreviewScreenId =
   | 'rec-01'
   | 'rec-12'
   | 'rec-21'
+  | 'onboard-01'
+  | 'onboard-05'
   | 'nsc-01';
 
 export type PreviewThemeId = 'light' | 'dark' | 'v1' | 'sage' | 'dawn';
@@ -34,6 +36,8 @@ const VALID_SCREENS = new Set<PreviewScreenId>([
   'rec-01',
   'rec-12',
   'rec-21',
+  'onboard-01',
+  'onboard-05',
   'nsc-01',
 ]);
 
@@ -331,16 +335,39 @@ export function buildPreviewConfig(search: string, epoch = PREVIEW_EPOCH): Previ
     },
   ];
 
+  const prompts = buildPrompts();
+  if (screen === 'onboard-01' || screen === 'onboard-05') {
+    prompts.activeId = 'soap';
+    prompts.prompts.unshift({
+      id: 'soap', name: 'SOAP Note', description: '', text: '',
+      isDefault: true, showInStyleMenu: true, styleSpec: null,
+    });
+    const firstNote = sessions[0];
+    firstNote.title = 'Tuesday, 10:42 AM';
+    firstNote.promptId = 'soap';
+    firstNote.durationMs = 18 * 60_000;
+    firstNote.summary = [
+      'Subjective\nReports sleeping better since starting an evening routine. Work stress remains the main concern.',
+      'Objective\nEngaged and on time. Speech normal in rate and tone.',
+      'Assessment\nProgress toward the sleep goal; stress management still developing.',
+      'Plan\nContinue the routine. Practise one boundary-setting script before next week.',
+    ].join('\n\n');
+  }
+
+  const visibleSessions = screen === 'onboard-01' ? sessions.filter((session) => session.isSample)
+    : screen === 'onboard-05' ? sessions.filter((session) => session.id === 'sess-main' || session.isSample)
+    : sessions;
+
   return {
     screen,
     theme,
-    targetSessionId: 'sess-main',
+    targetSessionId: screen === 'onboard-01' ? 'sess-sample' : 'sess-main',
     appearance: appearanceForTheme(theme),
     access: { kind: 'trial', daysLeft: 12 },
     summaryAvailability: 'ready',
     coachAvailability: { reason: null, message: null, sessionMessage: null, retry: null },
-    prompts: buildPrompts(),
-    sessions,
+    prompts,
+    sessions: visibleSessions,
     segmentsBySession: {
       'sess-main': TIMED_SEGMENTS,
     },

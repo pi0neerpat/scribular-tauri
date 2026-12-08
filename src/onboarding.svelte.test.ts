@@ -6,6 +6,7 @@ import { navigation } from './lib/navigation';
 import type { CoachAvailability } from './lib/types/CoachAvailability';
 import type { ModelProgress } from './lib/types/ModelProgress';
 import type { Session } from './lib/types/Session';
+import { buildPrompts } from './preview/fixtures';
 
 const { invoke, listen, emit } = vi.hoisted(() => {
   const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
@@ -101,6 +102,7 @@ beforeEach(() => {
           : realNote;
       case 'get_first_note_tip_session': return tipDismissed ? null : firstNoteId;
       case 'dismiss_first_note_tip': tipDismissed = true; return;
+      case 'get_prompt_list': return buildPrompts();
       case 'get_coach_availability': return readyCoach;
       case 'coach_open': return { id: 'draft', name: '', isAdjustment: false };
       case 'list_summary_models': return [];
@@ -121,7 +123,8 @@ afterEach(async () => {
 });
 
 describe('AS6 first-note tip', () => {
-  const tip = () => [...target.querySelectorAll('aside')].find((el) => el.textContent?.includes('Want notes that look like yours?'));
+  const tip = () => target.querySelector('aside[aria-label="Note style tip"]');
+  const dismiss = () => tip()!.querySelector<HTMLButtonElement>('button[aria-label="Dismiss tip"]')!;
 
   async function openSession(id: string, summary: string) {
     const row = () => target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]`);
@@ -137,12 +140,13 @@ describe('AS6 first-note tip', () => {
     snapshot = Promise.resolve([speech('ready')]);
     launch();
     await openSession('sample', 'Sample note');
-    expect(tip()).toBeUndefined();
+    expect(tip()).toBeNull();
 
     firstNoteId = realNote.id;
     emit('session://progress', { sessionId: realNote.id, state: 'done' });
     await openSession(realNote.id, realNote.summary);
-    await vi.waitFor(() => expect(tip()).toBeDefined());
+    await vi.waitFor(() => expect(tip()?.closest('.style-pill')?.querySelector('summary[aria-label^="Note style"]')).toBeTruthy());
+    expect(tip()?.textContent).toContain('Paste a note you like and Scribular learns its layout. You can also switch to another style here.');
     expect(calls('dismiss_first_note_tip')).toHaveLength(0);
 
     emit('coach-availability', { ...readyCoach, reason: 'recording', message: 'Finish recording first.' });
@@ -151,15 +155,15 @@ describe('AS6 first-note tip', () => {
     expect(tip()?.textContent).toContain('Finish recording first.');
     coachAction().click();
     expect(calls('coach_open')).toHaveLength(0);
-    expect(button('Dismiss tip', tip()!).disabled).toBe(false);
+    expect(dismiss().disabled).toBe(false);
 
     if (action === 'dismiss') {
       fail = 'dismiss_first_note_tip';
-      button('Dismiss tip', tip()!).click();
+      dismiss().click();
       await vi.waitFor(() => expect(tip()?.textContent).toContain('Couldn’t save the dismissal.'));
       expect(tipDismissed).toBe(false);
       fail = undefined;
-      button('Dismiss tip', tip()!).click();
+      dismiss().click();
     } else {
       emit('coach-availability', readyCoach);
       await vi.waitFor(() => expect(coachAction().getAttribute('aria-disabled')).toBe('false'));
@@ -173,11 +177,11 @@ describe('AS6 first-note tip', () => {
       coachAction().click();
       await vi.waitFor(() => expect(dialog()?.querySelector('[aria-current="step"]')?.textContent).toBe('Your example note'));
     }
-    await vi.waitFor(() => expect(tip()).toBeUndefined());
+    await vi.waitFor(() => expect(tip()).toBeNull());
     expect(tipDismissed).toBe(true);
     await relaunch();
     await openSession(realNote.id, realNote.summary);
-    expect(tip()).toBeUndefined();
+    expect(tip()).toBeNull();
   });
 });
 
@@ -189,7 +193,11 @@ describe('AS1 welcome on first launch', () => {
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     expect(target.querySelectorAll('dialog[open]')).toHaveLength(1);
     expect(dialog()?.textContent).toContain('Welcome to Scribular');
-    expect(dialog()?.querySelectorAll('li')).toHaveLength(3);
+    expect(dialog()?.matches('dialog[data-system-dialog][aria-labelledby="welcome-title"]')).toBe(true);
+    expect([...dialog()!.querySelectorAll('li strong')].map((row) => row.textContent)).toEqual([
+      'Record any conversation', 'Notes, ready when you stop', 'Stays on this Mac',
+    ]);
+    expect(dialog()?.querySelector<HTMLImageElement>('img')?.getAttribute('src')).toContain('128x128@2x.png');
     expect(next().disabled).toBe(true);
     expect(checkbox().checked).toBe(false);
     expect(calls('complete_onboarding')).toHaveLength(0);

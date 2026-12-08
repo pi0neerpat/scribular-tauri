@@ -89,15 +89,19 @@ export function emitPreviewProgress(progress: SessionProgress): void {
 }
 
 export async function appVersion(): Promise<AppVersion> { return { name: 'Scribular', version: '0.1.0' }; }
+let onboardingCompleted = config.screen !== 'onboard-01';
+let firstNoteTipDismissed = config.screen !== 'onboard-05';
 export async function getOnboardingState(): Promise<OnboardingState> {
-  return { completed: true, appAudioExplainerShown: true, firstNoteTipDismissed: true };
+  return { completed: onboardingCompleted, appAudioExplainerShown: true, firstNoteTipDismissed };
 }
-export async function completeOnboarding(): Promise<void> {}
+export async function completeOnboarding(): Promise<void> { onboardingCompleted = true; }
 export async function markAppAudioExplainerShown(): Promise<void> {}
 export async function systemAudioPermissionStatus(): Promise<SystemAudioPermissionStatus> { return 'granted'; }
 export async function microphonePermissionBlocked(): Promise<boolean> { return false; }
-export async function getFirstNoteTipSession(): Promise<string | null> { return null; }
-export async function dismissFirstNoteTip(): Promise<void> {}
+export async function getFirstNoteTipSession(): Promise<string | null> {
+  return firstNoteTipDismissed ? null : config.targetSessionId;
+}
+export async function dismissFirstNoteTip(): Promise<void> { firstNoteTipDismissed = true; }
 export async function restoreSampleSessions(): Promise<string> { return 'sess-sample'; }
 export async function getDiagnostics(): Promise<string> { return ''; }
 export async function viewLogs(): Promise<void> {}
@@ -355,7 +359,9 @@ export async function subscribeSummaryAvailability(
 
 export async function listModels(): Promise<ModelSpec[]> { return []; }
 export async function modelsStatus(): Promise<ModelProgress[]> {
-  return [{ modelId: 'whisper-base', state: 'ready', downloadedBytes: 1, totalBytes: 1, error: null }];
+  return config.screen === 'onboard-01'
+    ? [{ modelId: 'whisper-base', state: 'downloading', downloadedBytes: 42, totalBytes: 100, error: null }]
+    : [{ modelId: 'whisper-base', state: 'ready', downloadedBytes: 1, totalBytes: 1, error: null }];
 }
 export async function downloadModels(): Promise<void> {}
 export async function downloadModel(_modelId: string): Promise<void> {}

@@ -1,0 +1,77 @@
+# W4 AS1–AS2: first launch, first summary, themed tip, and persistent dismissal.
+launch-with-env "SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1"
+expect "Welcome to Scribular"
+expect "Record any conversation"
+expect "Notes, ready when you stop"
+expect "Stays on this Mac"
+expect "Share anonymous usage and crash data"
+expect "About Privacy…"
+key escape
+expect "Welcome to Scribular"
+screenshot "onboard-01"
+click "Continue"
+expect-not "Welcome to Scribular"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording" timeout 60s
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+wait 35s
+click "Stop"
+stop-audio
+
+expect "Want notes that look like yours?" timeout 400s
+expect-within "New Style from Example Note…" in "Note style tip"
+expect "Dismiss tip"
+key cmd+,
+click "Appearance"
+click "Light" in "Appearance mode"
+close-window
+expect "Want notes that look like yours?"
+screenshot "onboard-05"
+
+key cmd+,
+click "Appearance"
+click "Dark" in "Appearance mode"
+close-window
+expect "Want notes that look like yours?"
+screenshot "onboard-05-dark"
+
+key cmd+,
+click "Appearance"
+press "Customize…" in "Theme"
+expect "Background picture"
+press "Dawn" in "Background picture"
+expect-slider "Brightness" above 0
+close-window
+expect "Want notes that look like yours?"
+screenshot "onboard-05-picture"
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Start recording" timeout 60s
+expect-not "Welcome to Scribular"
+expect-not "Verifying the speech model" timeout 120s
+key cmd+option+down
+expect "Want notes that look like yours?"
+expect-disabled "New Style from Example Note…"
+click "Dismiss tip"
+expect-not "Want notes that look like yours?"
+quit
+wait-for-app-exit timeout 15s
+
+launch
+expect "Start recording" timeout 60s
+expect-not "Welcome to Scribular"
+expect-not "Verifying the speech model" timeout 120s
+key cmd+option+down
+expect "Copy Note"
+expect-not "Want notes that look like yours?"
+quit
