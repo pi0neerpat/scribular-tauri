@@ -13,10 +13,10 @@ const { default: SessionCoach } = await import('./SessionCoach.svelte');
 const saved = { id: 'one', summary: 'Saved note', status: 'done' } as Session;
 const ready = { reason: null, message: null, sessionMessage: null, retry: null };
 
-function setup() {
+function setup(beforeAccept?: () => Promise<boolean>) {
   const target = document.createElement('div');
   const state = $state<{ session: Session; availability: CoachAvailability }>({ session: saved, availability: ready });
-  const app = mount(SessionCoach, { target, props: { get session() { return state.session; }, get availability() { return state.availability; } } });
+  const app = mount(SessionCoach, { target, props: { beforeAccept, get session() { return state.session; }, get availability() { return state.availability; } } });
   const button = (label: string) => [...target.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
   const send = (request: string) => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
@@ -32,6 +32,30 @@ afterEach(() => {
   api.sessionCoachStart.mockReset();
   api.sessionCoachAccept.mockReset();
   api.sessionCoachStop.mockReset().mockResolvedValue(undefined);
+});
+
+it('explains a failed draft save in chat and lets the person retry the same proposal', async () => {
+  const beforeAccept = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, onResult) => {
+    onResult({ jobId: 'job', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'a', note: 'Proposed note' } });
+    return { jobId: 'job', unlisten: vi.fn() };
+  });
+  api.sessionCoachAccept.mockResolvedValueOnce({ ...saved, summary: 'Proposed note' });
+  const ui = setup(beforeAccept);
+  try {
+    ui.send('Shorten Plan');
+    await vi.waitFor(() => expect(ui.button('Use This')).toBeDefined());
+    ui.button('Use This').click();
+    const chat = ui.target.querySelector('[role="log"]');
+    await vi.waitFor(() => expect(chat?.textContent).toContain('I couldn’t save your draft, so I didn’t apply the change. Try Use This again.'));
+    expect(api.sessionCoachAccept).not.toHaveBeenCalled();
+    expect(ui.button('Use This').disabled).toBe(false);
+    ui.button('Use This').click();
+    await vi.waitFor(() => expect(chat?.textContent).toContain('Updated this session note.'));
+    expect(api.sessionCoachAccept).toHaveBeenCalledExactlyOnceWith('one', 'a');
+  } finally {
+    await unmount(ui.app);
+  }
 });
 
 it('keeps the saved note, replaces a candidate after follow-up, and drops chat on leave', async () => {

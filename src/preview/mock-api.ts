@@ -319,6 +319,9 @@ const combinedProposal = assessmentProposal.replace(
   'Continue the Friday planning slot. Notice one more early cue before the next session.',
   'Continue Friday planning and notice one more early cue before next session.',
 );
+let acceptedStyleEditId: string | null = null;
+let stylePreview: SessionCoachStylePreview | null = null;
+let nextStylePreviewSeq = 1;
 
 export async function sessionCoachStart(
   sessionId: string,
@@ -357,20 +360,45 @@ export async function sessionCoachAccept(sessionId: string, candidateId: string)
     canRedo: false,
     copiedAt: null,
   };
+  redoSnapshots.delete(sessionId);
   sessions.set(sessionId, updated);
+  acceptedStyleEditId = candidateId;
+  stylePreview = null;
   return structuredClone(updated);
 }
 
-export async function sessionCoachStylePreview(acceptedEditId: string): Promise<SessionCoachStylePreview> {
-  return {
-    previewId: acceptedEditId,
+export async function sessionCoachStylePreview(acceptedEditId: string): Promise<SessionCoachStylePreview | null> {
+  if (acceptedEditId !== acceptedStyleEditId) return null;
+  stylePreview = {
+    previewId: `coach-style-${nextStylePreviewSeq++}`,
     styleName: 'Brief DAP — My version',
     createsCopy: true,
     instructions: ['Use bullets in Assessment.', 'Keep the Plan section concise.'],
   };
+  return structuredClone(stylePreview);
 }
-export async function sessionCoachStyleSave(_previewId: string): Promise<PromptList | null> { return null; }
-export async function sessionCoachStyleDiscard(_acceptedEditId: string): Promise<void> {}
+export async function sessionCoachStyleSave(previewId: string): Promise<PromptList | null> {
+  if (stylePreview?.previewId !== previewId) return null;
+  const original = promptList.prompts.find((prompt) => prompt.id === 'brief-dap');
+  if (!original) return null;
+  const created: Prompt = {
+    ...original,
+    id: `custom-${nextPromptSeq++}`,
+    name: stylePreview.styleName,
+    text: [original.text, ...stylePreview.instructions].join('\n'),
+    isDefault: false,
+    showInStyleMenu: true,
+  };
+  acceptedStyleEditId = null;
+  stylePreview = null;
+  promptList = { activeId: created.id, createdId: null, prompts: [...promptList.prompts, created] };
+  return { ...structuredClone(promptList), createdId: created.id };
+}
+export async function sessionCoachStyleDiscard(acceptedEditId: string): Promise<void> {
+  if (acceptedEditId !== acceptedStyleEditId) return;
+  acceptedStyleEditId = null;
+  stylePreview = null;
+}
 export const onSessionCoachResult = (_handler: (result: SessionCoachResult) => void) => noopUnlisten();
 export const onSessionCoachStopped = (_handler: (stopped: SessionCoachStopped) => void) => noopUnlisten();
 export const onCoachProgress = (_handler: (progress: CoachProgress) => void) => noopUnlisten();

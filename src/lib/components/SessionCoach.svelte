@@ -145,8 +145,13 @@
     const current = sequence;
     messages.push({ side: 'person', text: 'Use This' });
     try {
-      if (beforeAccept && !(await beforeAccept())) return;
-      if (current !== sequence || candidate?.id !== id || blocked) return;
+      const draftSaved = !beforeAccept || await beforeAccept();
+      if (current !== sequence || candidate?.id !== id) return;
+      if (!draftSaved) {
+        reply('I couldn’t save your draft, so I didn’t apply the change. Try Use This again.');
+        return;
+      }
+      if (blocked) return;
       if (candidate.base !== session.summary) {
         candidate = null;
         reply('The note changed. Ask for a new revision to review.');

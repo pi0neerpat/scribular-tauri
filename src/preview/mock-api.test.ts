@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildPreviewConfig, DAP_NOTE, NARRATIVE_NOTE, PREVIEW_EPOCH } from './fixtures';
 import {
   createPrompt,
@@ -75,5 +75,52 @@ describe('preview fixtures and mock-api', () => {
     const afterDelete = await deletePrompt(id);
     expect(afterDelete.prompts.some((p) => p.id === id)).toBe(false);
     expect((await getPromptList()).prompts.some((p) => p.id === id)).toBe(false);
+  });
+});
+
+describe('session Coach preview commands', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('saves the preview as an active style for future notes and keeps the accepted note', async () => {
+    const api = await import('./mock-api');
+    const id = api.getPreviewConfig().targetSessionId;
+    const original = await api.getPromptList();
+    const accepted = await api.sessionCoachAccept(id, 'combined');
+    const preview = await api.sessionCoachStylePreview('combined');
+    expect(preview).not.toBeNull();
+    expect(await api.sessionCoachStyleSave('invalid')).toBeNull();
+    expect(await api.getPromptList()).toEqual(original);
+
+    const saved = await api.sessionCoachStyleSave(preview!.previewId);
+    expect(saved?.activeId).toBe(saved?.createdId);
+    const style = saved?.prompts.find((p) => p.id === saved.createdId);
+    expect(style).toMatchObject({ name: preview!.styleName, isDefault: false, showInStyleMenu: true });
+    for (const instruction of preview!.instructions) expect(style?.text).toContain(instruction);
+    expect(await api.getPromptList()).toEqual({ ...saved, createdId: null });
+    expect(await api.getSession(id)).toEqual(accepted);
+    expect(await api.sessionCoachStyleSave(preview!.previewId)).toBeNull();
+  });
+
+  it('rejects a discarded style preview', async () => {
+    const api = await import('./mock-api');
+    const original = await api.getPromptList();
+    await api.sessionCoachAccept(api.getPreviewConfig().targetSessionId, 'combined');
+    const preview = await api.sessionCoachStylePreview('combined');
+    expect(preview).not.toBeNull();
+    await api.sessionCoachStyleDiscard('combined');
+    expect(await api.sessionCoachStyleSave(preview!.previewId)).toBeNull();
+    expect(await api.getPromptList()).toEqual(original);
+  });
+
+  it('clears an earlier redo snapshot when applying a new Coach proposal', async () => {
+    const api = await import('./mock-api');
+    const id = api.getPreviewConfig().targetSessionId;
+    await api.sessionCoachAccept(id, 'assessment');
+    expect((await api.undoSummary(id)).canRedo).toBe(true);
+
+    const accepted = await api.sessionCoachAccept(id, 'combined');
+    expect(accepted.canRedo).toBe(false);
+    await expect(api.redoSummary(id)).rejects.toThrow('Nothing to redo');
+    expect(await api.getSession(id)).toEqual(accepted);
   });
 });
