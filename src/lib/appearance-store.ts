@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
 import { chooseBackgroundPicture, getAppearance, importBackgroundPicture, onAppearanceChanged, setAppearance } from './api';
-import { backgroundSource, defaultAppearance, resolveAppearance, watchSystemAppearance } from './appearance';
+import { accentText, backgroundSource, defaultAppearance, resolveAppearance, watchSystemAppearance } from './appearance';
 import type { Appearance } from './types/Appearance';
 
 export const appearance = writable<Appearance>(defaultAppearance);
@@ -62,6 +62,10 @@ export async function startAppearance(): Promise<() => void> {
   const stopSystem = watchSystemAppearance((dark, accent) => {
     systemDark = dark;
     systemAccent = accent;
+    // Keep system dialogs in sync with the live macOS accent without relying on AccentColorText.
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--system-on-accent', accentText(accent));
+    }
     effectiveAppearance.set(resolveAppearance(current, dark, accent));
   });
   let changed = false;

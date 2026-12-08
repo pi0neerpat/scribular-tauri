@@ -383,7 +383,8 @@
   style:--theme-page-border={$effectiveAppearance.pageBorder} style:--theme-secondary-text={$effectiveAppearance.secondaryText}
   style:--theme-heading={$effectiveAppearance.heading} style:--theme-selected-bg={$effectiveAppearance.selectedBg}
   style:--theme-selected-border={$effectiveAppearance.selectedBorder} style:--theme-separator={$effectiveAppearance.separator}
-  style:--theme-card={$effectiveAppearance.card} style:--theme-on-accent={$effectiveAppearance.onAccent}>
+  style:--theme-card={$effectiveAppearance.card} style:--theme-on-accent={$effectiveAppearance.onAccent}
+  style:--theme-info={$effectiveAppearance.info}>
   <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
   <svelte:element this={typeof gate === 'object' ? 'div' : 'main'} class="frame">
     <div class="titlebar" data-tauri-drag-region></div>

@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { buildPreviewConfig, DAP_NOTE, NARRATIVE_NOTE, PREVIEW_EPOCH } from './fixtures';
+import {
+  createPrompt,
+  deletePrompt,
+  duplicatePrompt,
+  getPromptList,
+  getSession,
+  markNoteCopied,
+  redoSummary,
+  regenerateSummary,
+  setPromptVisibility,
+  undoSummary,
+  updatePrompt,
+  updateSession,
+} from './mock-api';
+
+describe('preview fixtures and mock-api', () => {
+  it('derives fixture timestamps from fixed PREVIEW_EPOCH and matches sess-main duration to 50s audio', () => {
+    const a = buildPreviewConfig('?screen=rec-21&theme=light');
+    const b = buildPreviewConfig('?screen=rec-21&theme=light');
+    expect(a.sessions.map((s) => s.createdAt)).toEqual(b.sessions.map((s) => s.createdAt));
+    const main = a.sessions.find((s) => s.id === 'sess-main')!;
+    expect(main.durationMs).toBe(50_000);
+    expect(main.audioExpiresAt).toBe(PREVIEW_EPOCH + 7 * 86_400_000);
+  });
+
+  it('stashes and restores undone summary in undoSummary/redoSummary and clears redo on manual edit', async () => {
+    await markNoteCopied('sess-main', DAP_NOTE);
+    expect((await getSession('sess-main'))?.copiedAt).not.toBeNull();
+    await regenerateSummary('sess-main', 'narrative');
+    const regen = (await getSession('sess-main'))!;
+    expect(regen.summary).toBe(NARRATIVE_NOTE);
+    expect(regen.copiedAt).toBeNull();
+
+    const undone = await undoSummary('sess-main');
+    expect(undone.summary).toBe(DAP_NOTE);
+    expect(undone.promptId).toBe('brief-dap');
+    expect(undone.canRedo).toBe(true);
+
+    const redone = await redoSummary('sess-main');
+    expect(redone.summary).toBe(NARRATIVE_NOTE);
+    expect(redone.promptId).toBe('narrative');
+    expect(redone.canRedo).toBe(false);
+    expect(redone.previousSummary).toBe(DAP_NOTE);
+
+    await undoSummary('sess-main');
+    const edited = await updateSession('sess-main', { summary: 'Manual edit' });
+    expect(edited.canRedo).toBe(false);
+    await expect(redoSummary('sess-main')).rejects.toThrow('Nothing to redo');
+  });
+
+  it('mutates promptList across create, duplicate, update, visibility, and delete', async () => {
+    const untitled = await createPrompt('   ', 'Blank name test', true);
+    expect(untitled.prompts.find((p) => p.id === untitled.createdId)?.name).toBe('Untitled Style');
+    await deletePrompt(untitled.createdId!);
+
+    const created = await createPrompt('SOAP', 'Write SOAP note', false);
+    expect(created.createdId).toBeTruthy();
+    const id = created.createdId!;
+    expect(created.prompts.find((p) => p.id === id)?.showInStyleMenu).toBe(false);
+
+    const updated = await updatePrompt(id, 'SOAP v2', 'Updated SOAP', true);
+    expect(updated.createdId).toBeNull();
+    expect(updated.prompts.find((p) => p.id === id)).toMatchObject({ name: 'SOAP v2', text: 'Updated SOAP', showInStyleMenu: true });
+
+    const hidden = await setPromptVisibility(id, false);
+    expect(hidden.prompts.find((p) => p.id === id)?.showInStyleMenu).toBe(false);
+
+    const dup = await duplicatePrompt(id);
+    expect(dup.createdId).toBeTruthy();
+    expect(dup.prompts.find((p) => p.id === dup.createdId)?.name).toBe('SOAP v2 (Copy)');
+
+    await deletePrompt(dup.createdId!);
+    const afterDelete = await deletePrompt(id);
+    expect(afterDelete.prompts.some((p) => p.id === id)).toBe(false);
+    expect((await getPromptList()).prompts.some((p) => p.id === id)).toBe(false);
+  });
+});

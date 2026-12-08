@@ -1,6 +1,7 @@
 // Kept-audio playback (parity spec 01 R19/R22): what the player shows.
 import { requestSessionAudio } from '../api';
 import type { PlaybackError } from '../types/PlaybackError';
+import type { Session } from '../types/Session';
 import type { SessionStatus } from '../types/SessionStatus';
 
 export type AudioView =
@@ -37,6 +38,28 @@ export function retentionLine(expiresAt: number, now: number = Date.now()): stri
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
+/** Match timed segments to speaker turns only when their text aligns in order. */
+export function timedSpeakers(lines: readonly { text: string; startMs: number }[], session: Pick<Session, 'diarizationState' | 'rawTranscript' | 'speakerMap'>) {
+  if (session.diarizationState !== 'confirmed' || !session.rawTranscript || !session.speakerMap) return [];
+  const turns = session.rawTranscript.split('\n').map((line) => /^([^:]+): (.+)$/.exec(line));
+  const speakers: ({ name: string; index: number } | undefined)[] = [];
+  const ids = Object.keys(session.speakerMap);
+  let index = 0;
+  let remaining = turns[0]?.[2] ?? '';
+  for (const [i, line] of lines.entries()) {
+    const text = line.text.replace(/\[[^\]]*\]/g, '').trim();
+    if (!text) { speakers.push(undefined); continue; }
+    // Tied timestamps can have different source ordering in the two transcripts.
+    if (i > 0 && line.startMs === lines[i - 1].startMs) return [];
+    const id = turns[index]?.[1];
+    if (!id || !ids.includes(id) || (remaining !== text && !remaining.startsWith(text + ' '))) return [];
+    speakers.push({ name: session.speakerMap[id].trim() || id, index: ids.indexOf(id) });
+    remaining = remaining.slice(text.length).trimStart();
+    if (!remaining) remaining = turns[++index]?.[2] ?? '';
+  }
+  return index === turns.length ? speakers : [];
+}
+
 /** Index of the line playing at `ms`: the last one that has started, or -1 before the first. */
 export function currentLine(lines: { startMs: number }[], ms: number): number {
   let found = -1;
@@ -65,6 +88,6 @@ export function audioPending(session: AudioState): boolean {
 export function audioUnavailable(session: AudioState, now: number = Date.now()): string | null {
   if (session.audioExpiresAt !== null && now >= session.audioExpiresAt) return "This session's audio was deleted after seven days. The note and transcript are still here.";
   if (audioPending(session)) return null;
-  if (!session.hasAudio) return 'No audio was kept for this session. Turn on Keep audio in Settings to keep future recordings on this Mac for seven days.';
+  if (!session.hasAudio) return "Audio isn't kept for this session. To keep audio for new sessions, turn on Keep audio in Settings ▸ Recording.";
   return null;
 }

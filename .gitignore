@@ -6,3 +6,5 @@ src-tauri/target-host/
 src-tauri/gen/
 runs/
 tools/uitest/.build/
+tools/visual-loop/.cache/
+tools/visual-loop/out/

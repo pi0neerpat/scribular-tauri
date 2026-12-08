@@ -1,0 +1,56 @@
+# AS14: renamed speakers apply on Done; Edit Speakers reopens the form; names persist.
+requires speaker-model
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+# The fresh profile defaults Identify speakers to off.
+key cmd+,
+click "Recording" in "Settings categories"
+press-unscoped "Identify speakers" timeout 120s
+expect-checked "Identify speakers"
+close-window
+expect-not "Scribular Settings"
+click "Note Styles"
+click "New Recording"
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/2-speakers-48s-repeat.wav"
+click "Start recording"
+# Repeated dialogue leaves both voices in the capture after the audio tap attaches.
+wait 51s
+click "Stop"
+expect "How many people spoke?"
+# Allow two voices on the app-audio channel while the VM mic is silent.
+click "3 people"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+expect "Who's who?"
+screenshot "rec-16"
+click "Done"
+expect "Edit Speakers…" timeout 30s
+click "Edit Speakers…"
+click "Other…" index 1
+click "SPEAKER_0" index 1
+paste-verified "Morgan" in "Who's who?"
+click "Done"
+expect "Edit Speakers…" timeout 30s
+click "Transcript"
+expect "Morgan:"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "Edit Speakers…" timeout 30s
+click "Transcript"
+expect "Morgan:"
+click "Edit Speakers…"
+expect "Who's who?"
+quit

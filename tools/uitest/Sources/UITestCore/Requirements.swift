@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A scenario precondition declared with `requires <name>` before the first step.
@@ -9,6 +10,8 @@ public enum Requirement: String, CaseIterable, Equatable {
     case onDeviceLLM = "on-device-llm"
     /// The operator has verified that playback reaches the default microphone.
     case micFixture = "mic-fixture"
+    /// The runner's model cache holds the verified speaker recognition model.
+    case speakerModel = "speaker-model"
 }
 
 public struct RequirementContext: Equatable {
@@ -16,11 +19,14 @@ public struct RequirementContext: Equatable {
     /// The remote LLM URL uitest passes to the app, or nil when it runs on-device.
     public var llmURL: String?
     public var micFixtureReady: Bool
+    public var modelCache: URL
 
-    public init(appPath: String, llmURL: String?, micFixtureReady: Bool = false) {
+    public init(appPath: String, llmURL: String?, micFixtureReady: Bool = false,
+                modelCache: URL = modelCacheDirectory(in: FileManager.default.homeDirectoryForCurrentUser)) {
         self.appPath = appPath
         self.llmURL = llmURL
         self.micFixtureReady = micFixtureReady
+        self.modelCache = modelCache
     }
 }
 
@@ -52,6 +58,15 @@ public func unmetReason(_ requirement: Requirement, context: RequirementContext)
     case .micFixture:
         guard !context.micFixtureReady else { return nil }
         return "fixture playback must reach the default microphone; verify the audio route, then rerun with UITEST_MIC_FIXTURE=1"
+    case .speakerModel:
+        // Match the speaker model in src-tauri/src/models/manifest.rs.
+        let model = context.modelCache.appendingPathComponent("3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
+        if let data = try? Data(contentsOf: model, options: .mappedIfSafe), data.count == 28_281_164,
+           SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() ==
+               "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2" {
+            return nil
+        }
+        return "missing or invalid speaker model at \(model.path); download it in Settings > Recording as the runner user, then rerun"
     }
 }
 

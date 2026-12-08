@@ -12,8 +12,9 @@
   button { min-height: var(--control-height); padding: 2px 10px; border: 1px solid transparent; border-radius: 999px; background: var(--theme-card); color: var(--theme-text); }
   button:not(:disabled):hover { border-color: var(--theme-separator); }
   button:disabled { opacity: .55; }
+  button:disabled:not(.primary) { color: var(--theme-secondary-text); }
   .primary { background: var(--theme-accent); color: var(--theme-on-accent); }
   .destructive { color: var(--theme-danger); }
-  .link { padding-inline: 4px; background: transparent; color: LinkText; text-decoration: underline; }
+  .link { padding-inline: 4px; background: transparent; color: var(--theme-info); text-decoration: underline; }
   .icon { padding: 0; width: var(--control-height); display: inline-grid; place-items: center; vertical-align: middle; }
 </style>
