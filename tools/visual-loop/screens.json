@@ -1,0 +1,56 @@
+{
+  "designRoot": "../../../docs/design",
+  "defaultViewport": { "width": 780, "height": 520 },
+  "screens": [
+    {
+      "id": "app-shell-01",
+      "title": "Main window",
+      "designPng": "app-shell/screens/01-main-window.png",
+      "mockupHtml": "app-shell/mockup.html",
+      "mockupHash": "#01",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=app-shell-01&theme=light",
+      "designNotes": "Main window with sidebar (search, New Recording, Note Styles, sessions grouped by date, Delete All) and default New Recording view."
+    },
+    {
+      "id": "rec-01",
+      "title": "In the room",
+      "designPng": "recording-and-session/screens/01-source-in-the-room.png",
+      "mockupHtml": "recording-and-session/mockup.html",
+      "mockupHash": "#01",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=rec-01&theme=light",
+      "designNotes": "Record screen idle state with record button, In the room / On a call segmented source control, style picker pill, and trial badge."
+    },
+    {
+      "id": "rec-12",
+      "title": "Session note-first",
+      "designPng": "recording-and-session/screens/12-session-a-note-first.png",
+      "mockupHtml": "recording-and-session/mockup.html",
+      "mockupHash": "#12",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=rec-12&theme=light",
+      "designNotes": "Note-first session page with session header, metadata, Note / Transcript / Audio tabs, Copy Note + style picker actions, and editable note."
+    },
+    {
+      "id": "rec-21",
+      "title": "Audio playback",
+      "designPng": "recording-and-session/screens/21-audio-playback.png",
+      "mockupHtml": "recording-and-session/mockup.html",
+      "mockupHash": "#21",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=rec-21&theme=light",
+      "designNotes": "Audio tab selected with player controls (play/pause, skip -15s/+15s, scrubber, speed) and highlighted timed transcript."
+    },
+    {
+      "id": "nsc-01",
+      "title": "Note Styles",
+      "designPng": "note-style-coach/screens/01-note-styles.png",
+      "mockupHtml": "note-style-coach/mockup.html",
+      "mockupHash": "#01",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=nsc-01&theme=light",
+      "designNotes": "Note Styles sidebar view listing Custom and Built-in styles with New from Example Note, New Blank Style, Edit/View actions, and Show in style menu toggles."
+    }
+  ]
+}
