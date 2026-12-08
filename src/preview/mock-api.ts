@@ -150,7 +150,10 @@ export async function updateSession(id: string, patch: SessionPatch): Promise<Se
   const current = sessions.get(id);
   if (!current) throw new Error(`Session not found: ${id}`);
   const summaryChanged = patch.summary !== null && patch.summary !== undefined && patch.summary !== current.summary;
-  if (summaryChanged) redoSnapshots.delete(id);
+  if (summaryChanged) {
+    redoSnapshots.delete(id);
+    clearAcceptedStyleEditFor(id);
+  }
   const next: Session = {
     ...current,
     ...(patch.title !== null && patch.title !== undefined ? { title: patch.title } : {}),
@@ -191,6 +194,7 @@ export async function undoSummary(id: string): Promise<Session> {
   const s = sessions.get(id);
   if (!s || !s.previousSummary) throw new Error('Nothing to undo');
   redoSnapshots.set(id, { summary: s.summary, promptId: s.promptId, modelId: s.modelId });
+  clearAcceptedStyleEditFor(id);
   const next: Session = {
     ...s,
     summary: s.previousSummary,
@@ -324,6 +328,8 @@ const combinedProposal = assessmentProposal.replace(
   'Continue Friday planning and notice one more early cue before next session.',
 );
 let acceptedStyleEditId: string | null = null;
+let acceptedStyleSessionId: string | null = null;
+let acceptedStylePromptId: string | null = null;
 let stylePreview: SessionCoachStylePreview | null = null;
 let nextStylePreviewSeq = 1;
 
@@ -367,15 +373,34 @@ export async function sessionCoachAccept(sessionId: string, candidateId: string)
   redoSnapshots.delete(sessionId);
   sessions.set(sessionId, updated);
   acceptedStyleEditId = candidateId;
+  acceptedStyleSessionId = sessionId;
+  acceptedStylePromptId = current.promptId;
   stylePreview = null;
   return structuredClone(updated);
 }
 
+// Mirrors SESSION_RULES in src-tauri/src/store/prompts.rs.
+const SESSION_RULES = '\n\nFuture-note format preferences (newest takes precedence; grounding still applies):\n';
+function acceptedStyleBasePrompt(): Prompt | null {
+  if (!acceptedStylePromptId) return null;
+  return promptList.prompts.find((prompt) => prompt.id === acceptedStylePromptId) ?? null;
+}
+function clearAcceptedStyleEdit(): void {
+  acceptedStyleEditId = null;
+  acceptedStyleSessionId = null;
+  acceptedStylePromptId = null;
+  stylePreview = null;
+}
+function clearAcceptedStyleEditFor(sessionId: string): void {
+  if (acceptedStyleSessionId === sessionId) clearAcceptedStyleEdit();
+}
 export async function sessionCoachStylePreview(acceptedEditId: string): Promise<SessionCoachStylePreview | null> {
   if (acceptedEditId !== acceptedStyleEditId) return null;
+  const base = acceptedStyleBasePrompt();
+  if (!base) return null;
   stylePreview = {
     previewId: `coach-style-${nextStylePreviewSeq++}`,
-    styleName: 'Brief DAP — My version',
+    styleName: `${base.name} — My version`,
     createsCopy: true,
     instructions: ['Use bullets in Assessment.', 'Keep the Plan section concise.'],
   };
@@ -383,25 +408,23 @@ export async function sessionCoachStylePreview(acceptedEditId: string): Promise<
 }
 export async function sessionCoachStyleSave(previewId: string): Promise<PromptList | null> {
   if (stylePreview?.previewId !== previewId) return null;
-  const original = promptList.prompts.find((prompt) => prompt.id === 'brief-dap');
+  const original = acceptedStyleBasePrompt();
   if (!original) return null;
   const created: Prompt = {
     ...original,
     id: `custom-${nextPromptSeq++}`,
     name: stylePreview.styleName,
-    text: [original.text, ...stylePreview.instructions].join('\n'),
+    text: `${original.text}${SESSION_RULES}${stylePreview.instructions.join('\n')}`,
     isDefault: false,
     showInStyleMenu: true,
   };
-  acceptedStyleEditId = null;
-  stylePreview = null;
+  clearAcceptedStyleEdit();
   promptList = { activeId: created.id, createdId: null, prompts: [...promptList.prompts, created] };
   return { ...structuredClone(promptList), createdId: created.id };
 }
 export async function sessionCoachStyleDiscard(acceptedEditId: string): Promise<void> {
   if (acceptedEditId !== acceptedStyleEditId) return;
-  acceptedStyleEditId = null;
-  stylePreview = null;
+  clearAcceptedStyleEdit();
 }
 export const onSessionCoachResult = (_handler: (result: SessionCoachResult) => void) => noopUnlisten();
 export const onSessionCoachStopped = (_handler: (stopped: SessionCoachStopped) => void) => noopUnlisten();
@@ -460,6 +483,7 @@ export async function regenerateSummary(sessionId: string, promptId: string): Pr
   const s = sessions.get(sessionId);
   if (!s) return;
   redoSnapshots.delete(sessionId);
+  clearAcceptedStyleEditFor(sessionId);
   const previousSummary = s.summary;
   const previousPromptId = s.promptId;
   const previousModelId = s.modelId;
