@@ -1,0 +1,39 @@
+# Use the existing debug availability hooks with a readable fictional sample.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
+expect "Licence not verified" timeout 60s
+key cmd+option+down
+expect "Copy Note"
+expect-disabled "Ask Coach to change the note"
+expect-disabled "Send"
+click "Copy Note"
+expect "Copied"
+screenshot "sc-12"
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "Copy Note"
+expect-disabled "Ask Coach to change the note"
+expect-disabled "Send"
+screenshot "sc-13"
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=loadFailed"
+expect "Start recording" timeout 60s
+key cmd+option+down
+expect "Copy Note"
+expect-disabled "Ask Coach to change the note"
+expect-disabled "Send"
+expect "Try Again"
+quit

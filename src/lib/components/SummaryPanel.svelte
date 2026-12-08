@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { cancelJob, copyText, getPromptList, getSession, markNoteCopied, openSettings, redoSummary, regenerateSummary, retrySummaryModel, subscribeSummaryAvailability, undoSummary, updateSession } from '../api';
   import type { PromptList } from '../types/PromptList';
   import type { SummaryAvailability } from '../types/SummaryAvailability';
@@ -19,7 +19,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import SessionCoach from './SessionCoach.svelte';
   import SampleBanner from './SampleBanner.svelte';
-  import { Button, Callout, ProgressBar, Sparkles, Spinner } from '../ui';
+  import { Button, Callout, Card, ChatBubble, Popover, ProgressBar, ReplyChips, Sparkles, Spinner } from '../ui';
 
   const coach = getCoachContext();
   const availability = $derived(coach?.availability() ?? null);
@@ -45,17 +45,20 @@
   let draft = $state(untrack(() => session.summary));
   let draftFor = untrack(() => session.id);
   let lastSaved = untrack(() => session.summary);
-  // R12: the Undo line shows after a rewrite or Coach acceptance until edit, copy or navigation.
-  let undoLine = $state(false);
+  // Copy dismisses the rewrite strip. A Coach edit keeps its Undo beside the copied note.
+  let undoLine = $state<'coach' | 'rewrite' | null>(null);
   let rewrittenStyle = $state<string | null>(null);
   let styleEdit = $state<{ id: string; note: string; prompt: string | null; model: string | null } | null>(null);
   let stylePreview = $state<SessionCoachStylePreview | null>(null);
   let stylePhase = $state<'checking' | 'offered' | 'review' | 'saving' | null>(null);
   let styleError = $state('');
   let copyOffer = $state(false);
+  let copyOfferShown = false;
+  let chatStyleOffer = $state<HTMLElement>();
   let previewHeading = $state<HTMLElement>();
   let copyAction = $state<HTMLDivElement>();
   const audioHint = $props.id();
+  const copyOfferId = `${audioHint}-copy-offer`;
   /** The note a pending rewrite replaces; null when no rewrite is pending. */
   let rewriteFrom = $state<string | null>(null);
   let summaryAvailability = $state<SummaryAvailability>('downloading');
@@ -66,6 +69,7 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   const sessionId = $derived(session.id);
   const savedSummary = $derived(session.summary);
+  const showSessionCoach = $derived(active && tab === 'note' && session.status === 'done' && !!session.summary);
   const working = $derived(['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(session.status));
   const writable = $derived(allows($accessState));
   const canSaveStyle = $derived(writable && availability?.reason === null);
@@ -75,6 +79,8 @@
   const styleName = $derived(session.promptId && prompts
     ? (prompts.prompts.find((p) => p.id === session.promptId)?.name ?? 'Deleted style')
     : null);
+  const offeredStyle = $derived(styleName ?? 'this style');
+  const carryStyleLabel = $derived(styleName ? `Also use this for my ${styleName} style` : 'Also use this for my style');
   const pendingStyle = $derived(prompts?.prompts.find((p) => p.id === selectedPrompt)?.name ?? styleName);
   const speakerSummary = $derived(session.diarizationState === 'confirmed' && session.speakerMap
     ? new Intl.ListFormat('en', { type: 'conjunction' }).format([...new Set(Object.values(session.speakerMap))]) : '');
@@ -106,7 +112,7 @@
       tab = 'note';
       copied = false;
       transcriptCopied = false;
-      undoLine = false;
+      undoLine = null;
       rewriteFrom = null;
       error = null;
       busy = false;
@@ -129,14 +135,13 @@
     if (session.status !== 'done') rewriteFrom = null;
     else if (session.summary !== rewriteFrom) {
       rewriteFrom = null;
-      undoLine = Boolean(session.previousSummary);
+      undoLine = session.previousSummary ? 'rewrite' : null;
       rewrittenStyle = styleName ?? pendingStyle;
     }
   });
 
   $effect(() => {
     void sessionId;
-    void tab;
     void active;
     return () => untrack(clearStyleOffer);
   });
@@ -144,6 +149,10 @@
   $effect(() => {
     if (styleEdit && (styleEdit.note !== session.summary || styleEdit.prompt !== session.promptId
       || styleEdit.model !== session.modelId || session.status !== 'done' || session.canRedo)) clearStyleOffer();
+  });
+
+  $effect(() => {
+    if (stylePhase === 'offered' && !copyOffer) chatStyleOffer?.scrollIntoView?.({ block: 'nearest' });
   });
 
   $effect(() => {
@@ -203,7 +212,7 @@
     try {
       const updated = await updateSession(id, { summary });
       // A manual save also cancels a pending rewrite's Undo line: the next note change is this edit.
-      if (id === sessionId) { lastSaved = updated.summary; undoLine = false; rewriteFrom = null; onUpdate?.(updated); }
+      if (id === sessionId) { lastSaved = updated.summary; undoLine = null; rewriteFrom = null; onUpdate?.(updated); }
       return true;
     } catch (e) { error = String(e); return false; }
   }
@@ -226,10 +235,13 @@
     copied = false;
     try {
       await writeClipboard(summary);
-      if (styleEdit?.id === edit && (stylePhase === 'offered' || stylePhase === 'checking') && styleEdit?.note === summary) copyOffer = true;
+      if (!copyOfferShown && styleEdit?.id === edit && (stylePhase === 'offered' || stylePhase === 'checking') && styleEdit?.note === summary) {
+        copyOffer = true;
+        copyOfferShown = true;
+      }
       await markNoteCopied(id, summary);
       copied = true;
-      undoLine = false;
+      if (undoLine === 'rewrite') undoLine = null;
       onCopied?.(id);
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => (copied = false), 2000);
@@ -251,7 +263,7 @@
     selectedPrompt = promptId;
     if (!canRewrite) return;
     if (dirty && !(await save(session.id, draft))) return;
-    error = null; busy = true; undoLine = false;
+    error = null; busy = true; undoLine = null;
     const { id, summary: from } = session;
     // The user may navigate away while the request is in flight.
     try { await regenerateSummary(id, promptId); if (session.id === id) rewriteFrom = from; }
@@ -269,7 +281,7 @@
   export async function undo(): Promise<boolean> {
     if (!session.previousSummary || !writable || working) return false;
     if (!(await flushDraft()) || !session.previousSummary) return false;
-    try { const updated = await undoSummary(session.id); clearStyleOffer(); undoLine = false; onUpdate?.(updated); return true; }
+    try { const updated = await undoSummary(session.id); clearStyleOffer(); undoLine = null; onUpdate?.(updated); return true; }
     catch (e) { error = String(e); return false; }
   }
 
@@ -298,13 +310,19 @@
 
   function clearStyleOffer() {
     const id = styleEdit?.id;
+    copyOfferShown = false;
     styleEdit = null; stylePreview = null; stylePhase = null; copyOffer = false; styleError = '';
     if (id) void sessionCoachStyleDiscard(id).catch(() => {});
   }
 
+  function closeCopyOffer() {
+    copyOffer = false;
+    copyAction?.querySelector('button')?.focus();
+  }
+
   function dismissStyle() {
     clearStyleOffer();
-    copyAction?.querySelector('button')?.focus();
+    closeCopyOffer();
   }
 
   async function loadStyle(id: string, review = false) {
@@ -355,7 +373,7 @@
   function coachAccepted(updated: Session, id: string) {
     clearStyleOffer();
     onUpdate?.(updated);
-    undoLine = Boolean(updated.previousSummary);
+    undoLine = updated.previousSummary ? 'coach' : null;
     rewrittenStyle = null;
     styleEdit = { id, note: updated.summary, prompt: updated.promptId, model: updated.modelId };
     stylePhase = 'checking';
@@ -365,6 +383,13 @@
   const tabs: [NoteTab, string][] = [['note', 'Note'], ['transcript', 'Transcript'], ['audio', 'Audio']];
 </script>
 
+<svelte:window onkeydown={(event) => {
+  if (event.key === 'Escape' && copyOffer) {
+    event.preventDefault();
+    closeCopyOffer();
+  }
+}} />
+
 <article class="session-page">
   <div class="actions" role="group" aria-label="Session actions">
     {#if unavailable && !session.summary}
@@ -372,12 +397,16 @@
     {:else}
       <div class="copy-action" bind:this={copyAction}>
         <Button variant="primary" onclick={copy} disabled={!session.summary || working}
-          aria-expanded={stylePhase === 'offered' ? copyOffer : undefined}>{#if copied}<span aria-hidden="true">✓ </span>Copied{:else}Copy Note{/if}</Button>
-        {#if stylePhase === 'offered' && copyOffer}
-          <div class="copy-offer" role="group" aria-label="Style offer after copying">
-            {@render styleChoices()}
+          aria-expanded={stylePhase === 'offered' ? copyOffer : undefined}
+          aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span aria-hidden="true">✓ </span>Copied{:else}Copy Note{/if}</Button>
+        <Popover open={stylePhase === 'offered' && copyOffer} class="copy-offer" id={copyOfferId}
+          role="group" aria-label="Style offer after copying">
+          <strong>Update "{offeredStyle}" for future notes?</strong>
+          <div class="copy-choices">
+            <Button variant="primary" onclick={reviewStyle} disabled={!canSaveStyle}>Update Style</Button>
+            <Button onclick={dismissStyle}>Just This Note</Button>
           </div>
-        {/if}
+        </Popover>
       </div>
     {/if}
     {#if prompts}
@@ -391,6 +420,19 @@
     {/snippet}
   </div>
 
+  {#key sessionId}
+    {#key active}
+      <SessionCoach {session} {availability} onUpdate={coachAccepted} beforeAccept={flushDraft} {styleOffer}
+        visible={showSessionCoach}>
+        {#snippet children(conversation)}
+          {@render sessionBody(conversation)}
+        {/snippet}
+      </SessionCoach>
+    {/key}
+  {/key}
+</article>
+
+{#snippet sessionBody(conversation: Snippet)}
   <div class="session-scroll">
     {#if session.isSample}<SampleBanner />{/if}
     {#if management}<LicenseGate access={$accessState} onEnter={() => { void openSettings('License').catch((e) => (error = String(e))); }} showWarning={false} />{/if}
@@ -476,8 +518,13 @@
         {#if undoLine && session.previousSummary}
           <div class="undo" role="status">
             <Sparkles size={13} />
-            <span>{#if rewrittenStyle}Rewritten as <strong>{rewrittenStyle}</strong>.{:else}Note rewritten.{/if}</span>
-            <Button onclick={() => void undo()} disabled={!writable}>Undo</Button>
+            {#if undoLine === 'coach'}
+              <span>Changed with the Coach ·</span>
+              <Button variant="link" onclick={() => void undo()} disabled={!writable}>Undo</Button>
+            {:else}
+              <span class="rewrite-undo">{#if rewrittenStyle}Rewritten as <strong>{rewrittenStyle}</strong>.{:else}Note rewritten.{/if}</span>
+              <Button onclick={() => void undo()} disabled={!writable}>Undo</Button>
+            {/if}
           </div>
         {/if}
         {#if session.summary && !working}
@@ -490,8 +537,8 @@
             <pre class="note-text" aria-label="Note">{@render noteText(session.summary)}</pre>
           {/if}
         {/if}
-        {#if active && session.status === 'done' && session.summary}
-          {#key session.id}<SessionCoach {session} {availability} onUpdate={coachAccepted} {styleOffer} />{/key}
+        {#if showSessionCoach}
+          {@render conversation()}
         {/if}
       </div>
     {:else if tab === 'transcript'}
@@ -514,8 +561,7 @@
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </div>
-  <div class="coach-slot"></div>
-</article>
+{/snippet}
 
 {#snippet noteText(note: string)}
   {@const lines = note.split('\n')}
@@ -526,37 +572,38 @@
   {/each}
 {/snippet}
 
-{#snippet styleChoices()}
-  <button onclick={reviewStyle} disabled={!canSaveStyle}>Update Style</button>
-  <button onclick={dismissStyle}>Just This Note</button>
-{/snippet}
-
 {#snippet styleOffer()}
   {#if stylePhase === 'offered'}
-    <div role="group" aria-label="Style offer in Coach">
-      <p>Use this change in future notes?</p>
-      {@render styleChoices()}
+    <div class="style-offer" bind:this={chatStyleOffer} role="group" aria-label="Style offer in Coach">
+      <ChatBubble showLabel={false}>Also use these changes for your {styleName ? `${styleName} style` : 'style'}?</ChatBubble>
+      <ReplyChips options={[carryStyleLabel]} primary skipFirst
+        skipLabel="Just this note" onSkip={dismissStyle} onReply={reviewStyle} replyDisabled={!canSaveStyle} />
     </div>
   {:else if stylePhase === 'review' || stylePhase === 'saving'}
-    <section aria-label="Style preview">
-      <h5 bind:this={previewHeading} tabindex="-1">Style preview</h5>
-      {#if stylePreview}
-        <p>{stylePreview.createsCopy ? 'Create and use a custom copy for future notes:' : 'Update this style for future notes:'} <strong>{stylePreview.styleName}</strong></p>
-        <ul>{#each stylePreview.instructions as instruction}<li>{instruction}</li>{/each}</ul>
-        <button onclick={saveStyle} disabled={!canSaveStyle || stylePhase === 'saving'}>Save Style</button>
-      {:else if styleEdit && styleError}
-        <button onclick={() => { if (styleEdit) { styleError = ''; void loadStyle(styleEdit.id, true); } }} disabled={!canSaveStyle}>Get Fresh Preview</button>
-      {/if}
-      <button onclick={dismissStyle} disabled={stylePhase === 'saving'}>Cancel Style Update</button>
-    </section>
+    <Card label="Style preview">
+      <div class="style-preview">
+        <h5 bind:this={previewHeading} tabindex="-1">Style preview</h5>
+        {#if stylePreview}
+          <p>{stylePreview.createsCopy ? 'Create and use a custom copy for future notes:' : 'Update this style for future notes:'} <strong>{stylePreview.styleName}</strong></p>
+          <ul>{#each stylePreview.instructions as instruction}<li>{instruction}</li>{/each}</ul>
+        {/if}
+        <div class="style-preview-actions">
+          <Button onclick={dismissStyle} disabled={stylePhase === 'saving'}>Cancel Style Update</Button>
+          {#if stylePreview}
+            <Button variant="primary" onclick={saveStyle} disabled={!canSaveStyle || stylePhase === 'saving'}>Save Style</Button>
+          {:else if styleEdit && styleError}
+            <Button variant="primary" onclick={() => { if (styleEdit) { styleError = ''; void loadStyle(styleEdit.id, true); } }} disabled={!canSaveStyle}>Get Fresh Preview</Button>
+          {/if}
+        </div>
+      </div>
+    </Card>
   {/if}
-  {#if styleError}<p role="status">{styleError}</p>{/if}
+  {#if styleError}<div role="status"><ChatBubble>{styleError}</ChatBubble></div>{/if}
 {/snippet}
 
 <style>
   .session-page { display: flex; flex-direction: column; height: 100%; }
   .session-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
-  .coach-slot { flex: none; }
   header { margin-block: 12px; }
   h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); }
   .metadata { margin-top: 4px; color: var(--theme-secondary-text); }
@@ -591,10 +638,17 @@
   .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { opacity: .5; }
   .style-pill :global(.native-picker > span:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .copy-action { position: relative; }
-  .copy-offer { position: absolute; z-index: 1; display: flex; gap: 4px; width: max-content; border: 1px solid #8885; border-radius: 6px; padding: 6px; background: Canvas; color: CanvasText; }
+  .copy-action :global(.copy-offer) { inset-inline: auto 0; max-inline-size: min(18rem, 55vw); padding: 12px; }
+  .copy-action :global(.copy-offer)::before { inset-inline: auto 16px; }
+  .copy-choices, .style-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .copy-choices { margin-block-start: 8px; }
+  .style-offer { display: grid; gap: 6px; }
+  .style-preview { padding: 10px; }
+  .style-preview h5 { margin: 0; font-size: inherit; }
+  .style-preview-actions { justify-content: flex-end; border-block-start: 1px solid var(--theme-separator); padding-block-start: 8px; }
   .writing-card { padding: 12px; border-radius: var(--radius-card); border: 1px solid var(--theme-separator); background: var(--theme-card); }
   .writing-heading, .undo { display: flex; align-items: center; gap: 8px; }
-  .writing-heading strong, .undo span { flex: 1; }
+  .writing-heading strong, .rewrite-undo { flex: 1; }
   .writing-heading :global(.writing-stop) { background: color-mix(in srgb, var(--theme-text) 9%, var(--theme-card)); }
   .writing-status { margin: 4px 0 0; }
   .writing-status, .secondary { color: var(--theme-secondary-text); font-size: var(--font-size-caption); }

@@ -1,22 +1,30 @@
 <script lang="ts">
   import Button from './Button.svelte';
 
-  let { options, onReply, skipLabel, onSkip, disabled = false }: {
+  let { options, onReply, skipLabel, onSkip, disabled = false, replyDisabled = false, primary = false, skipFirst = false }: {
     options: string[];
     onReply: (answer: string) => void;
     skipLabel?: string;
     onSkip?: () => void;
     disabled?: boolean;
+    replyDisabled?: boolean;
+    primary?: boolean;
+    skipFirst?: boolean;
   } = $props();
 </script>
 
-<div class="chips">
-  {#each options as option (option)}
-    <Button class="chip" {disabled} onclick={() => onReply(option)}>{option}</Button>
-  {/each}
+{#snippet skip()}
   {#if skipLabel && onSkip}
     <Button class="skip" {disabled} onclick={onSkip}>{skipLabel}</Button>
   {/if}
+{/snippet}
+
+<div class="chips">
+  {#if skipFirst}{@render skip()}{/if}
+  {#each options as option (option)}
+    <Button class={primary ? undefined : "chip"} variant={primary ? "primary" : "pill"} disabled={disabled || replyDisabled} onclick={() => onReply(option)}>{option}</Button>
+  {/each}
+  {#if !skipFirst}{@render skip()}{/if}
 </div>
 
 <style>

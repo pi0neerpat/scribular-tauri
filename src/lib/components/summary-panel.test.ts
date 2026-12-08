@@ -216,7 +216,7 @@ it('copies the saved note while a candidate stays pending', async () => {
   };
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: { session, management: true, prompts }, context: new Map([[COACH_CONTEXT, coach]]) });
-  const input = target.querySelector<HTMLTextAreaElement>('#coach-request')!;
+  const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
   input.value = 'Shorten Plan';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -328,7 +328,7 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
       return { jobId: id, unlisten: vi.fn() };
     });
     api.sessionCoachAccept.mockResolvedValueOnce({ ...before, summary: note, previousSummary: before.summary, canRedo: false });
-    const input = target.querySelector<HTMLTextAreaElement>('#coach-request')!;
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
     input.value = 'Shorten Plan';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
@@ -340,12 +340,21 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
 
   try {
     await accept('A');
+    expect(target.querySelector('.undo span')?.textContent).toBe('Changed with the Coach ·');
+    expect(noteBox(target)?.value).toBe('accepted A');
+    expect(target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.');
+    named(target, 'Transcript')!.click();
+    flushSync();
+    named(target, 'Note')!.click();
+    flushSync();
+    expect(target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.');
     writeText.mockRejectedValueOnce('Clipboard refused');
     await app.copy();
     expect(copy()).toBeNull();
     await app.copy();
     flushSync();
-    expect(copy()).not.toBeNull();
+    expect(copy()?.textContent).toContain('Update "Style" for future notes?');
+    expect(named(target, 'Undo')).toBeDefined();
     expect(writeText).toHaveBeenLastCalledWith('accepted A');
     named(copy()!, 'Just This Note')!.click();
     await app.copy();
@@ -357,7 +366,7 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     await accept('B');
     await app.copy();
     flushSync();
-    named(chat()!, 'Update Style')!.click();
+    named(chat()!, 'Also use this for my Style style')!.click();
     flushSync();
     expect(chat()).toBeNull();
     expect(copy()).toBeNull();
@@ -407,6 +416,32 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
   } finally {
     await unmount(app);
   }
+});
+
+it('preserves an in-place edit when accepting a stale Coach proposal', async () => {
+  const { current, target, app } = mountLive(session);
+  const revised = 'Proposed note';
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, result) => {
+    result({ jobId: 'edit', sessionId: session.id, outcome: { kind: 'candidate', candidateId: 'edit', note: revised } });
+    return { jobId: 'edit', unlisten: vi.fn() };
+  });
+  api.sessionCoachAccept.mockClear();
+  api.updateSession.mockImplementationOnce(async (_id, patch) => ({ ...session, summary: patch.summary }));
+  const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
+  input.value = 'Shorten Plan';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(named(target, 'Use This')).toBeDefined());
+
+  const note = noteBox(target)!;
+  note.value = 'My own edit';
+  note.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  named(target, 'Use This')!.click();
+  await vi.waitFor(() => expect(target.textContent).toContain('The note changed. Ask for a new revision to review.'));
+  expect(api.sessionCoachAccept).not.toHaveBeenCalled();
+  expect(fromStore(current).current.summary).toBe('My own edit');
+  await unmount(app);
 });
 
 it('does not show Undo on another note when a rewrite resolves after navigation', async () => {

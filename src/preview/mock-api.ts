@@ -311,23 +311,64 @@ export async function coachChoose(_draftId: string, _proposalId: string, _useThi
 export async function coachSave(_draftId: string, _name: string, _useNext: boolean): Promise<PromptList> { return structuredClone(promptList); }
 export async function coachCancel(_draftId: string): Promise<void> {}
 export async function getCoachAvailability(): Promise<CoachAvailability> { return structuredClone(config.coachAvailability); }
+const assessmentProposal = DAP_NOTE.replace(
+  'The client is noticing body cues sooner and used paced breathing to settle. Mood appears brighter than last session.',
+  '• Notices body cues sooner.\n• Used paced breathing to settle.\n• Mood brighter than last session.',
+);
+const combinedProposal = assessmentProposal.replace(
+  'Continue the Friday planning slot. Notice one more early cue before the next session.',
+  'Continue Friday planning and notice one more early cue before next session.',
+);
+
 export async function sessionCoachStart(
-  _sessionId: string,
+  sessionId: string,
   _request: string,
-  _onResult: (result: SessionCoachResult) => void,
+  onResult: (result: SessionCoachResult) => void,
   _onStopped: (stopped: SessionCoachStopped) => void,
   _priorRequests: string[] = [],
-  _priorCandidateId: string | null = null,
+  priorCandidateId: string | null = null,
 ): Promise<{ jobId: string; unlisten: () => void }> {
-  return { jobId: 'preview-job', unlisten: () => {} };
+  const jobId = 'preview-coach-job';
+  if (priorCandidateId && (config.screen === 'sc-17' || config.screen === 'sc-22')) {
+    return { jobId, unlisten: () => {} };
+  }
+  const timer = setTimeout(() => onResult({
+    jobId,
+    sessionId,
+    outcome: config.screen === 'sc-14'
+      ? { kind: 'reply', message: "I can change length, quotes and sections. Ask for one of those changes." }
+      : priorCandidateId
+        ? { kind: 'candidate', candidateId: 'combined', note: combinedProposal }
+        : { kind: 'candidate', candidateId: 'assessment', note: assessmentProposal },
+  }), 30);
+  return { jobId, unlisten: () => clearTimeout(timer) };
 }
+
 export async function sessionCoachStop(_jobId: string): Promise<void> {}
-export async function sessionCoachAccept(sessionId: string, _candidateId: string): Promise<Session> {
-  const s = sessions.get(sessionId);
-  if (!s) throw new Error('Session not found');
-  return structuredClone(s);
+export async function sessionCoachAccept(sessionId: string, candidateId: string): Promise<Session> {
+  const current = sessions.get(sessionId);
+  if (!current) throw new Error('Session not found');
+  const updated = {
+    ...current,
+    summary: candidateId === 'combined' ? combinedProposal : assessmentProposal,
+    previousSummary: current.summary,
+    previousPromptId: current.promptId,
+    previousModelId: current.modelId,
+    canRedo: false,
+    copiedAt: null,
+  };
+  sessions.set(sessionId, updated);
+  return structuredClone(updated);
 }
-export async function sessionCoachStylePreview(_acceptedEditId: string): Promise<SessionCoachStylePreview | null> { return null; }
+
+export async function sessionCoachStylePreview(acceptedEditId: string): Promise<SessionCoachStylePreview> {
+  return {
+    previewId: acceptedEditId,
+    styleName: 'Brief DAP — My version',
+    createsCopy: true,
+    instructions: ['Use bullets in Assessment.', 'Keep the Plan section concise.'],
+  };
+}
 export async function sessionCoachStyleSave(_previewId: string): Promise<PromptList | null> { return null; }
 export async function sessionCoachStyleDiscard(_acceptedEditId: string): Promise<void> {}
 export const onSessionCoachResult = (_handler: (result: SessionCoachResult) => void) => noopUnlisten();

@@ -17,9 +17,9 @@ function setup() {
   const target = document.createElement('div');
   const state = $state<{ session: Session; availability: CoachAvailability }>({ session: saved, availability: ready });
   const app = mount(SessionCoach, { target, props: { get session() { return state.session; }, get availability() { return state.availability; } } });
-  const button = (label: string) => [...target.querySelectorAll('button')].find((item) => item.textContent === label)!;
+  const button = (label: string) => [...target.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
   const send = (request: string) => {
-    const input = target.querySelector('textarea')!;
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
     input.value = request;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
@@ -47,6 +47,9 @@ it('keeps the saved note, replaces a candidate after follow-up, and drops chat o
   flushSync();
   expect(ui.target.textContent).toContain('First note');
   ui.button('Keep the Old One').click();
+  flushSync();
+  expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One');
+  expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Kept your note as it was.');
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
   callbacks[1]({ jobId: 'job-2', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Second note' } });
@@ -77,7 +80,7 @@ it('disables candidate actions during follow-up and ignores a stopped late resul
   ui.send('Add bullets');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
   expect(ui.button('Use This').disabled).toBe(true);
-  ui.target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  ui.button('Stop').click();
   flushSync();
   expect(ui.button('Use This').disabled).toBe(true);
   callbacks[1]({ jobId: 'job-2', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Late note' } });
@@ -87,9 +90,11 @@ it('disables candidate actions during follow-up and ignores a stopped late resul
   expect(api.sessionCoachStop).toHaveBeenCalledWith('job-2');
   finishStop();
   await vi.waitFor(() => expect(ui.button('Use This').disabled).toBe(false));
+  expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Stopped. Your note and earlier proposal are unchanged.');
   ui.button('Use This').click();
   expect(api.sessionCoachAccept).toHaveBeenCalledWith('one', 'a');
-  await vi.waitFor(() => expect(ui.target.textContent).toContain('Revision saved.'));
+  await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.'));
+  expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Use This');
   unmount(ui.app);
 });
 
@@ -118,8 +123,8 @@ it('restores a candidate after failure and compares a successful follow-up to th
   expect(api.sessionCoachStart.mock.lastCall?.slice(4)).toEqual([['Shorten Plan'], 'a']);
   callbacks[2]({ jobId: 'job-3', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Combined note' } });
   flushSync();
-  expect(ui.target.querySelector('del')?.textContent).toBe('Saved note');
-  expect(ui.target.querySelector('ins')?.textContent).toBe('Combined note');
+  expect(ui.target.querySelector('del')?.textContent).toBe('Saved');
+  expect(ui.target.querySelector('ins')?.textContent).toBe('Combined');
   expect(ui.button('Use This').disabled).toBe(false);
   unmount(ui.app);
 });
@@ -141,11 +146,11 @@ it('shows stale acceptance and the shared availability reason', async () => {
   expect(ui.target.textContent).not.toContain('New note');
   ui.state.availability = { reason: 'loadFailed', message: 'Failed', sessionMessage: 'Summaries could not load', retry: 'tryAgain' };
   flushSync();
-  const input = ui.target.querySelector('textarea')!;
+  const input = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
   expect(input.disabled).toBe(true);
-  expect(input.placeholder).toBe('Summaries could not load');
-  expect(ui.target.querySelector(`#${input.getAttribute('aria-describedby')}`)?.textContent).toBe(input.placeholder);
-  expect(ui.button('Try Again')).toBeDefined();
+  expect(input.placeholder).toBe('Summaries unavailable · Coach unavailable.');
+  expect(ui.target.querySelector('[hidden]')?.textContent).toBe(input.placeholder);
+  expect(input.getAttribute('aria-describedby')).toBe(ui.target.querySelector('[hidden]')?.id);
   unmount(ui.app);
 });
 
@@ -156,7 +161,7 @@ it('stops a job whose start response arrives after Stop', async () => {
   const ui = setup();
   ui.send('Shorten Plan');
   flushSync();
-  ui.target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  ui.button('Stop').click();
   finish({ jobId: 'late-job', unlisten });
   await vi.waitFor(() => expect(api.sessionCoachStop).toHaveBeenCalledWith('late-job'));
   expect(unlisten).toHaveBeenCalledOnce();
@@ -181,7 +186,7 @@ it('keeps candidate actions disabled while acceptance is pending', async () => {
   expect(ui.button('Use This').disabled).toBe(true);
   expect(ui.button('Keep the Old One').disabled).toBe(true);
   finish({ ...saved, summary: 'New note' });
-  await vi.waitFor(() => expect(ui.target.textContent).toContain('Revision saved.'));
+  await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.'));
   unmount(ui.app);
 });
 
@@ -197,9 +202,48 @@ it('shows moved and repeated lines in their actual order', async () => {
   await vi.waitFor(() => expect(result).toBeDefined());
   result({ jobId: 'job', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'a', note: 'A\nA\nB' } });
   flushSync();
-  const rows = [...ui.target.querySelectorAll('[aria-label="Note changes"] > *')];
-  expect(rows.map((row) => [row.tagName, row.textContent])).toEqual([
-    ['SPAN', 'A'], ['DEL', 'B'], ['SPAN', 'A'], ['INS', 'B'],
+  const comparison = () => ui.target.querySelector('.comparison .note')!;
+  expect([...comparison().querySelectorAll('del, ins')].map((part) => [part.tagName, part.textContent])).toEqual([
+    ['DEL', 'B'], ['INS', 'B'],
   ]);
+  ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="Before"]')!.dispatchEvent(new Event('change'));
+  flushSync();
+  expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'B', 'A']);
+  ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="After"]')!.dispatchEvent(new Event('change'));
+  flushSync();
+  expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'A', 'B']);
+  unmount(ui.app);
+});
+
+it.each([
+  ['recording', "Recording in progress · The coach isn't available while you're recording."],
+  ['accessDenied', 'License ended · Coach unavailable.'],
+  ['unsupported', 'Summaries unavailable · Coach unavailable.'],
+] as const)('puts %s availability in the disabled composer', (reason, placeholder) => {
+  const ui = setup();
+  const input = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
+  input.value = 'Draft request';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  ui.state.availability = { ...ready, reason, sessionMessage: placeholder };
+  flushSync();
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe(placeholder);
+  expect(input.disabled).toBe(true);
+  expect(ui.button('Send').disabled).toBe(true);
+  expect(ui.target.querySelector('[role="log"]')?.textContent?.trim()).toBe('');
+  ui.state.availability = ready;
+  flushSync();
+  expect(input.value).toBe('Draft request');
+  unmount(ui.app);
+});
+
+it('keeps model recovery available beside the disabled composer', async () => {
+  api.retrySummaryModel.mockRejectedValueOnce('Summaries still could not load.');
+  const ui = setup();
+  ui.state.availability = { ...ready, reason: 'loadFailed', retry: 'tryAgain' };
+  flushSync();
+  expect(ui.button('Send').disabled).toBe(true);
+  ui.button('Try Again').click();
+  await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Summaries still could not load.'));
   unmount(ui.app);
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { before, after, headings = [] }: { before?: string; after: string; headings?: string[] } = $props();
+  let { before, after, headings = [], changesOnly = false }: { before?: string; after: string; headings?: string[]; changesOnly?: boolean } = $props();
 
   type Part = { kind: 'same' | 'removed' | 'added'; text: string; heading?: string };
   type Row = { heading: string; parts: Part[] };
@@ -45,6 +45,8 @@
     return parts;
   }
 
+  const isBullet = (text: string) => /^\s*(?:[•*-]|\d+[.)])\s/.test(text);
+
   function noteLines(text: string) {
     let section = '';
     return text.split('\n').map((line) => {
@@ -73,7 +75,8 @@
       while (oldIndex < i || newIndex < j) {
         const oldLine = oldIndex < i ? oldLines[oldIndex] : undefined;
         const newLine = newIndex < j ? newLines[newIndex] : undefined;
-        if (oldLine && newLine && !oldLine.heading && !newLine.heading && oldLine.section === newLine.section) {
+        if (oldLine && newLine && !oldLine.heading && !newLine.heading && oldLine.section === newLine.section
+          && (!changesOnly || isBullet(oldLine.text) === isBullet(newLine.text))) {
           rows.push({ heading: '', parts: wordDiff(oldLine.text, newLine.text) });
           oldIndex++;
           newIndex++;
@@ -91,7 +94,16 @@
       oldIndex = i + 1;
       newIndex = j + 1;
     }
-    return rows;
+    if (!changesOnly) return rows;
+    return rows.filter((row, index) => {
+      if (row.parts.some(({ kind }) => kind !== 'same')) return true;
+      if (!row.heading) return false;
+      // Retain the headings for edited sections.
+      for (let next = index + 1; next < rows.length && !rows[next].heading; next++) {
+        if (rows[next].parts.some(({ kind }) => kind !== 'same')) return true;
+      }
+      return false;
+    });
   });
 </script>
 

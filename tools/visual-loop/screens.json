@@ -51,6 +51,106 @@
       "viewport": { "width": 780, "height": 520 },
       "previewQuery": "screen=nsc-01&theme=light",
       "designNotes": "Note Styles sidebar view listing Custom and Built-in styles with New from Example Note, New Blank Style, Edit/View actions, and Show in style menu toggles."
+    },
+    {
+      "id": "sc-10",
+      "title": "Copy prompt",
+      "designPng": "session-coach/screens/10-copy-prompt.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#10",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-10&theme=light",
+      "designNotes": "Copy the accepted note and open the style offer beside Copy Note."
+    },
+    {
+      "id": "sc-14",
+      "title": "Couldn't change",
+      "designPng": "session-coach/screens/14-couldnt-change.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#14",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-14&theme=light",
+      "designNotes": "An unsupported request appears as a Coach reply. Option 3 keeps the chat below the note."
+    },
+    {
+      "id": "sc-15",
+      "title": "Idle Coach",
+      "designPng": "session-coach/screens/15-always-idle.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#15",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-15&theme=light",
+      "designNotes": "The note is editable with the Coach composer pinned to the bottom."
+    },
+    {
+      "id": "sc-16",
+      "title": "First proposal",
+      "designPng": "session-coach/screens/16-always-proposal.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#16",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-16&theme=light",
+      "designNotes": "Review the Assessment change while the saved note and composer remain available."
+    },
+    {
+      "id": "sc-17",
+      "title": "Preparing a follow-up",
+      "designPng": "session-coach/screens/17-always-follow-up.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#17",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-17&theme=light",
+      "designNotes": "The earlier comparison stays visible, its actions are disabled, and the composer shows Stop."
+    },
+    {
+      "id": "sc-18",
+      "title": "Combined proposal",
+      "designPng": "session-coach/screens/18-always-combined.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#18",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-18&theme=light",
+      "designNotes": "Review the Assessment and Plan edits together against the saved note."
+    },
+    {
+      "id": "sc-19",
+      "title": "Applied proposal",
+      "designPng": "session-coach/screens/19-always-applied.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#19",
+      "viewport": { "width": 940, "height": 900 },
+      "previewQuery": "screen=sc-19&theme=light",
+      "designNotes": "The applied note has a Coach Undo strip and a style offer for Brief DAP."
+    },
+    {
+      "id": "sc-20",
+      "title": "Kept the old note",
+      "designPng": "session-coach/screens/20-always-kept-old-one.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#20",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-20&theme=light",
+      "designNotes": "The chat records the choice and the note stays unchanged."
+    },
+    {
+      "id": "sc-21",
+      "title": "Coach unavailable",
+      "designPng": "session-coach/screens/21-always-unavailable.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#21",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-21&theme=light",
+      "designNotes": "The disabled composer explains why the Coach is unavailable during recording."
+    },
+    {
+      "id": "sc-22",
+      "title": "Stopped follow-up",
+      "designPng": "session-coach/screens/22-always-stopped.png",
+      "mockupHtml": "session-coach/mockup.html",
+      "mockupHash": "#22",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-22&theme=light",
+      "designNotes": "The Coach confirms the stop and restores the earlier proposal actions."
     }
   ]
 }
