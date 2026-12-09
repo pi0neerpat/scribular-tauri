@@ -270,4 +270,10 @@ it('counts writing attempts and offers the terse Shorter chip', async () => {
   const shorter = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Shorter')!;
   expect(shorter.getAttribute('aria-label')).toBe('Make it shorter');
   expect([...target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Make it shorter')).toBe(false);
+
+  // The chip still sends, and shows in the chat as, the fuller request.
+  rpc.coachInterpret.mockResolvedValue({ kind: 'writing', jobId: 'revision' });
+  shorter.click();
+  await vi.waitFor(() => expect(rpc.coachInterpret).toHaveBeenCalledWith('draft', 'Make it shorter'));
+  expect(target.textContent).toContain('Make it shorter');
 });

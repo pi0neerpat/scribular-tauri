@@ -477,7 +477,6 @@
     --theme-separator: var(--system-separator);
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
-  /* Sits over the content padding, below the alerts, so the window can still be dragged from the top. */
-  .drag-strip { position: absolute; inset: 0 0 auto; height: 1rem; }
-  .alerts { position: relative; z-index: 1; }
+  /* In flow above the scrolling content (which drops its top padding), so it never covers the notes. */
+  .drag-strip { flex: none; height: 1rem; }
 </style>

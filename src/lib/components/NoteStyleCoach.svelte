@@ -52,7 +52,7 @@
     'Shorter', 'One sentence per section', 'Include an exact quote when available',
     'Add a section', 'Remove a section', 'Make a section optional',
   ];
-  // "Shorter" matches the design; its spoken name stays the fuller request.
+  // "Shorter" matches the design; its spoken name, and the request it sends, stay the fuller one.
   const chipNames: Record<string, string> = { Shorter: 'Make it shorter' };
   const checkNames: Record<Check, string> = {
     sectionsPresent: 'required sections', noRepeats: 'repeated headings',
@@ -428,7 +428,7 @@
               {#if !work && (question || note)}
                 <div class="answers">
                   <ReplyChips options={question?.options ?? (options.length ? options : suggestions)} names={chipNames} disabled={blocked}
-                    onReply={(answer) => void respond(answer)} skipLabel="Skip, use your best guess"
+                    onReply={(answer) => void respond(chipNames[answer] ?? answer)} skipLabel="Skip, use your best guess"
                     onSkip={question?.allowSkip ? () => void respond(null) : undefined} />
                 </div>
               {/if}

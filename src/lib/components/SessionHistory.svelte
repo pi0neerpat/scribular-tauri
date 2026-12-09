@@ -398,9 +398,9 @@
     border-inline-end: 1px solid var(--theme-separator);
   }
   aside:not([hidden]) { display: grid; grid-template-rows: 38px minmax(0, 1fr); }
-  .content { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
-  .content-body.theme-paper { padding: 1rem; }
+  .content-body.theme-paper { padding: 0 1rem 1rem; }
   .history-page, .selected-session { height: 100%; }
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; gap: 1px; }
