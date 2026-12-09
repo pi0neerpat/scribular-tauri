@@ -9,7 +9,7 @@
   import ThemeBackground from './lib/components/ThemeBackground.svelte';
   import QuitConfirm from './lib/components/QuitConfirm.svelte';
   import TrialBadge from './lib/components/TrialBadge.svelte';
-  import { Button, Callout, Toolbar } from './lib/ui';
+  import { Button, Callout } from './lib/ui';
   import { appSettings } from './lib/app-settings';
   import { effectiveAppearance, pictureUnavailable, PICTURE_UNAVAILABLE, startAppearance } from './lib/appearance-store';
   import { navigation, navigationDisabled, navigationLockedBy, type AppView } from './lib/navigation';
@@ -418,14 +418,8 @@
       {:else if gate === 'open'}
         <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
           {#snippet toolbar()}
-            {#if view !== 'record'}
-              <div class="main-toolbar">
-                <Toolbar label="Main window">
-                  <div class="toolbar-title" data-tauri-drag-region></div>
-                  <TrialBadge onclick={openLicense} />
-                </Toolbar>
-              </div>
-            {/if}
+            <!-- Record has its own toolbar; other views keep a top strip for dragging the window. -->
+            {#if view !== 'record'}<div class="drag-strip" data-tauri-drag-region></div>{/if}
             {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
@@ -483,6 +477,7 @@
     --theme-separator: var(--system-separator);
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
-  .main-toolbar :global([role="toolbar"]) { padding-inline-start: var(--toolbar-leading-space, 12px); }
-  .toolbar-title { flex: 1; align-self: stretch; }
+  /* Sits over the content padding, below the alerts, so the window can still be dragged from the top. */
+  .drag-strip { position: absolute; inset: 0 0 auto; height: 1rem; }
+  .alerts { position: relative; z-index: 1; }
 </style>

@@ -30,15 +30,28 @@
     const oldWords = oldText.match(/\s*\S+|\s+$/g) ?? [];
     const newWords = newText.match(/\s*\S+|\s+$/g) ?? [];
     const parts: Part[] = [];
+    const push = (kind: Part['kind'], text: string) => {
+      if (!text) return;
+      const last = parts.at(-1);
+      if (kind === 'same' && last?.kind === 'same') last.text += text;
+      else parts.push({ kind, text });
+    };
+    // Spacing stays outside the highlight, and a spacing-only run is shown as plain new text.
+    const edit = (kind: 'removed' | 'added', run: string[]) => {
+      const [, lead, core, trail] = run.join('').match(/^(\s*)([\s\S]*?)(\s*)$/)!;
+      if (!core) { if (kind === 'added') push('same', lead); return; }
+      // An insertion right after a deletion reuses the deletion's leading space.
+      if (kind === 'removed' || parts.at(-1)?.kind !== 'removed') push('same', lead);
+      push(kind, core);
+      push('same', trail);
+    };
+    // Compare words without their spacing so a changed gap alone is not an edit.
+    const key = (word: string) => word.trim();
     let oldIndex = 0, newIndex = 0;
-    for (const [i, j] of matches(oldWords, newWords)) {
-      if (oldIndex < i) parts.push({ kind: 'removed', text: oldWords.slice(oldIndex, i).join('') });
-      if (newIndex < j) parts.push({ kind: 'added', text: newWords.slice(newIndex, j).join('') });
-      if (j < newWords.length) {
-        const last = parts.at(-1);
-        if (last?.kind === 'same') last.text += newWords[j];
-        else parts.push({ kind: 'same', text: newWords[j] });
-      }
+    for (const [i, j] of matches(oldWords.map(key), newWords.map(key))) {
+      if (oldIndex < i) edit('removed', oldWords.slice(oldIndex, i));
+      if (newIndex < j) edit('added', newWords.slice(newIndex, j));
+      if (j < newWords.length) push('same', newWords[j]);
       oldIndex = i + 1;
       newIndex = j + 1;
     }
@@ -116,9 +129,9 @@
     {@const startsSection = heading || parts[0]?.heading}
     <div class:section={startsSection} class:blank={!startsSection && parts.every(({ text }) => !text.trim())}>
       {#if heading}<strong>{heading}</strong>{/if}{#each parts as { kind, heading: editedHeading, text }}
-        {#if kind === 'removed'}<del>{@render notePart(editedHeading, text)}</del>
-        {:else if kind === 'added'}<ins>{@render notePart(editedHeading, text)}</ins>
-        {:else}{text}{/if}
+        {#if kind === 'same' || (!editedHeading && !text.trim())}{kind === 'removed' ? '' : text}
+        {:else if kind === 'removed'}<del>{@render notePart(editedHeading, text)}</del>
+        {:else}<ins>{@render notePart(editedHeading, text)}</ins>{/if}
       {/each}
     </div>
   {/each}

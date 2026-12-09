@@ -34,7 +34,7 @@
 <style>
   form { display: flex; align-items: center; gap: 4px; border: 1px solid var(--theme-separator); border-radius: 999px; background: var(--theme-surface); padding: 3px; }
   form:has(input:focus-visible) { outline: 2px solid var(--focus-ink, Highlight); }
-  input { flex: 1; min-width: 0; border: 0; outline: none; padding-inline-start: 8px; background: transparent; color: var(--theme-text); }
+  input { flex: 1; min-width: 0; border: 0; outline: none; padding-inline-start: 8px; background: transparent; color: var(--theme-text); font-size: var(--font-size-caption); }
   input:focus-visible { outline: none; }
   input::placeholder { color: var(--theme-secondary-text); }
   form.dimmed { opacity: .55; }

@@ -398,7 +398,7 @@
     border-inline-end: 1px solid var(--theme-separator);
   }
   aside:not([hidden]) { display: grid; grid-template-rows: 38px minmax(0, 1fr); }
-  .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .content { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
   .content-body.theme-paper { padding: 1rem; }
   .history-page, .selected-session { height: 100%; }
@@ -451,5 +451,4 @@
   .recovery-heading p { margin: 4px 0 0; }
   .warning { color: var(--theme-warning); }
   .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  @media (max-width: 700px) { .shell { grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr); } }
 </style>

@@ -294,12 +294,35 @@ it('DiffView marks inline edits while leaving section headings and shared text p
   const rows = target.querySelector('[aria-label="Note changes"]')!.children;
   expect([...rows].slice(0, 2).map((row) => row.firstElementChild?.textContent)).toEqual(['Data:', 'Assessment:']);
   expect([...rows[0].querySelectorAll('del, ins')].map((edit) => [edit.tagName, edit.textContent])).toEqual([
-    ['DEL', ' tired'], ['INS', ' better'], ['DEL', ' They took a walk.'],
+    ['DEL', 'tired'], ['INS', 'better'], ['DEL', 'They took a walk.'],
   ]);
-  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch.')).toBe(true);
-  expect(rows[1].querySelector('del')?.textContent).toBe(' flat.');
+  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch. ')).toBe(true);
+  expect(rows[1].querySelector('del')?.textContent).toBe('flat.');
   expect(rows[2].matches('.section')).toBe(true);
   expect(rows[2].querySelector('ins strong')?.textContent).toBe('Plan:');
+});
+
+it('DiffView keeps spacing outside edits and never renders empty highlights', () => {
+  const edited = render(DiffView, { before: 'Data: Client slept well.', after: 'Data: Client rested well and ate.', headings: ['Data'] });
+  const edits = [...edited.querySelectorAll('del, ins')];
+  expect(edits.map((edit) => [edit.tagName, edit.textContent])).toEqual([['DEL', 'slept well.'], ['INS', 'rested well and ate.']]);
+  expect(edits.every((edit) => edit.textContent === edit.textContent?.trim())).toBe(true);
+
+  const spacing = render(DiffView, {
+    before: 'Data: Client slept well.\nPlan: Walk daily.',
+    after: 'Data: Client slept  well.\n\nPlan: Walk daily.',
+    headings: ['Data', 'Plan'],
+  });
+  expect(spacing.querySelectorAll('del, ins')).toHaveLength(0);
+  expect(spacing.querySelector('[aria-label="Note changes"]')?.textContent).toContain('Client slept  well.');
+});
+
+it('ReplyChips gives terse chips a fuller accessible name', () => {
+  const chips = render(ReplyChips, { options: ['Shorter', 'Add a section'], names: { Shorter: 'Make it shorter' }, onReply: vi.fn() });
+  const [shorter, add] = chips.querySelectorAll('button');
+  expect(shorter.textContent).toBe('Shorter');
+  expect(shorter.getAttribute('aria-label')).toBe('Make it shorter');
+  expect(add.hasAttribute('aria-label')).toBe(false);
 });
 
 it('ReplyChips dispatches a reply and skip separately and supports disabled actions', () => {

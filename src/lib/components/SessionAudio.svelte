@@ -103,11 +103,12 @@
         style:--played={`${duration ? Math.min(100, 100 * position / duration) : 0}%`}
         oninput={(e) => seek(Number(e.currentTarget.value))} />
       <span class="play-time">{formatTime(duration)}</span>
+      <!-- The native menu sits invisibly over the label so the chevron hugs the chosen speed, not the widest option. -->
       <label class="speed">
+        <span class="speed-display" aria-hidden="true">{speed}×<ChevronDown size={10} /></span>
         <select aria-label="Speed" bind:value={speed}>
           {#each SPEEDS as s (s)}<option value={s}>{s}×</option>{/each}
         </select>
-        <ChevronDown size={10} />
       </label>
     </div>
     {#if session.audioExpiresAt !== null}
@@ -154,9 +155,10 @@
     appearance: none; width: 12px; height: 12px; border-radius: 50%; margin-top: -4px;
     background: var(--theme-accent); border: 1px solid var(--theme-surface);
   }
-  .speed { display: inline-flex; align-items: center; position: relative; }
-  .speed select { appearance: none; padding: 3px 16px 3px 5px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--theme-text); }
-  .speed :global(svg) { position: absolute; inset-inline-end: 3px; pointer-events: none; }
+  .speed { display: inline-flex; align-items: center; position: relative; border-radius: var(--radius-control); }
+  .speed-display { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; color: var(--theme-text); white-space: nowrap; }
+  .speed select { position: absolute; inset: 0; width: 100%; opacity: 0; appearance: none; margin: 0; border: 0; font: inherit; cursor: pointer; }
+  .speed:has(select:focus-visible) { outline: 2px solid var(--focus-ink, var(--theme-accent)); outline-offset: 1px; }
   .lines { list-style: none; padding: 0; }
   .lines button {
     display: grid; gap: 2px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--radius-control);

@@ -392,14 +392,14 @@
 }} />
 
 <article class="session-page">
-  <div class="actions" role="group" aria-label="Session actions">
+  <div class="actions" role="group" aria-label="Session actions" data-tauri-drag-region>
     {#if unavailable && !session.summary}
       <Button variant="primary" onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
     {:else}
       <div class="copy-action" bind:this={copyAction}>
         <Button variant="primary" onclick={copy} disabled={!session.summary || working}
           aria-expanded={stylePhase === 'offered' ? copyOffer : undefined}
-          aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span aria-hidden="true">✓ </span>Copied{:else}Copy Note{/if}</Button>
+          aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span class="copied-check" aria-hidden="true">✓</span>Copied{:else}Copy Note{/if}</Button>
         <Popover open={stylePhase === 'offered' && copyOffer} class="copy-offer" id={copyOfferId}
           role="group" aria-label="Style offer after copying">
           <strong>Update “{offeredStyle}” for future notes?</strong>
@@ -651,12 +651,19 @@
     transform: translateX(-50%) rotate(45deg); background: inherit;
   }
   .tab:hover .audio-tooltip, .tab:focus-within .audio-tooltip { visibility: visible; }
-  .actions { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; align-items: center; flex-wrap: wrap; padding-inline: 4px; }
+  /* The top bar of the session page: one row, opaque so scrolled content never shows beneath it. */
+  .actions {
+    position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; align-items: center; flex-wrap: nowrap;
+    padding: 0 4px 8px var(--toolbar-leading-space, 4px); background: var(--theme-surface);
+  }
+  .actions > * { flex: none; }
+  .actions > .style-pill { flex: 0 1 auto; min-width: 0; }
+  .copied-check { margin-inline-end: 4px; }
   .style-pill :global(summary), .style-pill :global(.select-pill) { border: 1px solid var(--theme-separator); }
   .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { opacity: .5; }
   .style-pill :global(.native-picker > span:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .copy-action { position: relative; }
-  .copy-action :global(.copy-offer) { inset-inline: auto 0; max-inline-size: min(18rem, 55vw); padding: 12px; }
+  .copy-action :global(.copy-offer) { inset-inline: auto 0; max-inline-size: min(20rem, 60vw); padding: 12px; }
   .copy-action :global(.copy-offer)::before { inset-inline: auto 16px; }
   .copy-explanation { margin-block: 4px; }
   .copy-choices, .style-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -693,7 +700,7 @@
   .has-tip :global(.first-note-tip) {
     inset-inline: auto 0;
     box-sizing: border-box;
-    width: 318px;
+    width: 290px;
     padding: 12px 30px 12px 14px;
     border-radius: var(--radius-sheet);
   }

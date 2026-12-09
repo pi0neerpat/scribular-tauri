@@ -1,8 +1,10 @@
 <script lang="ts">
   import Button from './Button.svelte';
 
-  let { options, onReply, skipLabel, onSkip, disabled = false, replyDisabled = false, primary = false, skipFirst = false }: {
+  let { options, names = {}, onReply, skipLabel, onSkip, disabled = false, replyDisabled = false, primary = false, skipFirst = false }: {
     options: string[];
+    /** Fuller accessible names for terse chips; each must contain the chip's visible text. */
+    names?: Record<string, string>;
     onReply: (answer: string) => void;
     skipLabel?: string;
     onSkip?: () => void;
@@ -22,7 +24,7 @@
 <div class="chips">
   {#if skipFirst}{@render skip()}{/if}
   {#each options as option (option)}
-    <Button class={primary ? undefined : "chip"} variant={primary ? "primary" : "pill"} disabled={disabled || replyDisabled} onclick={() => onReply(option)}>{option}</Button>
+    <Button class={primary ? undefined : "chip"} variant={primary ? "primary" : "pill"} disabled={disabled || replyDisabled} aria-label={names[option]} onclick={() => onReply(option)}>{option}</Button>
   {/each}
   {#if !skipFirst}{@render skip()}{/if}
 </div>

@@ -37,6 +37,19 @@ describe('SessionAudio component (AS19)', () => {
     vi.useRealTimers();
   });
 
+  it('shows only the chosen speed beside the chevron while keeping the native Speed menu', async () => {
+    const { target, app } = await render({ session: session('speed'), active: true });
+    const select = target.querySelector<HTMLSelectElement>('select[aria-label="Speed"]')!;
+    const display = () => target.querySelector('.speed-display')?.textContent?.trim();
+    expect(display()).toBe('1×');
+    expect(target.querySelector('.speed-display')?.getAttribute('aria-hidden')).toBe('true');
+    select.value = '1.5';
+    select.dispatchEvent(new Event('change'));
+    flushSync();
+    expect(display()).toBe('1.5×');
+    unmount(app);
+  });
+
   it('renders the player and revokes on unmount', async () => {
     const { target, app } = await render({ session: session('a'), active: true });
     expect(target.querySelector('audio')?.getAttribute('src')).toBe('blob:test/1');

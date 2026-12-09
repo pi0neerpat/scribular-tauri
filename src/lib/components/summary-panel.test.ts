@@ -80,6 +80,10 @@ it('copies the saved summary, reports success, and rewrites when a style is pick
   await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('saved summary'));
   await vi.waitFor(() => expect(api.markNoteCopied).toHaveBeenCalledWith('session-1', 'saved summary'));
   await vi.waitFor(() => expect(named(target, 'Copied')).toBeDefined());
+  // The check mark is spaced by its own box, so flex layout can't collapse it into "✓Copied".
+  const check = named(target, 'Copied')!.querySelector('.copied-check');
+  expect(check?.textContent).toBe('✓');
+  expect(check?.getAttribute('aria-hidden')).toBe('true');
   await vi.waitFor(() => expect(styleSelect(target).disabled).toBe(false));
   pick(target, 'prompt-1');
   await vi.waitFor(() => expect(api.regenerateSummary).toHaveBeenCalledWith('session-1', 'prompt-1'));
