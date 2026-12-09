@@ -49,7 +49,7 @@ screenshot "08-change"
 click "Keep the Old One"
 expect "I’ll keep the earlier version"
 expect-disabled "Changes" index 1
-click "Make it shorter" index 2
+click "Make it shorter"
 expect "Choose one:" timeout 300s
 click "Use This"
 expect "Done. I’ll use that change. Anything else?"
