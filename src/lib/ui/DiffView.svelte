@@ -51,7 +51,11 @@
     for (const [i, j] of matches(oldWords.map(key), newWords.map(key))) {
       if (oldIndex < i) edit('removed', oldWords.slice(oldIndex, i));
       if (newIndex < j) edit('added', newWords.slice(newIndex, j));
-      if (j < newWords.length) push('same', newWords[j]);
+      if (j < newWords.length) {
+        // A kept word that opens the new line still needs a gap after a deletion before it.
+        if (parts.at(-1)?.kind === 'removed' && !/^\s/.test(newWords[j])) push('same', oldWords[i].match(/^\s*/)![0] || ' ');
+        push('same', newWords[j]);
+      }
       oldIndex = i + 1;
       newIndex = j + 1;
     }

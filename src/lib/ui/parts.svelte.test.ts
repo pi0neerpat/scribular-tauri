@@ -317,6 +317,15 @@ it('DiffView keeps spacing outside edits and never renders empty highlights', ()
   expect(spacing.querySelector('[aria-label="Note changes"]')?.textContent).toContain('Client slept  well.');
 });
 
+it('DiffView keeps the gap between a deleted run and the kept text after it', () => {
+  const target = render(DiffView, { before: 'A b. C d.', after: 'C d.' });
+  const row = target.querySelector('[aria-label="Note changes"]')!;
+  expect(row.querySelector('del')?.textContent).toBe('A b.');
+  expect(row.querySelectorAll('ins')).toHaveLength(0);
+  expect(row.textContent?.trim()).toBe('A b. C d.');
+  expect(row.innerHTML.replace(/<!---->/g, '')).toMatch(/<del[^>]*>A b\.<\/del> C d\./);
+});
+
 it('ReplyChips gives terse chips a fuller accessible name', () => {
   const chips = render(ReplyChips, { options: ['Shorter', 'Add a section'], names: { Shorter: 'Make it shorter' }, onReply: vi.fn() });
   const [shorter, add] = chips.querySelectorAll('button');
