@@ -391,7 +391,7 @@
   }
 }} />
 
-<article class="session-page">
+<article class="session-page" class:tip-open={showTip}>
   <div class="actions" role="group" aria-label="Session actions" data-tauri-drag-region>
     {#if unavailable && !session.summary}
       <Button variant="primary" onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
@@ -623,7 +623,10 @@
   .session-page { display: flex; flex-direction: column; height: 100%; }
   .session-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
   header { margin-block: 12px; }
-  h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); }
+  h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); overflow-wrap: anywhere; }
+  /* The first-note tip (290px, right-aligned with the header) overlays the top of the note; keep the title clear of it. */
+  .tip-open header { padding-inline-end: calc(290px + 12px); }
+  .tip-open h1 { font-size: var(--font-size-page-title); }
   .metadata { margin-top: 4px; color: var(--theme-secondary-text); }
   .metadata :global(.edit-speakers) { margin-inline-start: 4px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
