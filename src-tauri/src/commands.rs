@@ -1591,10 +1591,7 @@ pub async fn open_call_app(app_name: String) -> Result<(), String> {
     .map_err(|_| "Couldn’t open the app. Try again.".to_string())?
 }
 
-fn open_call_app_with(
-    app_name: &str,
-    mut launch: impl FnMut(&str) -> bool,
-) -> Result<(), String> {
+fn open_call_app_with(app_name: &str, mut launch: impl FnMut(&str) -> bool) -> Result<(), String> {
     let Some(bundle_ids) = call_app_bundle_ids(app_name) else {
         crate::diag::log::log("WARN", "call_app", "open refused: not a known call app");
         return Err("That app can’t be opened from Scribular.".into());
@@ -2180,7 +2177,10 @@ mod tests {
             "Safari",
             "Firefox",
         ] {
-            assert!(call_app_bundle_ids(name).is_some_and(|ids| !ids.is_empty()), "{name}");
+            assert!(
+                call_app_bundle_ids(name).is_some_and(|ids| !ids.is_empty()),
+                "{name}"
+            );
         }
         for name in [
             "afplay",
