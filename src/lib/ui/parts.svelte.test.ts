@@ -191,6 +191,12 @@ it('SearchField exposes the native search field, name and value', () => {
   expect(input?.closest('label')?.control).toBe(input);
 });
 
+it('SearchField shows the design\'s ⌕ glyph without adding it to the field name', () => {
+  const glyph = render(SearchField, { 'aria-label': 'Find notes' }).querySelector('label > .glyph');
+  expect(glyph?.textContent).toBe('⌕');
+  expect(glyph?.getAttribute('aria-hidden')).toBe('true');
+});
+
 it('Toolbar is a named drag region without making its controls draggable', () => {
   const toolbar = render(Toolbar, { label: 'Document', children: snippet('<button>Save</button>') }).querySelector('[role="toolbar"][aria-label="Document"][data-tauri-drag-region]');
   expect(toolbar?.querySelector('button:not([data-tauri-drag-region])')?.textContent).toBe('Save');

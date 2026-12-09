@@ -716,4 +716,6 @@
   .tip :global(.coach-entry) { min-height: 18px; padding: 0; text-decoration: none; text-align: start; }
   .tip :global(.coach-entry:hover:not([aria-disabled="true"])) { text-decoration: underline; }
   .tip :global(.tip-close) { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; background: transparent; color: var(--theme-secondary-text); }
+  /* Scrolled into view with the design's gap above the composer line (sc-19). */
+  .style-offer { scroll-margin-block-end: 16px; }
 </style>
