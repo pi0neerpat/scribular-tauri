@@ -243,9 +243,10 @@
   .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; }
   .coach-slot.with-retry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
-  .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 8px 16px; }
-  /* Scrolling to the end keeps the design's gap between the last reply buttons and the composer line. */
-  .chat-end { scroll-margin-block-end: 16px; }
+  /* The design's 16px gap between the last reply buttons and the composer line, scrolled to the end, is this 4px
+     plus the 12px bottom padding of the scroll area (SummaryPanel's .session-scroll); .chat-end cancels its flex gap. */
+  .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 8px 4px; }
+  .chat-end { margin-block-start: -5px; scroll-margin-block-end: 16px; }
   .proposal { border: 1px solid var(--theme-separator); border-radius: var(--radius-card); padding: 8px; background: var(--theme-surface); }
   .comparison { max-height: 14rem; overflow: auto; padding: 4px; font-size: var(--font-size-caption); }
 </style>
