@@ -210,4 +210,16 @@ describe('Open <App> in the app-not-open callout', () => {
     expect(other.querySelector('.closed-app button')).toBeNull();
     expect(other.textContent).not.toContain('Open afplay');
   });
+
+  it('lays out the callout like the design: info icon, message, then the Open button', async () => {
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
+    listAudioApps.mockResolvedValue([]);
+    const target = await renderRecordView();
+    await vi.waitFor(() => expect(openButton(target)).toBeDefined());
+    const children = [...target.querySelector('.closed-app')!.children];
+    expect(children[0].classList.contains('closed-app-icon')).toBe(true);
+    expect(children[0].querySelector('svg circle')).not.toBeNull();
+    expect(children[1].classList.contains('closed-app-text')).toBe(true);
+    expect(children[2]).toBe(openButton(target));
+  });
 });

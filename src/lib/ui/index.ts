@@ -39,3 +39,4 @@ export { default as Ellipsis } from './icons/Ellipsis.svelte';
 export { default as Plus } from './icons/Plus.svelte';
 export { default as Trash } from './icons/Trash.svelte';
 export { default as Sparkles } from './icons/Sparkles.svelte';
+export { default as Info } from './icons/Info.svelte';
