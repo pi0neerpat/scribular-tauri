@@ -277,6 +277,12 @@
     return () => window.removeEventListener('focus', refresh);
   });
 
+  // A launch error belongs to the app it was for; choosing another app clears it.
+  $effect(() => {
+    void selectedApp;
+    openAppError = null;
+  });
+
   async function openSelectedApp() {
     const app = openableApp;
     if (!app || openingApp) return;

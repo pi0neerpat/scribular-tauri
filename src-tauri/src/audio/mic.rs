@@ -49,7 +49,7 @@ pub(crate) fn permission_blocked() -> bool {
 /// HAL metadata. No stream is opened, so this never prompts for microphone
 /// access.
 pub(crate) fn default_input_device_name() -> Option<String> {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     if let Ok(name) = std::env::var("SCRIBULAR_UITEST_MICROPHONE_NAME") {
         return non_empty(Some(name));
     }

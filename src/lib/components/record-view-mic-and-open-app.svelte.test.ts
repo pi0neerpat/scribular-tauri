@@ -107,6 +107,16 @@ describe('Record screen microphone name', () => {
     expect(micRow(target)?.textContent?.trim()).toBe('AirPods Pro');
   });
 
+  it('refreshes the name when the document becomes visible again', async () => {
+    const target = await renderRecordView();
+    await vi.waitFor(() => expect(micRow(target)?.textContent?.trim()).toBe('MacBook Pro Microphone'));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    getDefaultMicrophoneName.mockResolvedValue('Studio Display Microphone');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(micRow(target)?.textContent?.trim()).toBe('Studio Display Microphone'));
+    visibility.mockRestore();
+  });
+
   it('hides the name on On a call and when microphone access is blocked', async () => {
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     const call = await renderRecordView();
@@ -163,6 +173,26 @@ describe('Open <App> in the app-not-open callout', () => {
     openButton(target, 'Open Discord')!.click();
     await vi.waitFor(() => expect(target.querySelector('.open-app-error')).toBeNull());
     finish();
+  });
+
+  it('clears a launch error when a different app is chosen', async () => {
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Discord' });
+    openCallApp.mockRejectedValueOnce('Couldn’t open Discord. Make sure it’s installed and try again.');
+    const target = await renderRecordView();
+    await vi.waitFor(() => expect(openButton(target, 'Open Discord')).toBeTruthy());
+    openButton(target, 'Open Discord')!.click();
+    await vi.waitFor(() => expect(target.querySelector('.open-app-error')).not.toBeNull());
+    const choose = async (name: string) => {
+      target.querySelector<HTMLButtonElement>('.app-picker')!.click();
+      await vi.waitFor(() => expect(target.querySelector(`.app-option[aria-label="${name}"]`)).not.toBeNull());
+      target.querySelector<HTMLButtonElement>(`.app-option[aria-label="${name}"]`)!.click();
+      await vi.waitFor(() => expect(target.querySelector('.app-picker')?.getAttribute('aria-label')).toBe(`App: ${name}`));
+    };
+    await choose('Zoom');
+    await vi.waitFor(() => expect(openButton(target)).toBeTruthy());
+    await choose('Discord');
+    await vi.waitFor(() => expect(openButton(target, 'Open Discord')).toBeTruthy());
+    expect(target.querySelector('.open-app-error')).toBeNull();
   });
 
   it('hides the button when the app is open or is not a known call app', async () => {
