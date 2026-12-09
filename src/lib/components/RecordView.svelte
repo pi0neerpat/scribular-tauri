@@ -14,6 +14,8 @@
     getOnboardingState,
     markAppAudioExplainerShown,
     microphonePermissionBlocked,
+    getDefaultMicrophoneName,
+    openCallApp,
     systemAudioPermissionStatus,
     openPrivacySettings,
     recordingState,
@@ -158,6 +160,11 @@
     { title: 'Not open', names: [...new Set([...commonApps, ...(selectedApp ? [selectedApp] : [])])].filter((name) => !apps.includes(name)) },
     { title: 'Other App…', names: apps.filter((name) => !commonApps.includes(name) && name !== selectedApp) },
   ]);
+  let micName = $state<string | null>(null);
+  let micNameReady = $state(false);
+  let openingApp = $state(false);
+  let openAppError = $state<{ app: string; message: string } | null>(null);
+  let openableApp = $derived(selectedApp && commonApps.includes(selectedApp) ? selectedApp : null);
   let askSpeakerCount = $state(false);
   let styles = $state<PromptList | null>(null);
   let styleName = $derived(styles?.prompts.find((prompt) => prompt.id === styles?.activeId)?.name);
@@ -237,6 +244,53 @@
     window.addEventListener('focus', refresh);
     return () => { request++; window.removeEventListener('focus', refresh); };
   });
+
+  // The default microphone can change in System Settings while Scribular is in the background.
+  $effect(() => {
+    if (!active || recording) return;
+    let request = 0;
+    const refresh = async () => {
+      const latest = ++request;
+      try {
+        const name = await getDefaultMicrophoneName();
+        if (latest !== request) return;
+        micName = name;
+        micNameReady = true;
+      } catch {}
+    };
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      request++;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  });
+
+  // Coming back from a call app that was just opened should show whether it is now playing.
+  $effect(() => {
+    if (!active || !sourceReady || changingSource || recording || source.location !== 'onCall' || firstCall || pickerOpen || !selectedApp || selectedAppOpen) return;
+    const refresh = () => void refreshApps(false);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  });
+
+  async function openSelectedApp() {
+    const app = openableApp;
+    if (!app || openingApp) return;
+    openingApp = true;
+    openAppError = null;
+    try {
+      await openCallApp(app);
+      await refreshApps(false);
+    } catch (e) {
+      if (selectedApp === app) openAppError = { app, message: e instanceof Error ? e.message : String(e) };
+    } finally {
+      openingApp = false;
+    }
+  }
 
   $effect(() => {
     if (!active || !sourceReady || changingSource || recording || source.location !== 'onCall' || firstCall || pickerOpen) return;
@@ -727,6 +781,13 @@
         <span class="source-icon room-icon" aria-hidden="true"><Mic size={14} /></span>
       </div>
 
+      {#if source.location === 'inRoom' && !microphoneBlocked && micNameReady}
+        <p class="caption mic-name" title={micName ?? 'No microphone found'}>
+          <span class="mic-name-icon" aria-hidden="true"><Mic size={12} /></span>
+          <span class="mic-name-text">{micName ?? 'No microphone found'}</span>
+        </p>
+      {/if}
+
       {#if source.location === 'onCall'}
         <div class="call-source">
           <div class="picker-anchor" bind:this={pickerAnchor}>
@@ -766,7 +827,13 @@
         </div>
         {#if selectedApp && !selectedAppOpen}
           <Callout tone="warning" class="closed-app">
-            You can start now. Scribular records your microphone straight away and starts hearing {selectedApp} as soon as your call has sound.
+            <span>You can start now. Scribular records your microphone straight away and starts hearing {selectedApp} as soon as your call has sound.</span>
+            {#if openableApp}
+              <Button class="open-app" disabled={openingApp} onclick={() => void openSelectedApp()}>Open {openableApp}</Button>
+            {/if}
+            {#if openAppError?.app === selectedApp}
+              <span class="open-app-error" role="alert">{openAppError.message}</span>
+            {/if}
           </Callout>
         {/if}
         {#if /Chrome|Safari|Firefox|Edge|Brave/i.test(selectedApp ?? '')}
@@ -964,6 +1031,17 @@
   .app-check { margin-inline-start: auto; }
   .picker-footer { display: flex; justify-content: space-between; border-block-start: 1px solid var(--theme-separator); }
   .idle :global(.closed-app) { max-width: 36ch; text-align: start; }
+  .idle :global(.closed-app:has(.open-app)) {
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; max-width: min(420px, 100%);
+  }
+  .idle :global(.closed-app:has(.open-app) > span:first-child) { flex: 1 1 24ch; }
+  .idle :global(.closed-app .open-app) { flex: none; }
+  .open-app-error { flex-basis: 100%; color: var(--theme-danger); }
+  .mic-name {
+    display: inline-flex; align-items: center; gap: 5px; max-width: min(320px, 100%); margin: 0;
+  }
+  .mic-name-icon { display: inline-flex; flex: none; }
+  .mic-name-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   @container (max-width: 520px) {
     .picker-anchor :global(.picker-popover)::before { inset-inline-start: calc(50% - 4px); }
   }

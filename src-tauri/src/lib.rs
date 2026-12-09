@@ -171,6 +171,8 @@ pub fn run() {
             commands::complete_onboarding,
             commands::mark_app_audio_explainer_shown,
             commands::microphone_permission_blocked,
+            commands::get_default_microphone_name,
+            commands::open_call_app,
             commands::system_audio_permission_status,
             commands::get_first_note_tip_session,
             commands::dismiss_first_note_tip,

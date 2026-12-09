@@ -1548,6 +1548,66 @@ pub fn open_privacy_settings(pane: Privacy) -> Result<(), String> {
         })
 }
 
+/// The name of the default microphone, or `None` when there is none.
+#[tauri::command]
+pub async fn get_default_microphone_name() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(crate::audio::mic::default_input_device_name)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The bundle ids a known call app may be installed under, in launch order.
+/// Anything outside this list is never launched.
+fn call_app_bundle_ids(app_name: &str) -> Option<&'static [&'static str]> {
+    Some(match app_name {
+        "Zoom" => &["us.zoom.xos"],
+        "Microsoft Teams" => &["com.microsoft.teams2", "com.microsoft.teams"],
+        "FaceTime" => &["com.apple.FaceTime"],
+        "Slack" => &["com.tinyspeck.slackmacgap"],
+        "Discord" => &["com.hnc.Discord"],
+        "Google Chrome" => &["com.google.Chrome"],
+        "Safari" => &["com.apple.Safari"],
+        "Firefox" => &["org.mozilla.firefox"],
+        _ => return None,
+    })
+}
+
+/// Launches or focuses a known call app from the Record screen.
+#[tauri::command]
+pub async fn open_call_app(app_name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        open_call_app_with(&app_name, |bundle_id| {
+            std::process::Command::new("/usr/bin/open")
+                .arg("-b")
+                .arg(bundle_id)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+    })
+    .await
+    .map_err(|_| "Couldn’t open the app. Try again.".to_string())?
+}
+
+fn open_call_app_with(
+    app_name: &str,
+    mut launch: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
+    let Some(bundle_ids) = call_app_bundle_ids(app_name) else {
+        crate::diag::log::log("WARN", "call_app", "open refused: not a known call app");
+        return Err("That app can’t be opened from Scribular.".into());
+    };
+    if bundle_ids.iter().any(|id| launch(id)) {
+        return Ok(());
+    }
+    crate::diag::log::log("WARN", "call_app", "open failed: launch_failed");
+    Err(format!(
+        "Couldn’t open {app_name}. Make sure it’s installed and try again."
+    ))
+}
+
 /// The id of the session being recorded, if any.
 #[tauri::command]
 pub fn current_recording(recorder: State<Arc<Recorder>>) -> Option<String> {
@@ -2106,6 +2166,75 @@ mod tests {
             assert!(commands.iter().any(|c| c == open), "{open} is a command");
             assert!(!gated.iter().any(|c| c == open), "{open} remains available");
         }
+    }
+
+    #[test]
+    fn call_apps_are_allow_listed_by_bundle_id() {
+        for name in [
+            "Zoom",
+            "Microsoft Teams",
+            "FaceTime",
+            "Slack",
+            "Discord",
+            "Google Chrome",
+            "Safari",
+            "Firefox",
+        ] {
+            assert!(call_app_bundle_ids(name).is_some_and(|ids| !ids.is_empty()), "{name}");
+        }
+        for name in [
+            "afplay",
+            "-a",
+            "zoom",
+            "Zoom; rm -rf ~",
+            "/Applications/Zoom.app",
+            "../Zoom",
+            "",
+            "us.zoom.xos",
+        ] {
+            assert!(call_app_bundle_ids(name).is_none(), "{name:?}");
+            let mut launched = false;
+            let error = open_call_app_with(name, |_| {
+                launched = true;
+                true
+            })
+            .unwrap_err();
+            assert!(!launched, "{name:?} spawned a process");
+            assert!(!error.contains('/'), "{error}");
+        }
+    }
+
+    #[test]
+    fn open_call_app_falls_back_and_sanitizes_failures() {
+        let mut tried = Vec::new();
+        open_call_app_with("Microsoft Teams", |id| {
+            tried.push(id.to_string());
+            id == "com.microsoft.teams"
+        })
+        .unwrap();
+        assert_eq!(tried, ["com.microsoft.teams2", "com.microsoft.teams"]);
+
+        let mut tried = Vec::new();
+        open_call_app_with("Microsoft Teams", |id| {
+            tried.push(id.to_string());
+            true
+        })
+        .unwrap();
+        assert_eq!(tried, ["com.microsoft.teams2"]);
+
+        let mut tried = Vec::new();
+        let error = open_call_app_with("Microsoft Teams", |id| {
+            tried.push(id.to_string());
+            false
+        })
+        .unwrap_err();
+        assert_eq!(tried.len(), 2);
+        assert_eq!(
+            error,
+            "Couldn’t open Microsoft Teams. Make sure it’s installed and try again."
+        );
+        assert!(!error.contains("/Applications"), "{error}");
+        assert!(!error.contains("LSOpen"), "{error}");
     }
 
     #[test]

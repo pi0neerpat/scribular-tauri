@@ -35,7 +35,7 @@ let emitTranscriptWaiting: ((state: { sessionId: string; waiting: boolean }) => 
 vi.mock('../api', () => ({
   accessDenied: () => null, cancelJob, cancelTrayStart: vi.fn(async () => {}), currentRecording, deniedPrivacy, getRecordingSettings, getSession,
   getRecordingSource, setRecordingSource, getOnboardingState, markAppAudioExplainerShown,
-  microphonePermissionBlocked, systemAudioPermissionStatus, recordingState, onRecordingState, onSessionLevels,
+  microphonePermissionBlocked, getDefaultMicrophoneName: vi.fn(async () => 'MacBook Pro Microphone'), openCallApp: vi.fn(async () => {}), systemAudioPermissionStatus, recordingState, onRecordingState, onSessionLevels,
   listAudioApps, openPrivacySettings, pauseRecording: vi.fn(), resumeRecording: vi.fn(),
   onSessionProgress, onSessionTranscriptWaiting, onSessionSegments, startRecording, stopRecording,
   getPromptList: vi.fn(() => new Promise(() => {})), listSummaryModels: vi.fn(async () => []), setActivePrompt: vi.fn(),

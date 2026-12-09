@@ -125,6 +125,14 @@
           await waitFor('ready record screen', () =>
             document.querySelector<HTMLButtonElement>('section.record-plate button.start-button:not(:disabled)'),
           );
+          if (cfg.screen === 'rec-01') await waitFor('microphone name', () => document.querySelector('.record-plate .mic-name'));
+        } else if (cfg.screen === 'rec-05') {
+          await waitFor('Open Zoom button', () =>
+            [...document.querySelectorAll<HTMLButtonElement>('.closed-app button')].find((b) => b.textContent?.trim() === 'Open Zoom'),
+          );
+          await waitFor('ready record screen', () =>
+            document.querySelector<HTMLButtonElement>('section.record-plate button.start-button:not(:disabled)'),
+          );
         } else if (cfg.screen === 'nsc-01') {
           const stylesNav = await waitFor('Note Styles nav button', () =>
             [...document.querySelectorAll<HTMLButtonElement>('aside nav button')]

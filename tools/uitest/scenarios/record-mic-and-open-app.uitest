@@ -1,0 +1,26 @@
+# AS3. The idle Record screen names the default microphone (set by the debug override, so no real device is read) and offers "Open Zoom" when Zoom is chosen but not playing audio. The button is not clicked: that would launch a real app. A blank override (trimmed to nothing) stands in for a Mac with no input device.
+launch-with-env "SCRIBULAR_UITEST_MICROPHONE_NAME=UITest USB Microphone"
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect "UITest USB Microphone"
+screenshot "mic-name-in-the-room"
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "Zoom" timeout 60s
+expect "App: Zoom"
+expect "Zoom isn't open"
+expect "Open Zoom"
+expect-not "UITest USB Microphone"
+screenshot "call-app-not-open"
+click "In the room" index 1
+expect "UITest USB Microphone"
+quit
+wait-for-app-exit timeout 15s
+
+launch-with-env "SCRIBULAR_UITEST_MICROPHONE_NAME= "
+expect "Start recording" timeout 60s
+click "In the room" index 1
+expect "No microphone found"
+quit

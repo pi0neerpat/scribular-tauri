@@ -76,6 +76,16 @@ export function microphonePermissionBlocked(): Promise<boolean> {
   return invoke<boolean>('microphone_permission_blocked');
 }
 
+/** The name of macOS's default microphone, or null when none is connected. */
+export function getDefaultMicrophoneName(): Promise<string | null> {
+  return invoke<string | null>('get_default_microphone_name');
+}
+
+/** Launches or focuses one of the known call apps (Zoom, Teams, ...). */
+export function openCallApp(appName: string): Promise<void> {
+  return invoke<void>('open_call_app', { appName });
+}
+
 export const getFirstNoteTipSession = () => invoke<string | null>('get_first_note_tip_session');
 export const dismissFirstNoteTip = () => invoke<void>('dismiss_first_note_tip');
 
