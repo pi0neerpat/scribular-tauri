@@ -1039,12 +1039,11 @@
   .picker-footer { display: flex; justify-content: space-between; border-block-start: 1px solid var(--theme-separator); }
   /* Design rec 05: `.hintline.warn` — thin orange hairline on all sides, info icon, small pill action. */
   .idle :global(.closed-app) {
-    --hint-orange: #ff9f0a;
     display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px;
     box-sizing: border-box; max-width: min(420px, 100%); margin-top: 4px; padding: 7px 10px 7px 12px;
     border: 0; border-radius: 10px; text-align: start; font-size: 12px; line-height: 1.35;
-    background: color-mix(in srgb, var(--hint-orange) 10%, var(--theme-surface));
-    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--hint-orange) 45%, transparent);
+    background: color-mix(in srgb, var(--theme-warning) 10%, var(--theme-surface));
+    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--theme-warning) 45%, transparent);
   }
   .closed-app-icon { display: inline-flex; flex: none; padding-top: 1px; }
   .closed-app-text { flex: 1 1 24ch; min-width: 0; }
