@@ -67,7 +67,9 @@ let appSettingsState: AppSettings = {
   showBackgroundAnimation: false,
   checkForUpdatesAutomatically: false,
 };
-let recordingSourceState: RecordingSource = { location: 'inRoom', targetApp: null };
+let recordingSourceState: RecordingSource = config.screen === 'rec-05'
+  ? { location: 'onCall', targetApp: 'Zoom' }
+  : { location: 'inRoom', targetApp: null };
 let recordingSettingsState: RecordingSettings = {
   inputMode: 'mic',
   targetApp: null,
@@ -98,6 +100,8 @@ export async function completeOnboarding(): Promise<void> { onboardingCompleted 
 export async function markAppAudioExplainerShown(): Promise<void> {}
 export async function systemAudioPermissionStatus(): Promise<SystemAudioPermissionStatus> { return 'granted'; }
 export async function microphonePermissionBlocked(): Promise<boolean> { return false; }
+export async function getDefaultMicrophoneName(): Promise<string | null> { return 'MacBook Pro Microphone'; }
+export async function openCallApp(_appName: string): Promise<void> {}
 export async function getFirstNoteTipSession(): Promise<string | null> {
   return firstNoteTipDismissed ? null : config.targetSessionId;
 }

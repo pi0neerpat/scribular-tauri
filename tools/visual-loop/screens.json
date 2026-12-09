@@ -23,6 +23,16 @@
       "designNotes": "Record screen idle state with record button, In the room / On a call segmented source control, style picker pill, and trial badge."
     },
     {
+      "id": "rec-05",
+      "title": "Call app not open",
+      "designPng": "recording-and-session/screens/05-call-app-not-open.png",
+      "mockupHtml": "recording-and-session/mockup.html",
+      "mockupHash": "#05",
+      "viewport": { "width": 780, "height": 520 },
+      "previewQuery": "screen=rec-05&theme=light",
+      "designNotes": "On a call with Zoom selected but not playing audio: Zoom isn't open status, warning callout that recording can start now, and an Open Zoom pill button."
+    },
+    {
       "id": "rec-12",
       "title": "Session note-first",
       "designPng": "recording-and-session/screens/12-session-a-note-first.png",

@@ -12,6 +12,7 @@ const SESSION_COACH_SCREENS = ['sc-10', 'sc-14', 'sc-15', 'sc-16', 'sc-17', 'sc-
 export type PreviewScreenId =
   | 'app-shell-01'
   | 'rec-01'
+  | 'rec-05'
   | 'rec-12'
   | 'rec-21'
   | 'onboard-01'
@@ -38,6 +39,7 @@ export interface PreviewConfig {
 const VALID_SCREENS = new Set<PreviewScreenId>([
   'app-shell-01',
   'rec-01',
+  'rec-05',
   'rec-12',
   'rec-21',
   'onboard-01',

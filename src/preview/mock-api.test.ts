@@ -4,6 +4,7 @@ import {
   createPrompt,
   deletePrompt,
   duplicatePrompt,
+  getDefaultMicrophoneName,
   getPromptList,
   getSession,
   markNoteCopied,
@@ -16,6 +17,11 @@ import {
 } from './mock-api';
 
 describe('preview fixtures and mock-api', () => {
+  it('names the preview microphone and registers the call-app-not-open screen', async () => {
+    expect(await getDefaultMicrophoneName()).toBe('MacBook Pro Microphone');
+    expect(buildPreviewConfig('?screen=rec-05&theme=dark')).toMatchObject({ screen: 'rec-05', theme: 'dark' });
+  });
+
   it('derives fixture timestamps from fixed PREVIEW_EPOCH and matches sess-main duration to 50s audio', () => {
     const a = buildPreviewConfig('?screen=rec-21&theme=light');
     const b = buildPreviewConfig('?screen=rec-21&theme=light');

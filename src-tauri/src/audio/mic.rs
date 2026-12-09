@@ -45,6 +45,22 @@ pub(crate) fn permission_blocked() -> bool {
     false
 }
 
+/// The name of macOS's current default input device, read from CoreAudio
+/// HAL metadata. No stream is opened, so this never prompts for microphone
+/// access.
+pub(crate) fn default_input_device_name() -> Option<String> {
+    #[cfg(any(debug_assertions, test))]
+    if let Ok(name) = std::env::var("SCRIBULAR_UITEST_MICROPHONE_NAME") {
+        return non_empty(Some(name));
+    }
+    let device = cpal::default_host().default_input_device()?;
+    non_empty(device.description().ok().map(|d| d.name().to_string()))
+}
+
+fn non_empty(name: Option<String>) -> Option<String> {
+    name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
 impl Microphone for CpalMicrophone {
     fn open(&self, sink: Sink) -> Result<Box<dyn Capture>> {
         if permission_blocked() {
@@ -184,4 +200,36 @@ where
         },
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_names_are_trimmed_and_empty_names_are_absent() {
+        assert_eq!(
+            non_empty(Some(" MacBook Pro Microphone ".into())).as_deref(),
+            Some("MacBook Pro Microphone")
+        );
+        assert_eq!(non_empty(Some("   ".into())), None);
+        assert_eq!(non_empty(Some(String::new())), None);
+        assert_eq!(non_empty(None), None);
+    }
+
+    #[test]
+    fn uitest_override_sets_or_clears_the_device_name() {
+        let key = "SCRIBULAR_UITEST_MICROPHONE_NAME";
+        let previous = std::env::var(key).ok();
+        std::env::set_var(key, "Test USB Mic");
+        assert_eq!(default_input_device_name().as_deref(), Some("Test USB Mic"));
+        std::env::set_var(key, "");
+        assert_eq!(default_input_device_name(), None);
+        std::env::set_var(key, "  ");
+        assert_eq!(default_input_device_name(), None);
+        match previous {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+    }
 }
