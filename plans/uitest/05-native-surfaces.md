@@ -32,7 +32,7 @@ Source of truth for every AX path and command below: Phase A spike note `plans/e
     TAURI_SIGNING_PRIVATE_KEY=<scratch>/updater.key npm run tauri -- build --bundles app
   ```
   App: `$CARGO_TARGET_DIR/release/bundle/macos/Scribular.app`. ~4 min.
-- **Pre-existing failure, do not fix:** the build exits 1 *after* bundling because `src-tauri/tauri.conf.json:60` contains `REPLACE_WITH_TAURI_UPDATER_PUBKEY` (updater signer: `Invalid symbol 95, offset 7`). The `.app` is signed and usable. Do not edit `tauri.conf.json`.
+- **Fixed:** the build used to exit 1 after bundling because of the placeholder updater pubkey. The real pubkey is now set and `tools/uitest/tauri-debug-overlay.json` disables `bundle.createUpdaterArtifacts`, so the build exits 0.
 - After every rebuild: `bash tools/uitest/trust-build.sh <path>/Scribular.app` (trusts the new cdhash for the Scribular keychain items). The login password is already stored (`security find-generic-password -s scribular-uitest -a login-password >/dev/null && echo stored` prints `stored`); one-time setup is `bash tools/uitest/trust-build.sh --store-password` (Patrick only).
 - Host permissions verified: `AXIsProcessTrusted=true`, `CGPreflightScreenCaptureAccess=true`, Apple Events to System Events granted. Main display strip was 2560 px wide.
 - Run a scenario: `swift run --package-path tools/uitest uitest <scenario> --app <path>/Scribular.app` (plus Plan 4 flags). Unit tests: `swift test --package-path tools/uitest`.
