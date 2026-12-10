@@ -1,10 +1,10 @@
 use super::{
-    extract::{number, numbers, words, CoachQuestion},
+    extract::{number, numbers, sentence_range, words, CoachQuestion},
     spec::{compile, section, Emphasis, StyleSection, StyleSpec},
 };
 
 pub const SUGGESTIONS: &[&str] = &[
-    "Make it shorter",
+    "Shorter",
     "One sentence per section",
     "Include an exact quote when available",
     "Add a section",
@@ -38,7 +38,7 @@ impl Patch {
         let description = match self {
             Self::Length { before, after } if *before == (spec.sentence_min, spec.sentence_max) => {
                 (next.sentence_min, next.sentence_max) = *after;
-                format!("Use {}–{} sentences per section.", after.0, after.1)
+                format!("Use {} per section.", sentence_range(after.0, after.1))
             }
             Self::Quotes { before, after } if *before == (spec.quote_max, spec.quote_required) => {
                 (next.quote_max, next.quote_required) = *after;
@@ -320,7 +320,7 @@ pub fn interpret(spec: &StyleSpec, request: &str) -> Interpretation {
         return question(
             "How long should each section be?",
             [1, 2, 3]
-                .map(|n| format!("{n} sentences per section"))
+                .map(|n| format!("{} per section", sentence_range(n, n)))
                 .to_vec(),
         );
     }
@@ -483,5 +483,37 @@ mod tests {
             (old.heading.as_str(), new.heading.as_str()),
             ("Plan", "Notes")
         );
+    }
+
+    #[test]
+    fn length_copy_reads_grammatically() {
+        let (spec, _) = extract(SAMPLES[0].text).unwrap();
+        for (after, copy) in [
+            ((1, 1), "Use 1 sentence per section."),
+            ((2, 2), "Use 2 sentences per section."),
+            ((1, 2), "Use 1–2 sentences per section."),
+            ((2, 4), "Use 2–4 sentences per section."),
+        ] {
+            let patch = Patch::Length {
+                before: (spec.sentence_min, spec.sentence_max),
+                after,
+            };
+            assert_eq!(patch.apply(&spec).unwrap().1, copy);
+        }
+        let Interpretation::Question(q) = interpret(&spec, "change the sentences") else {
+            panic!()
+        };
+        assert_eq!(
+            q.options,
+            [
+                "1 sentence per section",
+                "2 sentences per section",
+                "3 sentences per section"
+            ]
+        );
+        assert!(matches!(
+            interpret(&spec, "Shorter"),
+            Interpretation::Patch(Patch::Length { .. })
+        ));
     }
 }

@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Scribular",
-        "width": 670,
-        "height": 552,
+        "width": 780,
+        "height": 520,
         "minWidth": 670,
-        "minHeight": 552,
+        "minHeight": 520,
         "visible": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

@@ -246,7 +246,8 @@
 
 </script>
 
-<div class="shell" class:sidebar-hidden={!sidebarVisible}>
+<!-- The shell itself is a drag region so the gutter around the inset sidebar still moves the window. -->
+<div class="shell" class:sidebar-hidden={!sidebarVisible} data-tauri-drag-region>
   <aside bind:this={sidebar} aria-label="Sidebar" data-tour="sessions" hidden={!sidebarVisible}>
     <div data-tauri-drag-region></div>
     <div class="sidebar">
@@ -328,7 +329,7 @@
       {/if}
       {#if clearResult}<Callout role="status">{clearResult}</Callout>{/if}
       <div class="sidebar-footer">
-        <Button class="delete-all" variant="destructive" disabled={!hasSessions || recording || clearing} onclick={confirmDeleteAll}>
+        <Button class="delete-all" disabled={!hasSessions || recording || clearing} onclick={confirmDeleteAll}>
           <Trash size={15} /> Delete All…
         </Button>
       </div>
@@ -391,16 +392,21 @@
   .shell { position: absolute; inset: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
   .sidebar-hidden .content { --toolbar-leading-space: 96px; }
+  /* Inset card sidebar (design: 8px inset, 214px wide, 14px corners) inside the 230px column. */
   aside {
     min-height: 0;
+    margin: 8px;
+    border-radius: 14px;
+    overflow: hidden;
     background: color-mix(in srgb, var(--theme-sidebar) 96%, transparent);
     backdrop-filter: blur(16px);
-    border-inline-end: 1px solid var(--theme-separator);
+    box-shadow: inset 0 0 0 .5px var(--theme-separator);
   }
-  aside:not([hidden]) { display: grid; grid-template-rows: 38px minmax(0, 1fr); }
+  /* 30px + the 8px inset keeps the search field at its former 46px from the window top. */
+  aside:not([hidden]) { display: grid; grid-template-rows: 30px minmax(0, 1fr); }
   .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .content-body { flex: 1; overflow: auto; }
-  .content-body.theme-paper { padding: 1rem; }
+  .content-body.theme-paper { padding: 0 1rem 1rem; }
   .history-page, .selected-session { height: 100%; }
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; gap: 1px; }
@@ -410,8 +416,12 @@
   .styles-icon { display: flex; color: var(--theme-accent); }
   nav :global([aria-current='page'] .styles-icon) { color: inherit; }
   .sessions { flex: 1; overflow-y: auto; min-height: 0; }
-  .sidebar-footer { border-top: 1px solid var(--theme-separator); padding-top: 8px; }
-  .sidebar-footer :global(.delete-all) { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border-radius: var(--radius-control); }
+  .sidebar-footer { border-top: 1px solid var(--theme-separator); padding-top: 6px; }
+  .sidebar-footer :global(.delete-all) {
+    display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%;
+    padding: 5px 10px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 500;
+    color: var(--theme-secondary-text); background: color-mix(in srgb, var(--theme-text) 4%, transparent);
+  }
   .sessions :global(header h2) { padding: 12px 10px 4px; font-size: var(--font-size-caption); font-weight: 600; color: var(--theme-secondary-text); }
   ul { padding: 0; margin: 0; list-style: none; }
   li + li { margin-top: 1px; }
@@ -451,5 +461,4 @@
   .recovery-heading p { margin: 4px 0 0; }
   .warning { color: var(--theme-warning); }
   .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  @media (max-width: 700px) { .shell { grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr); } }
 </style>

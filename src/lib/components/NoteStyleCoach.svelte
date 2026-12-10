@@ -49,9 +49,11 @@
   let committed = false;
 
   const suggestions = [
-    'Make it shorter', 'One sentence per section', 'Include an exact quote when available',
+    'Shorter', 'One sentence per section', 'Include an exact quote when available',
     'Add a section', 'Remove a section', 'Make a section optional',
   ];
+  // "Shorter" matches the design; its spoken name, and the request it sends, stay the fuller one.
+  const chipNames: Record<string, string> = { Shorter: 'Make it shorter' };
   const checkNames: Record<Check, string> = {
     sectionsPresent: 'required sections', noRepeats: 'repeated headings',
     optionalOmission: 'optional sections', length: 'section length',
@@ -409,7 +411,7 @@
                       <ProgressBar aria-label={work === 'reading' ? 'Reading your example' : 'Preparing your practice note'} max={3} value={attempt || undefined} />
                       <span class="progress-detail">
                         {#if work === 'reading'}Reading your example…
-                        {:else if work === 'writing'}Writing your practice note… This can take a minute or two.
+                        {:else if work === 'writing'}{attempt > 0 ? `${attempt} of 3 · ` : ''}Writing your practice note… This can take a minute or two.
                         {:else}Loading your saved style…{/if}
                       </span>
                     </div>
@@ -425,8 +427,8 @@
             {:else}
               {#if !work && (question || note)}
                 <div class="answers">
-                  <ReplyChips options={question?.options ?? (options.length ? options : suggestions)} disabled={blocked}
-                    onReply={(answer) => void respond(answer)} skipLabel="Skip, use your best guess"
+                  <ReplyChips options={question?.options ?? (options.length ? options : suggestions)} names={chipNames} disabled={blocked}
+                    onReply={(answer) => void respond(chipNames[answer] ?? answer)} skipLabel="Skip, use your best guess"
                     onSkip={question?.allowSkip ? () => void respond(null) : undefined} />
                 </div>
               {/if}

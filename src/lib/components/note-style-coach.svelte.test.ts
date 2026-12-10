@@ -232,7 +232,7 @@ it('follows a vague request with reply chips and an unsupported request with sug
   rpc.coachOpen.mockResolvedValue({ ...active, isAdjustment: true, note: null });
   rpc.coachInterpret
     .mockResolvedValueOnce({ kind: 'question', question: { text: 'What should change?', options: ['Shorter'], allowSkip: false } })
-    .mockResolvedValueOnce({ kind: 'unsupported', suggestions: ['Make it shorter'] });
+    .mockResolvedValueOnce({ kind: 'unsupported', suggestions: ['Shorter', 'Add a section'] });
   await start({ styleId: 'existing' });
   emitNote({ ...active, isAdjustment: true });
   const ask = (value: string) => {
@@ -240,12 +240,40 @@ it('follows a vague request with reply chips and an unsupported request with sug
     button('Send').click();
   };
   ask('make it better');
-  await vi.waitFor(() => expect(button('Shorter')).toBeDefined());
-  expect(target.textContent).toContain('What should change?');
+  await vi.waitFor(() => expect(target.textContent).toContain('What should change?'));
+  // The terse chip keeps the fuller request as its accessible name.
+  expect(button('Make it shorter')?.textContent?.trim()).toBe('Shorter');
+  expect(button('Add a section')).toBeUndefined();
   expect(button('Skip, use your best guess')).toBeUndefined();
   ask('sound warmer');
   await vi.waitFor(() => expect(target.textContent).toContain('I can change length, quotes and sections.'));
-  expect(button('Make it shorter')).toBeDefined();
+  expect(button('Add a section')).toBeDefined();
   expect(rpc.coachInterpret.mock.calls).toEqual([['draft', 'make it better'], ['draft', 'sound warmer']]);
   expect(target.querySelector('fieldset[aria-label="Compare the notes"]:disabled')).not.toBeNull();
+});
+
+it('counts writing attempts and offers the terse Shorter chip', async () => {
+  let progress!: (event: { draftId: string; jobId: string | null; attempt: number }) => void;
+  rpc.onCoachProgress.mockImplementation(async (handler) => { progress = handler; return () => {}; });
+  rpc.coachOpen.mockResolvedValue({ ...original, spec, isAdjustment: true });
+  await start({ styleId: 'existing' });
+  const detail = () => target.querySelector('.progress-detail')?.textContent?.trim();
+  expect(detail()).toBe('Writing your practice note… This can take a minute or two.');
+  progress({ draftId: 'draft', jobId: 'practice', attempt: 1 });
+  flushSync();
+  expect(detail()).toBe('1 of 3 · Writing your practice note… This can take a minute or two.');
+  progress({ draftId: 'draft', jobId: 'practice', attempt: 2 });
+  flushSync();
+  expect(detail()).toMatch(/^2 of 3 · Writing your practice note…/);
+
+  emitNote({ ...active, isAdjustment: true });
+  const shorter = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Shorter')!;
+  expect(shorter.getAttribute('aria-label')).toBe('Make it shorter');
+  expect([...target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Make it shorter')).toBe(false);
+
+  // The chip still sends, and shows in the chat as, the fuller request.
+  rpc.coachInterpret.mockResolvedValue({ kind: 'writing', jobId: 'revision' });
+  shorter.click();
+  await vi.waitFor(() => expect(rpc.coachInterpret).toHaveBeenCalledWith('draft', 'Make it shorter'));
+  expect(target.textContent).toContain('Make it shorter');
 });

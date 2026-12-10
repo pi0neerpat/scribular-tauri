@@ -23,11 +23,21 @@ describe('speaker assignment card', () => {
   it('shows quotes and naming choices for every detected voice', () => {
     const { body } = render(SpeakersCard, { props: { session } });
     for (let i = 1; i <= 6; i++) {
-      expect(body).toContain(`Speaker ${i}`);
+      expect(body).toContain(`Voice ${i}`);
+      expect(body).not.toContain(`Speaker ${i}`);
       expect(body).toContain(`quote ${i}`);
     }
     for (const label of ['Me', 'Client', 'Other…', 'Done']) expect(body).toContain(label);
     expect(body).toContain('Skip');
+  });
+
+  it('hides unedited default labels on pending rows but keeps names the user typed', () => {
+    const speakerMap = { SPEAKER_0: 'Speaker 1', SPEAKER_1: 'SPEAKER_1', SPEAKER_2: 'Dr. Lee', SPEAKER_3: 'You', SPEAKER_4: 'Speaker 1' };
+    const rawTranscript = Object.keys(speakerMap).map((id) => `${id}: hello`).join('\n');
+    const { body } = render(SpeakersCard, { props: { session: { ...session, speakerMap, rawTranscript } } });
+    const shown = [...body.matchAll(/class="speaker-name[^"]*">([^<]*)</g)].map((match) => match[1]);
+    // SPEAKER_4 was renamed to another voice's default, so it is a user choice.
+    expect(shown).toEqual(['Dr. Lee', 'Speaker 1']);
   });
 
   it('cycles five speaker colors in the confirmed transcript', () => {

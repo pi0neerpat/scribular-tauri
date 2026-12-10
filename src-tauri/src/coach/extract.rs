@@ -56,8 +56,8 @@ impl Uncertain {
             ),
             Self::Length => (
                 format!(
-                    "Should each section have {} sentences or allow a little room?",
-                    spec.sentence_min
+                    "Should each section have {} or allow a little room?",
+                    sentence_range(spec.sentence_min, spec.sentence_min)
                 ),
                 vec!["Use that length", "Allow a little room"],
             ),
@@ -125,8 +125,8 @@ impl Uncertain {
                 }
                 spec.sentence_max = max;
                 format!(
-                    "I’ll use {}–{} sentences per section.",
-                    spec.sentence_min, max
+                    "I’ll use {} per section.",
+                    sentence_range(spec.sentence_min, max)
                 )
             }
             Self::Quotes => {
@@ -211,6 +211,15 @@ pub fn numbers(text: &str) -> impl Iterator<Item = u8> + '_ {
                         .map(parse),
                 )
         })
+}
+
+/// Section length for coach copy: "1 sentence", "3 sentences" or "2–4 sentences".
+pub fn sentence_range(min: u8, max: u8) -> String {
+    match (min, max) {
+        (1, 1) => "1 sentence".into(),
+        (min, max) if min == max => format!("{max} sentences"),
+        (min, max) => format!("{min}–{max} sentences"),
+    }
 }
 
 pub fn number(text: &str) -> Option<u8> {
@@ -560,5 +569,26 @@ mod tests {
     fn length_answer_rejects_a_range_instead_of_echoing_only_its_first_number() {
         let (mut spec, _) = extract(SAMPLES[0].text).unwrap();
         assert!(Uncertain::Length.answer(&mut spec, "2-4").is_err());
+    }
+
+    #[test]
+    fn sentence_range_reads_grammatically() {
+        assert_eq!(sentence_range(1, 1), "1 sentence");
+        assert_eq!(sentence_range(2, 2), "2 sentences");
+        assert_eq!(sentence_range(1, 2), "1–2 sentences");
+        assert_eq!(sentence_range(2, 4), "2–4 sentences");
+    }
+
+    #[test]
+    fn length_answer_confirms_one_sentence_without_a_range() {
+        let (mut spec, _) = extract(SAMPLES[0].text).unwrap();
+        assert_eq!(
+            Uncertain::Length.answer(&mut spec, "1").unwrap(),
+            "I’ll use 1 sentence per section."
+        );
+        assert_eq!(
+            Uncertain::Length.answer(&mut spec, "3").unwrap(),
+            "I’ll use 3 sentences per section."
+        );
     }
 }

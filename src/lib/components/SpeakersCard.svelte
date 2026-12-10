@@ -39,6 +39,12 @@
   let names = $derived(overrides ?? session.speakerMap ?? {});
   let speakers = $derived(Object.entries(names));
 
+  // Mirrors the backend's default_speaker_map: SPEAKER_0 starts as "Speaker 1".
+  function defaultName(id: string) {
+    const n = Number(id.replace(/^SPEAKER_/, ''));
+    return `Speaker ${Number.isInteger(n) ? n + 1 : 1}`;
+  }
+
   function quote(raw: string | null, id: string) {
     const line = raw?.split('\n').find((row) => row.startsWith(`${id}:`));
     return line?.slice(id.length + 1).trim().slice(0, 100) ?? '';
@@ -124,7 +130,8 @@
               (value) => void choose(id, value)} />
           {#if naming}
             <label>{id}<input data-speaker={id} value={name} disabled={locked} oninput={(event) => setName(id, event.currentTarget.value)} /></label>
-          {:else if custom}
+          {:else if custom && name !== id && name !== defaultName(id)}
+            <!-- Unedited default labels ("Speaker 1") repeat the voice number, so only show names the user typed. -->
             <span class="speaker-name">{name}</span>
           {/if}
         </div>

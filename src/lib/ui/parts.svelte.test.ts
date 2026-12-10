@@ -191,6 +191,12 @@ it('SearchField exposes the native search field, name and value', () => {
   expect(input?.closest('label')?.control).toBe(input);
 });
 
+it('SearchField shows the design\'s ⌕ glyph without adding it to the field name', () => {
+  const glyph = render(SearchField, { 'aria-label': 'Find notes' }).querySelector('label > .glyph');
+  expect(glyph?.textContent).toBe('⌕');
+  expect(glyph?.getAttribute('aria-hidden')).toBe('true');
+});
+
 it('Toolbar is a named drag region without making its controls draggable', () => {
   const toolbar = render(Toolbar, { label: 'Document', children: snippet('<button>Save</button>') }).querySelector('[role="toolbar"][aria-label="Document"][data-tauri-drag-region]');
   expect(toolbar?.querySelector('button:not([data-tauri-drag-region])')?.textContent).toBe('Save');
@@ -294,12 +300,44 @@ it('DiffView marks inline edits while leaving section headings and shared text p
   const rows = target.querySelector('[aria-label="Note changes"]')!.children;
   expect([...rows].slice(0, 2).map((row) => row.firstElementChild?.textContent)).toEqual(['Data:', 'Assessment:']);
   expect([...rows[0].querySelectorAll('del, ins')].map((edit) => [edit.tagName, edit.textContent])).toEqual([
-    ['DEL', ' tired'], ['INS', ' better'], ['DEL', ' They took a walk.'],
+    ['DEL', 'tired'], ['INS', 'better'], ['DEL', 'They took a walk.'],
   ]);
-  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch.')).toBe(true);
-  expect(rows[1].querySelector('del')?.textContent).toBe(' flat.');
+  expect([...rows[0].childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === ' after lunch. ')).toBe(true);
+  expect(rows[1].querySelector('del')?.textContent).toBe('flat.');
   expect(rows[2].matches('.section')).toBe(true);
   expect(rows[2].querySelector('ins strong')?.textContent).toBe('Plan:');
+});
+
+it('DiffView keeps spacing outside edits and never renders empty highlights', () => {
+  const edited = render(DiffView, { before: 'Data: Client slept well.', after: 'Data: Client rested well and ate.', headings: ['Data'] });
+  const edits = [...edited.querySelectorAll('del, ins')];
+  expect(edits.map((edit) => [edit.tagName, edit.textContent])).toEqual([['DEL', 'slept well.'], ['INS', 'rested well and ate.']]);
+  expect(edits.every((edit) => edit.textContent === edit.textContent?.trim())).toBe(true);
+
+  const spacing = render(DiffView, {
+    before: 'Data: Client slept well.\nPlan: Walk daily.',
+    after: 'Data: Client slept  well.\n\nPlan: Walk daily.',
+    headings: ['Data', 'Plan'],
+  });
+  expect(spacing.querySelectorAll('del, ins')).toHaveLength(0);
+  expect(spacing.querySelector('[aria-label="Note changes"]')?.textContent).toContain('Client slept  well.');
+});
+
+it('DiffView keeps the gap between a deleted run and the kept text after it', () => {
+  const target = render(DiffView, { before: 'A b. C d.', after: 'C d.' });
+  const row = target.querySelector('[aria-label="Note changes"]')!;
+  expect(row.querySelector('del')?.textContent).toBe('A b.');
+  expect(row.querySelectorAll('ins')).toHaveLength(0);
+  expect(row.textContent?.trim()).toBe('A b. C d.');
+  expect(row.innerHTML.replace(/<!---->/g, '')).toMatch(/<del[^>]*>A b\.<\/del> C d\./);
+});
+
+it('ReplyChips gives terse chips a fuller accessible name', () => {
+  const chips = render(ReplyChips, { options: ['Shorter', 'Add a section'], names: { Shorter: 'Make it shorter' }, onReply: vi.fn() });
+  const [shorter, add] = chips.querySelectorAll('button');
+  expect(shorter.textContent).toBe('Shorter');
+  expect(shorter.getAttribute('aria-label')).toBe('Make it shorter');
+  expect(add.hasAttribute('aria-label')).toBe(false);
 });
 
 it('ReplyChips dispatches a reply and skip separately and supports disabled actions', () => {

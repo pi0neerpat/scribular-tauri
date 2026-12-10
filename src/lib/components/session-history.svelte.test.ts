@@ -397,3 +397,13 @@ it('uses theme colors throughout the shell', () => {
     expect(source, file).not.toMatch(/(?:^|[\s:'"])#[\da-f]{3,8}\b|\brgba?\(|\bCanvas(?:Text)?\b/i);
   }
 });
+
+it('renders Delete All as a secondary grey button, not a destructive red one', () => {
+  api.listSessions.mockResolvedValue([]);
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target });
+  const button = target.querySelector<HTMLButtonElement>('.delete-all')!;
+  expect(button.classList.contains('destructive')).toBe(false);
+  expect(button.textContent).toContain('Delete All…');
+  unmount(app);
+});
