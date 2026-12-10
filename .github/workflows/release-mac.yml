@@ -35,7 +35,8 @@ jobs:
         with:
           node-version: 24
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: Rust 1.100 changed the build dir layout (build/<pkg>/<hash>/out), which llama-cpp-sys-2 0.1.160 mis-parses.
+      - uses: dtolnay/rust-toolchain@1.99.1
 
       - run: npm ci
 
