@@ -131,7 +131,8 @@ jobs:
           xcrun stapler validate "$EXTRACT/Scribular.app"
           brew install minisign
           node -e 'const fs=require("node:fs"); const c=JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json")); fs.writeFileSync(process.env.RUNNER_TEMP+"/updater.pub", Buffer.from(c.plugins.updater.pubkey,"base64"))'
-          minisign -Vm "$TARBALL" -x "$TARBALL.sig" -p "$RUNNER_TEMP/updater.pub"
+          base64 -D -i "$TARBALL.sig" -o "$RUNNER_TEMP/updater.sig"
+          minisign -Vm "$TARBALL" -x "$RUNNER_TEMP/updater.sig" -p "$RUNNER_TEMP/updater.pub"
           du -h "$DMG" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create latest.json
