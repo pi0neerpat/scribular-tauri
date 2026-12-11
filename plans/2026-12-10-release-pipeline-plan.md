@@ -8,16 +8,14 @@ Goal: ship the app as it is on origin/main (420e052): signed, notarized, updater
 - Updater endpoint: `https://github.com/pi0neerpat/scribular-tauri-releases/releases/latest/download/latest.json` (tauri.conf.json:71). Updater driven from Rust (`src-tauri/src/update/mod.rs`).
 - AS12-AS17 defined in `plans/parity/05-auto-update.md:159-169` (only full listing); evidence in `plans/evidence/update.md`, all pending.
 
-## Gaps
-1. Updater pubkey placeholder (tauri.conf.json:70); no keypair; GH secrets TAURI_SIGNING_PRIVATE_KEY(+_PASSWORD) missing.
-2. Repo `pi0neerpat/scribular-tauri-releases` does not exist; secret RELEASES_REPO_TOKEN missing. (`scribular-releases` exists = Electron feed, must stay isolated.)
-3. Host keychain has no Developer ID identity and no notarytool profile -> local notarized builds impossible; CI has APPLE_* secrets (set 2026-11-03/04, last green run 2026-11-04).
-4. Docs live in docs/RELEASING.md, not docs/.
-5. arm64 only (by design, document it).
+## Status
+- Updater key configured in `tauri.conf.json`. The private key is at `~/.tauri/scribular-updater.key` with mode 600, the password is in Keychain under `scribular-tauri-updater`, and both updater GitHub Actions secrets are set.
+- Release CI is pinned to Rust 1.99.1 to preserve the llama-cpp-sys dylib build layout.
+- Dry run [48638443042](https://github.com/pi0neerpat/scribular-tauri/actions/runs/48638443042) compiled the app, ran Developer ID signing, then stopped at Apple notarization with HTTP 403 because a required agreement was missing or expired. The release verification step did not run.
+- The Mac host only has the Scribular Local Dev signing identity. Use CI for production signing.
+- The separate Tauri feed repository returned HTTP 404 and `RELEASES_REPO_TOKEN` is absent. The runbook is in `docs/RELEASING.md`; the workflow targets macOS arm64.
 
-## Steps
-1. Generate updater keypair; private key `~/.tauri/scribular-updater.key` (chmod 600), password in macOS keychain (service `scribular-tauri-updater`). Pubkey -> tauri.conf.json. Set GH secrets TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) from those.
-2. Dispatch release-mac.yml with publish=false on this branch (AS12): build, sign, notarize, staple, tar.gz+sig, latest.json, minisign verify.
-3. Local updater test (old -> new) with a local static server and local dev signing (AS13-style, not notarized).
-4. Move/update runbook to docs/RELEASING.md.
-5. PR. Stop before creating the releases repo / publishing.
+## Remaining steps
+1. Have the Apple Developer Account Holder accept the pending agreement, then rerun with `publish=false` to verify the build, signing, notarization, stapling and signed updater artifacts.
+2. Verify a signed old-to-new update using the isolated macOS test user and record applicable AS12–AS17 results.
+3. After publication authorization, provision the public feed repository and put its scoped write token in the source repository's GitHub Actions secret `RELEASES_REPO_TOKEN`.
