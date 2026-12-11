@@ -8,7 +8,7 @@
 gh workflow run release-mac.yml -f bump=patch -f publish=true -f notes="What changed"
 ```
 
-Use `-f publish=false` for a dry run (builds and verifies, publishes nothing). Releases are arm64 only (`darwin-aarch64` in `latest.json`). Releases are CI-only: the host Mac has no Developer ID identity or notary profile, so local builds cannot be notarized.
+Use `-f publish=false` for a dry run (builds and verifies, uploads only Actions artifacts). Releases are arm64 only (`darwin-aarch64` in `latest.json`). Releases are CI-only: the host Mac has no Developer ID identity or notary profile, so local builds cannot be notarized.
 
 ## Updater signing key
 

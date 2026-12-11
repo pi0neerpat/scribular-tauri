@@ -29,7 +29,7 @@ Source of truth for every AX path and command below: Phase A spike note `plans/e
   ```sh
   CI=1 npm run tauri -- signer generate --ci -w <scratch>/updater.key   # once, outside the repo
   CARGO_TARGET_DIR=/Users/admin/cargo-target/<clone> APPLE_SIGNING_IDENTITY='Scribular Local Dev' \
-    TAURI_SIGNING_PRIVATE_KEY=<scratch>/updater.key npm run tauri -- build --bundles app
+    TAURI_SIGNING_PRIVATE_KEY=<scratch>/updater.key npm run tauri -- build --bundles app --config tools/uitest/tauri-debug-overlay.json
   ```
   App: `$CARGO_TARGET_DIR/release/bundle/macos/Scribular.app`. ~4 min.
 - **Fixed:** the build used to exit 1 after bundling because of the placeholder updater pubkey. The real pubkey is now set and `tools/uitest/tauri-debug-overlay.json` disables `bundle.createUpdaterArtifacts`, so the build exits 0.

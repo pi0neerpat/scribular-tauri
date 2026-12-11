@@ -49,5 +49,4 @@ Shipped in PRs #26-#30. Spec: `plans/2026-11-16-app-shell-spec.md` (R1-R16, AS1-
 ## Known limits
 
 - **AS14 is not verified end to end.** The case "update becomes ready during recording, alert waits for Stop, OK installs on normal quit, Restart Now relaunches" has no real-app run because no signed test update and no published `latest.json` exist. Unit tests cover the once-per-version claim, the recording deferral, and the busy-restart confirmation only.
-- **Before release:** replace the placeholder `pubkey` with the real Tauri updater public key, sign release builds with the matching private key, and publish `latest.json` and the signed artifacts at the endpoint above. Until then update checks cannot succeed.
 - The alert and Delete All confirmation use native macOS dialogs; other platforms return "Native alerts require macOS".
