@@ -19,3 +19,8 @@ Goal: ship the app as it is on origin/main (420e052): signed, notarized, updater
 1. Complete corrected dry run [48693835029](https://github.com/pi0neerpat/scribular-tauri/actions/runs/48693835029), then verify notarization, stapling, code signature, Gatekeeper assessment and `latest.json` signature.
 2. Verify a signed old-to-new update using the isolated macOS test user and record applicable AS12–AS17 results.
 3. After publication authorization, provision the public feed repository and put its scoped write token in the source repository's GitHub Actions secret `RELEASES_REPO_TOKEN`.
+
+## Status 2026-12-10 (orchestrator)
+- Dry run 48695938593 (fb1fbcc): DMG + extracted app stapled, codesign strict, spctl "Notarized Developer ID"; latest.json 0.1.1 minisign-verified vs tauri.conf.json pubkey; 1-byte-corrupt tarball rejected.
+- In-app (old 0.1.0 debug build → local feed 127.0.0.1:8765, launched as `uitest` with SCRIBULAR_UPDATE_ENDPOINT): bad-sig feed downloaded, no Ready, bundle stays 0.1.0; good feed downloaded and reached Ready (update-ready alert shown). Install/relaunch to 0.1.1 UNVERIFIED: needs a click on the alert; uitest blocked by MISSING Accessibility in the uitest session. Scenarios: ../release-verify/updater-test/scen/.
+- Feed repo pi0neerpat/scribular-tauri-releases: 404. RELEASES_REPO_TOKEN: not set.
