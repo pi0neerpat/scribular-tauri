@@ -1,0 +1,20 @@
+2026-12-11T04:20:54.544Z INFO [startup] Scribular 0.1.0 macOS 26.2 arm64
+2026-12-11T04:20:54.634Z INFO [license] SCRIBULAR_SKIP_LICENSE set: access checks skipped (debug build)
+2026-12-11T04:20:54.639Z INFO [llm] SCRIBULAR_LLM_URL set: summaries use http://192.168.64.1:5801
+2026-12-11T04:21:32.121Z INFO [audio] echo cancellation: on (on_call)
+2026-12-11T04:21:32.206Z WARN [whisper] speech engine warning
+2026-12-11T04:21:37.025Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:46.757Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:54.603Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:54.711Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:54.749Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:54.777Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:21:55.025Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:04.575Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:11.888Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:11.968Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:12.580Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:21.475Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:21.542Z WARN [audio] microphone error (Xrun)
+2026-12-11T04:22:22.163Z INFO [audio] echo cancellation startup: frames processed=500, render frames fed=417, render frames late=0, first matched render=830 ms
+2026-12-11T04:22:22.163Z INFO [audio] echo cancellation stop: frames processed=4909, render frames fed=3448, render frames dropped=1378, render frames late=0, passthrough frames=1, average processing time=5028 us/frame

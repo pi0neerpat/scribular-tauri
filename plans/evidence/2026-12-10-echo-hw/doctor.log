@@ -1,0 +1,9 @@
+ok Accessibility: System Settings → Privacy & Security → Accessibility (allow Terminal)
+ok Screen Recording: System Settings → Privacy & Security → Screen Recording (allow Terminal)
+ok ffmpeg: brew install ffmpeg
+ok Keychain password: bash tools/uitest/trust-build.sh --store-password
+ok App bundle: CARGO_TARGET_DIR=<target> APPLE_SIGNING_IDENTITY='Scribular Local Dev' npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json
+ok Foreign keychain prompt: none open
+not checked Automation (System Events): skipped by --no-prompt
+info host llama-server: unreachable (summaries on VM CPU)
+info after each rebuild run: bash tools/uitest/trust-build.sh '/Users/admin/cargo-target/echo-hw/debug/bundle/macos/Scribular.app'

@@ -1,0 +1,8 @@
+session d4af54693ca3bbaee9f176fefe279809
+mic 49.3 s, system 49.4 s
+lag ms (corr) start/mid/end: 894 (0.40) / 894 (0.61) / 894 (0.52)
+drift: -0.0 ms/min, clock ratio 1.000000
+mic level overall: far-end-active -38.7 dBFS (399 frames), noise floor -40.6 dBFS (76 frames)
+mic level first5s: far-end-active -39.2 dBFS (25 frames), noise floor -49.4 dBFS (25 frames)
+mic level after5s: far-end-active -38.6 dBFS (374 frames), noise floor -39.0 dBFS (51 frames)
+transcript: 11 mic(You) segments, 11 client segments, 9 You-duplicates of client (ratio>=0.8, +-3 s)

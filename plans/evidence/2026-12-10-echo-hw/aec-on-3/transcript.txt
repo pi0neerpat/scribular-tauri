@@ -1,0 +1,25 @@
+[    0.0s] You: So.
+[    0.2s] Client: The neighborhood library is planning a small garden beside the entrance.
+[    6.7s] Client: On Tuesday the volunteers counted six wooden planters, two watering cans, and a stack of
+[   10.0s] You: to watering and back-of-seed packets.
+[   11.7s] Client: seed packets.
+[   13.8s] You: Morgan suggested playing the house around the sunny wall because he's the snowman that
+[   15.5s] Client: wall because visitors could smell them as they walked past. Riley offered to draw a map
+[   18.3s] You: they walked past.
+[   19.8s] You: Riley offered to draw a map that showed exactly where he's playing over there.
+[   20.3s] Client: that showed exactly where each planner would go. The group decided to leave a wider path
+[   23.8s] You: The group decided to leave a wider path between the benches and the door.
+[   24.8s] Client: between the benches and the door. Next Saturday they will meet at 10 in the morning to
+[   27.8s] You: Next Saturday, you'll be standing in the morning
+[   30.1s] You: to test the sorted, and the most last plan
+[   31.2s] Client: planter, and put up a sign.
+[   32.3s] You: that you can put up a sign if it rains.
+[   33.6s] Client: If it rains, they will move the supplies into the covered courtyard and sort the seed packets
+[   35.3s] You: They supply you into the coverscourt
+[   37.4s] You: that are in sorted to the packet there.
+[   38.3s] Client: there.
+[   39.3s] Client: They also agreed to ask the librarian about a shelf for spare tools and a calendar for
+[   39.9s] You: They also agreed to ask the librarian about a shelf
+[   44.5s] Client: Before leaving, Morgan wrote down the three jobs they had agreed to finish.
+[   45.0s] You: Before leaving, Morgan wrote down the three jobs he had agreed to finish.
+[   49.0s] Client: Riley M.

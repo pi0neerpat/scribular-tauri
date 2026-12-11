@@ -1,0 +1,5 @@
+session 7b4869e4 (first AEC-on take, cold; scenario FAIL step 31: "Audio capture insufficient")
+mic 49.1 s, system 49.3 s
+lag ms start/mid/end: -20 / -997 / -997 (unreliable)
+mic level far-end-active -95.0 dBFS (23 frames), floor -116.9
+transcript: 0 mic(You), 1 client segment, 0 You-dup
