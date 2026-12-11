@@ -8,12 +8,14 @@ public enum DriverError: Error {
 
 public protocol Driver {
     func perform(_ command: Command) throws(DriverError) -> String?
+    func perform(_ command: Command, deadline: Date?) throws(DriverError) -> String?
     func visibleLabels() -> [String]
     func screenshot(to url: URL) throws
     func frontmostApplicationName() -> String?
 }
 
 public extension Driver {
+    func perform(_ command: Command, deadline: Date?) throws(DriverError) -> String? { try perform(command) }
     func frontmostApplicationName() -> String? { nil }
 }
 
@@ -72,7 +74,7 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         emit("FAIL \(passed)/\(steps.count) steps\(options.recordingPath == "no recording" ? " — recording: no recording" : "")")
     }
 
-    func execute(_ step: Step) throws(DriverError) -> String? {
+    func execute(_ step: Step, deadline: Date?) throws(DriverError) -> String? {
         switch step.command {
         case .screenshot(let name):
             let url = options.runDir.appendingPathComponent("\(name ?? "step-\(step.line)").png")
@@ -85,7 +87,7 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
             let path = try driver.perform(.screenshotScreen(name: name ?? "screen-\(step.line)"))
             return path.map { screenshotPath(URL(fileURLWithPath: $0)) }
         default:
-            return try driver.perform(step.command)
+            return try driver.perform(step.command, deadline: deadline)
         }
     }
 
@@ -110,11 +112,16 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         }
         var attempts = 0
         let limit = step.timeout ?? options.timeout
+        let deadline = started?.addingTimeInterval(limit)
         let detail: String?
         while true {
             attempts += 1
-            do {
-                detail = try execute(step)
+            do throws(DriverError) {
+                let result = try execute(step, deadline: deadline)
+                if let deadline, Date() >= deadline {
+                    throw DriverError.retryable("app selection timed out")
+                }
+                detail = result
                 break
             } catch let error {
                 switch error {

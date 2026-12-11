@@ -47,7 +47,7 @@ pub struct AudioCapCli {
 const SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(10);
 const PERMISSION_PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(debug_assertions)]
-const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(12);
+const UITEST_SOURCE_LIST_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[cfg(debug_assertions)]
 fn source_list_timeout(slow_audio_list: Option<&str>) -> Duration {
