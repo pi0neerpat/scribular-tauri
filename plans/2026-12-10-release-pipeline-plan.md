@@ -6,7 +6,7 @@ Goal: ship the app as it is on origin/main (420e052): signed, notarized, updater
 - CI exists: `.github/workflows/release-mac.yml` (workflow_dispatch: bump, publish, notes; arm64; codesign/spctl/stapler/minisign checks; publishes to `pi0neerpat/scribular-tauri-releases`).
 - Runbook already exists: `docs/RELEASING.md`. Scripts: `scripts/bump-version.mjs`, `scripts/make-latest-json.mjs` (darwin-aarch64 only).
 - Updater endpoint: `https://github.com/pi0neerpat/scribular-tauri-releases/releases/latest/download/latest.json` (tauri.conf.json:61). Updater driven from Rust (`src-tauri/src/update/mod.rs`).
-- AS12-AS17 defined in `plans/parity/05-auto-update.md:159-169` (only full listing); evidence in `plans/evidence/update.md`, all pending.
+- No current dated spec defines updater acceptance criteria (plans/2026-11-16-app-shell-spec.md R8, R11 cover only the auto-check setting and ready alert); the updater test checks behavior in src-tauri/src/update/mod.rs and Settings.svelte (manual check, download, signature rejection, restart to new version, offline error). Evidence in `plans/evidence/update.md`, all pending.
 
 ## Status
 - Updater key configured in `tauri.conf.json`. The private key is at `~/.tauri/scribular-updater.key` with mode 600, the password is in Keychain under `scribular-tauri-updater`, and both updater GitHub Actions secrets are set.
