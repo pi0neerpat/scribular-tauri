@@ -387,7 +387,16 @@ fn edit_changes(text: &str, note: &str, draft: &str) -> bool {
     !text.is_empty() && text != note.trim() && text != draft.trim()
 }
 
-fn has_usable_output(raw: &str, note: &str, draft: &str, final_attempt: bool) -> bool {
+fn has_usable_output(
+    raw: &str,
+    note: &str,
+    draft: &str,
+    shortening: Option<&[Range<usize>]>,
+    final_attempt: bool,
+) -> bool {
+    if let Some(options) = shortening {
+        return selected_sentence(draft, options, raw).is_some();
+    }
     match parse_output(raw) {
         Some(ModelOutput::Edit(text)) => final_attempt || edit_changes(text, note, draft),
         Some(ModelOutput::Reply(_)) => true,
@@ -540,7 +549,11 @@ fn shortening_options(draft: &str, body_range: Range<usize>) -> Option<Vec<Range
     (options.len() > 1).then_some(options)
 }
 
-fn remove_sentence(draft: &str, options: &[Range<usize>], selection: &str) -> Option<String> {
+fn selected_sentence(
+    draft: &str,
+    options: &[Range<usize>],
+    selection: &str,
+) -> Option<Range<usize>> {
     let line = selection.trim().lines().next()?.trim();
     let choice = line.strip_prefix("REMOVE ").unwrap_or(line);
     let (number, echoed_sentence) = match choice.split_once(". ") {
@@ -552,10 +565,15 @@ fn remove_sentence(draft: &str, options: &[Range<usize>], selection: &str) -> Op
         .parse::<usize>()
         .ok()?
         .checked_sub(1)?;
-    let range = options.get(index)?;
+    let range = options.get(index)?.clone();
     if echoed_sentence.is_some_and(|sentence| sentence != draft[range.clone()].trim()) {
         return None;
     }
+    Some(range)
+}
+
+fn remove_sentence(draft: &str, options: &[Range<usize>], selection: &str) -> Option<String> {
+    let range = selected_sentence(draft, options, selection)?;
     Some(format!("{}{}", &draft[..range.start], &draft[range.end..]))
 }
 
@@ -751,17 +769,16 @@ pub fn session_coach_start(
                  \nCurrent request:\n{request}"
             )
         };
-        let is_shortening = shortening.is_some();
+        let shortening_for_validation = shortening.clone();
         let saved = session.summary.clone();
         let pending = prior_note.clone();
         let prompt = crate::jobs::SessionCoachPrompt {
             panel_id, prefix: prefix(&session), turns: chat.prompt_turns(), draft: pending_draft, suffix,
             validate: Box::new(move |text, final_attempt| {
-                if is_shortening {
-                    !text.trim().is_empty()
-                } else {
-                    has_usable_output(text, &saved, pending.as_deref().unwrap_or(&saved), final_attempt)
-                }
+                has_usable_output(
+                    text, &saved, pending.as_deref().unwrap_or(&saved),
+                    shortening_for_validation.as_deref(), final_attempt,
+                )
             }),
         };
 
@@ -1483,7 +1500,11 @@ mod tests {
             ),
         ] {
             let raw = format!("MODE: {mode}\n{body}\n{end}");
-            assert_eq!(has_usable_output(&raw, note, draft, false), usable, "{raw}");
+            assert_eq!(
+                has_usable_output(&raw, note, draft, None, false),
+                usable,
+                "{raw}"
+            );
         }
     }
 
@@ -1494,13 +1515,35 @@ mod tests {
         let edit = SectionEdit::from_request(draft, "Shorten Plan").unwrap();
         for text in [note, draft, ""] {
             let raw = format!("MODE: EDIT\n{text}\n{END_NOTE}");
-            assert!(!has_usable_output(&raw, note, draft, false));
-            assert!(has_usable_output(&raw, note, draft, true));
+            assert!(!has_usable_output(&raw, note, draft, None, false));
+            assert!(has_usable_output(&raw, note, draft, None, true));
             assert_eq!(
                 resolve_output(&raw, note, draft, "", Some(&edit), None),
                 Ok((false, NO_CHANGE.into()))
             );
         }
+    }
+
+    #[test]
+    fn invalid_numbered_shortening_selections_need_retry() {
+        let note = "Plan:\nReview the sleep diary.";
+        let draft = "Plan:\nReview the sleep diary. Try a consistent bedtime.";
+        let options = shortening_options(draft, section_body(draft, "plan").unwrap()).unwrap();
+        for selection in ["REMOVE later", "REMOVE 3", "2. Review the sleep diary."] {
+            for final_attempt in [false, true] {
+                assert!(
+                    !has_usable_output(selection, note, draft, Some(&options), final_attempt),
+                    "{selection}"
+                );
+            }
+        }
+        assert!(has_usable_output(
+            "REMOVE 2",
+            note,
+            draft,
+            Some(&options),
+            true
+        ));
     }
 
     #[test]
