@@ -455,13 +455,16 @@ struct IsolatedRunner {
             flush(final: true)
             return sig == SIGINT ? 130 : 143
         }
-        func waitUnlessInterrupted(_ seconds: TimeInterval) {
-            let deadline = Date().addingTimeInterval(seconds)
-            while receivedSignal() == nil {
-                let remaining = deadline.timeIntervalSinceNow
-                guard remaining > 0 else { return }
-                Thread.sleep(forTimeInterval: min(0.1, remaining))
+        func waitUnlessInterrupted(until deadline: ContinuousClock.Instant) {
+            while ContinuousClock.now < deadline, receivedSignal() == nil {
+                Thread.sleep(forTimeInterval: 0.1)
             }
+        }
+        func startupTimedOut() -> Int32 {
+            try? FileManager.default.removeItem(at: command)
+            killInner("-TERM")
+            print("preflight error: Terminal did not start the isolated uitest within 60 seconds")
+            return 2
         }
 
         // A profile that closes the window when its shell exits (the script SIGHUPs the Terminal login shell) keeps runs from piling up Terminal windows
@@ -478,8 +481,10 @@ struct IsolatedRunner {
         _ = runTool("/usr/bin/sudo", ["-n", "-u", config.user, "/usr/bin/pkill", "-x", "Terminal"])
         // Terminal launched via launchctl asuser keeps its state in the user's Daemon Containers, not ~/Library.
         _ = runTool("/usr/bin/sudo", ["-n", "/bin/sh", "-c", "rm -rf \"/Users/$1/Library/Daemon Containers\"/*/Data/Library/\"Saved Application State\"/com.apple.Terminal.savedState", "sh", config.user])
-        waitUnlessInterrupted(2) // LaunchServices returns -600 while the killed Terminal is still tearing down
+        // LaunchServices returns -600 while the killed Terminal is still tearing down.
+        waitUnlessInterrupted(until: ContinuousClock.now.advanced(by: .seconds(2)))
 
+        let startupDeadline = ContinuousClock.now.advanced(by: .seconds(60))
         let makeOpen = { () -> Process in
             let open = Process()
             open.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
@@ -496,32 +501,41 @@ struct IsolatedRunner {
         var openStatus: Int32 = 0
         for attempt in 0..<3 {
             if let status = interruptStatus() { return status }
+            guard ContinuousClock.now < startupDeadline else { return startupTimedOut() }
             let open = makeOpen()
             do { try open.run() } catch {
                 if let status = interruptStatus() { return status }
                 print("preflight error: could not launch isolated uitest in Terminal: \(error.localizedDescription)")
                 return 2
             }
-            while open.isRunning, receivedSignal() == nil { Thread.sleep(forTimeInterval: 0.1) }
+            if !open.waitForExit(until: startupDeadline, interrupted: { receivedSignal() != nil }) {
+                try? FileManager.default.removeItem(at: command)
+                // Foundation gives the launcher its own process group, including the nested sudo and open.
+                if open.isRunning,
+                   runTool("/usr/bin/sudo", ["-n", "/bin/kill", "-KILL", "--", "-\(open.processIdentifier)"]) == 0 {
+                    open.waitUntilExit()
+                }
+                if let status = interruptStatus() { return status }
+                return startupTimedOut()
+            }
             if let status = interruptStatus() { return status }
             openStatus = open.terminationStatus
             if openStatus == 0 { break }
-            if attempt < 2 { waitUnlessInterrupted(2) }
+            if attempt < 2 {
+                waitUnlessInterrupted(until: min(startupDeadline, ContinuousClock.now.advanced(by: .seconds(2))))
+            }
         }
         guard openStatus == 0 else {
             print("preflight error: could not open Terminal for isolated uitest (open exited \(openStatus) after 3 attempts)")
             return openStatus
         }
 
-        let started = Date()
-        let deadline = started.addingTimeInterval(3_600)
+        let deadline = Date().addingTimeInterval(3_600)
         while !FileManager.default.fileExists(atPath: result.path), Date() < deadline {
             if let status = interruptStatus() { return status }
             flush()
-            if log == nil, !FileManager.default.fileExists(atPath: output.path), Date().timeIntervalSince(started) > 60 {
-                killInner("-TERM")
-                print("preflight error: Terminal did not start the isolated uitest within 60 seconds")
-                return 2
+            if log == nil, !FileManager.default.fileExists(atPath: output.path), ContinuousClock.now >= startupDeadline {
+                return startupTimedOut()
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
