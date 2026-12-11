@@ -24,6 +24,7 @@ pub(crate) const FAILED: &str = "I couldn't finish that right now. Try again.";
 const END_REPLY: &str = "<<END_OF_REPLY>>";
 const CHAT_LIFETIME_MS: i64 = 12 * 60 * 60 * 1000;
 const END_NOTE: &str = "<<END_OF_NOTE>>";
+const NO_CHANGE: &str = "I couldn’t find a change to make to the note.";
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -367,7 +368,7 @@ fn parse_output(text: &str) -> Option<ModelOutput<'_>> {
     };
     let (body, trailing) = body.split_once(end)?;
     let body = body.trim();
-    if body.is_empty()
+    if (!edit && body.is_empty())
         || !trailing.trim().is_empty()
         || body.contains(END_NOTE)
         || body.contains(END_REPLY)
@@ -381,11 +382,14 @@ fn parse_output(text: &str) -> Option<ModelOutput<'_>> {
     })
 }
 
-fn has_usable_output(raw: &str, note: &str, pending: Option<&str>) -> bool {
+fn edit_changes(text: &str, note: &str, draft: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && text != note.trim() && text != draft.trim()
+}
+
+fn has_usable_output(raw: &str, note: &str, draft: &str, final_attempt: bool) -> bool {
     match parse_output(raw) {
-        Some(ModelOutput::Edit(text)) => {
-            text != note.trim() && pending.is_none_or(|draft| text != draft.trim())
-        }
+        Some(ModelOutput::Edit(text)) => final_attempt || edit_changes(text, note, draft),
         Some(ModelOutput::Reply(_)) => true,
         None => false,
     }
@@ -399,7 +403,7 @@ fn checked_output<'a>(
     let text = match output {
         ModelOutput::Edit(text) | ModelOutput::Reply(text) => text,
     };
-    if text.is_empty() || !quotes_grounded(note, transcript, text) {
+    if !quotes_grounded(note, transcript, text) {
         return Err(FAILED);
     }
     Ok(output)
@@ -553,6 +557,37 @@ fn remove_sentence(draft: &str, options: &[Range<usize>], selection: &str) -> Op
         return None;
     }
     Some(format!("{}{}", &draft[..range.start], &draft[range.end..]))
+}
+
+fn resolve_output(
+    output: &str,
+    note: &str,
+    draft: &str,
+    transcript: &str,
+    section_edit: Option<&SectionEdit>,
+    shortening: Option<&[Range<usize>]>,
+) -> Result<(bool, String), &'static str> {
+    let revised = if let Some(options) = shortening {
+        remove_sentence(draft, options, output).ok_or(FAILED)?
+    } else {
+        let parsed = parse_output(output).ok_or(FAILED)?;
+        // A no-op need not pass the targeted section's edit checks.
+        if matches!(parsed, ModelOutput::Edit(text) if !edit_changes(text, note, draft)) {
+            return Ok((false, NO_CHANGE.into()));
+        }
+        match checked_output(parsed, note, transcript)? {
+            ModelOutput::Reply(text) => return Ok((false, text.into())),
+            ModelOutput::Edit(text) => match section_edit {
+                Some(edit) => revise_section(draft, edit, text).ok_or(FAILED)?,
+                None => text.into(),
+            },
+        }
+    };
+    if edit_changes(&revised, note, draft) {
+        Ok((true, revised))
+    } else {
+        Ok((false, NO_CHANGE.into()))
+    }
 }
 
 fn prefix(session: &crate::store::Session) -> String {
@@ -721,11 +756,11 @@ pub fn session_coach_start(
         let pending = prior_note.clone();
         let prompt = crate::jobs::SessionCoachPrompt {
             panel_id, prefix: prefix(&session), turns: chat.prompt_turns(), draft: pending_draft, suffix,
-            validate: Box::new(move |text| {
+            validate: Box::new(move |text, final_attempt| {
                 if is_shortening {
                     !text.trim().is_empty()
                 } else {
-                    has_usable_output(text, &saved, pending.as_deref())
+                    has_usable_output(text, &saved, pending.as_deref().unwrap_or(&saved), final_attempt)
                 }
             }),
         };
@@ -749,23 +784,7 @@ pub fn session_coach_start(
             state.active = None;
             let draft = prior_note.as_deref().unwrap_or(&note);
             let produced = result.as_deref().map_err(|e| *e).and_then(|output| {
-                if let Some(options) = &shortening {
-                    let text = remove_sentence(draft, options, output).ok_or(FAILED)?;
-                    return Ok((true, text));
-                }
-                match checked_output(parse_output(output).ok_or(FAILED)?, &note, &transcript)? {
-                    ModelOutput::Reply(text) => Ok((false, text.to_owned())),
-                    ModelOutput::Edit(text) => {
-                        let revised = match &section_edit {
-                            Some(edit) => revise_section(draft, edit, text).ok_or(FAILED)?,
-                            None => text.to_owned(),
-                        };
-                        if revised.trim() == draft.trim() || revised.trim() == note.trim() {
-                            return Ok((false, "I couldn’t find a change to make to the note.".into()));
-                        }
-                        Ok((true, revised))
-                    }
-                }
+                resolve_output(output, &note, draft, &transcript, section_edit.as_ref(), shortening.as_deref())
             });
             let mut outcome = SessionCoachOutcome::Reply { message: FAILED.into() };
             if let Ok(Some(mut chat)) = SavedChat::load(&store, &session_for_result) {
@@ -1464,7 +1483,36 @@ mod tests {
             ),
         ] {
             let raw = format!("MODE: {mode}\n{body}\n{end}");
-            assert_eq!(has_usable_output(&raw, note, Some(draft)), usable, "{raw}");
+            assert_eq!(has_usable_output(&raw, note, draft, false), usable, "{raw}");
         }
+    }
+
+    #[test]
+    fn repeated_no_op_edits_return_an_informative_reply() {
+        let note = "Plan:\nReview the sleep diary.";
+        let draft = "Plan:\nReview the sleep diary. Try a consistent bedtime.";
+        let edit = SectionEdit::from_request(draft, "Shorten Plan").unwrap();
+        for text in [note, draft, ""] {
+            let raw = format!("MODE: EDIT\n{text}\n{END_NOTE}");
+            assert!(!has_usable_output(&raw, note, draft, false));
+            assert!(has_usable_output(&raw, note, draft, true));
+            assert_eq!(
+                resolve_output(&raw, note, draft, "", Some(&edit), None),
+                Ok((false, NO_CHANGE.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn numbered_shortening_cannot_propose_the_saved_note() {
+        let note = "Plan:\nReview the sleep diary.";
+        let draft = "Plan:\nReview the sleep diary. Try a consistent bedtime.";
+        let edit = SectionEdit::from_request(draft, "Shorten Plan").unwrap();
+        let options =
+            shortening_options(draft, section_body(draft, edit.heading()).unwrap()).unwrap();
+        assert_eq!(
+            resolve_output("REMOVE 2", note, draft, "", Some(&edit), Some(&options)),
+            Ok((false, NO_CHANGE.into()))
+        );
     }
 }

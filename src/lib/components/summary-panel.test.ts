@@ -339,8 +339,9 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(named(target, 'Use This')).toBeDefined());
-    named(target, 'Use This')!.click();
+    const active = () => target.querySelector<HTMLElement>('[aria-label="Candidate note"]');
+    await vi.waitFor(() => expect(active()).not.toBeNull());
+    named(active()!, 'Use This')!.click();
     await vi.waitFor(() => expect(chat()).not.toBeNull());
   }
 

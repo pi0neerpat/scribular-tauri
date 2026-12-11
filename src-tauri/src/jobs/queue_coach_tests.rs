@@ -308,7 +308,7 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
         ],
         draft: None,
         suffix: "\nCurrent request: follow up.".into(),
-        validate: Box::new(|_| true),
+        validate: Box::new(|_, _| true),
     };
     let generation = prompt.budget(model.as_ref(), "").unwrap();
     assert!(generation.prompt.starts_with(&prompt.prefix));
@@ -345,23 +345,58 @@ fn coach_prefill_is_reused_until_the_note_or_panel_changes() {
 
 #[test]
 fn coach_retries_an_unparseable_completion_exactly_once() {
+    for (valid_on_retry, expected) in [
+        (false, Err(COACH_FAILED)),
+        (true, Ok("Real summary.".into())),
+    ] {
+        let (_db, store) = TestStore::new();
+        let (model, _, _) = engine(true);
+        let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
+        let (done, result) = mpsc::channel();
+        let mut prompt = SessionCoachPrompt::from("Speak in reply mode.");
+        prompt.validate = Box::new(move |_, final_attempt| valid_on_retry && final_attempt);
+        queue
+            .enqueue_session_coach(SessionCoachJob {
+                prompt,
+                cancel: Arc::default(),
+                complete: Box::new(move |result| done.send(result).unwrap()),
+            })
+            .unwrap();
+        assert_eq!(result.recv_timeout(WAIT).unwrap(), expected);
+        let calls = model.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1][0].contains("exact output format"));
+    }
+}
+
+struct FailingLoader;
+
+impl SummarizerLoader for FailingLoader {
+    fn model_id(&self) -> String {
+        "fixture".into()
+    }
+
+    fn load(&self, _: &str) -> crate::llm::Result<Arc<dyn Summarizer>> {
+        Err(LlmError::Engine("fixture model load failed".into()))
+    }
+}
+
+#[test]
+fn session_coach_completion_reports_model_load_failure() {
     let (_db, store) = TestStore::new();
-    let (model, _, _) = engine(true);
-    let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
+    let queue = JobQueue::new(store, Arc::new(FailingLoader), Arc::new(Silent));
     let (done, result) = mpsc::channel();
-    let mut prompt = SessionCoachPrompt::from("Speak in reply mode.");
-    prompt.validate = Box::new(|_| false);
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt,
+            prompt: "Shorten the note".into(),
             cancel: Arc::default(),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();
-    assert_eq!(result.recv_timeout(WAIT).unwrap(), Err(COACH_FAILED));
-    let calls = model.calls.lock().unwrap();
-    assert_eq!(calls.len(), 2);
-    assert!(calls[1][0].contains("exact output format"));
+    assert_eq!(
+        result.recv_timeout(WAIT).unwrap(),
+        Err("The coach couldn't load. Try again.")
+    );
 }
 
 #[test]

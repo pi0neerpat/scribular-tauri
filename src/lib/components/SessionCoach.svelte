@@ -28,7 +28,7 @@
   let history = $state<SessionCoachMessage[]>([]);
   let restoring = $state(false);
   let expiresAt = $state<number | null>(null);
-  let historyViews = $state<Record<string, string>>({});
+  let proposalViews = $state<Record<string, string>>({});
   let chatLoading: Promise<void> | undefined;
   let panelId = '';
   let prefillReady: Promise<void> | undefined;
@@ -37,17 +37,15 @@
   let pending = $state(false);
   let stopping = $state(false);
   let accepting = $state(false);
-  let view = $state('Changes');
   let chatEnd = $state<HTMLDivElement>();
   const tabs = ['Changes', 'Before', 'After'].map((label) => ({ value: label, label }));
-  const headings = $derived.by(() => {
-    const notes = [session.summary, candidate?.note ?? ''];
+  function noteHeadings(...notes: string[]) {
     return [...new Set(notes.flatMap((note) => {
       const lines = note.split('\n');
       return lines.filter((line, index) => /^(?:#{1,6} +.+|\*\*.+?\*\*:?|[\p{L}][\p{L} /&’'-]{0,48}:)$/u.test(line)
         || (!lines[index - 1]?.trim() && lines[index + 1]?.trim() && /^\p{Lu}[\p{L} /&’'-]{0,48}$/u.test(line)));
     }))];
-  });
+  }
   let unlisten: (() => void) | null = null;
   let starting: ReturnType<typeof sessionCoachStart> | null = null;
   let sequence = 0;
@@ -195,7 +193,6 @@
             proposal: { id: result.outcome.candidateId, note: result.outcome.note, base, section: '', accepted: false },
           });
           candidate = { id: result.outcome.candidateId, note: result.outcome.note, base, messageIndex: messages.length - 1 };
-          view = 'Changes';
         } else reply(result.outcome.message);
       }, (stopped) => {
         if (current !== sequence || stopped.sessionId !== session.id || (job && job !== stopped.jobId)) return;
@@ -295,8 +292,14 @@
   }
 </script>
 
-{#snippet bubble(message: (typeof messages)[number])}
+{#snippet turn(message: (typeof messages)[number], activeId?: string)}
   <ChatBubble side={message.side}>{message.text}{#if message.acceptedEditId && !restoring}{@render styleOfferPrompt?.(message.acceptedEditId)}{/if}</ChatBubble>
+  {#if message.proposal && message.proposal.id !== activeId}
+    <section class="candidate" aria-label="Earlier proposal">
+      {@render comparison(message.proposal)}
+      {@render proposalActions(true)}
+    </section>
+  {/if}
 {/snippet}
 
 {#snippet preparing()}
@@ -305,11 +308,21 @@
   {/if}
 {/snippet}
 
-{#snippet comparison(proposal: Pick<SessionCoachProposal, 'note' | 'base'>, tab: string)}
-  <div class="comparison">
-    <DiffView before={tab === 'Changes' ? proposal.base : undefined}
-      after={tab === 'Before' ? proposal.base : proposal.note} {headings} changesOnly />
+{#snippet comparison(proposal: Pick<SessionCoachProposal, 'id' | 'note' | 'base'>)}
+  {@const tab = proposalViews[proposal.id] ?? 'Changes'}
+  <div class="proposal">
+    <SegmentedControl label="Compare notes" options={tabs}
+      bind:value={() => tab, (value) => proposalViews[proposal.id] = value} fullWidth />
+    <div class="comparison">
+      <DiffView before={tab === 'Changes' ? proposal.base : undefined}
+        after={tab === 'Before' ? proposal.base : proposal.note} headings={noteHeadings(proposal.base, proposal.note)} changesOnly />
+    </div>
   </div>
+{/snippet}
+
+{#snippet proposalActions(disabled: boolean)}
+  <ReplyChips options={['Use This']} primary skipFirst skipLabel="Keep the Old One" onSkip={keepOldNote}
+    onReply={accept} {disabled} replyDisabled={blocked} />
 {/snippet}
 
 {#snippet conversation()}
@@ -320,34 +333,20 @@
     <div class="messages" role="log" aria-label="Coach conversation">
       {#if restoring}
         {#each history as message}
-          {@render bubble(message)}
-          {#if message.proposal}
-            {@const proposal = message.proposal}
-            <section class="proposal" aria-label="Candidate note">
-              <SegmentedControl label="Compare notes" options={tabs}
-                bind:value={() => historyViews[proposal.id] ?? 'Changes', (value) => historyViews[proposal.id] = value} fullWidth />
-              {@render comparison(proposal, historyViews[proposal.id] ?? 'Changes')}
-              <ReplyChips options={['Use This']} primary skipFirst skipLabel="Keep the Old One" onSkip={keepOldNote}
-                onReply={accept} disabled />
-            </section>
-          {/if}
+          {@render turn(message)}
         {/each}
       {:else}
         {#each candidate ? messages.slice(0, candidate.messageIndex + 1) : messages as message}
-          {@render bubble(message)}
+          {@render turn(message, candidate?.id)}
         {/each}
         {#if candidate}
           <section class="candidate" aria-label="Candidate note">
-            <div class="proposal">
-              <SegmentedControl label="Compare notes" options={tabs} bind:value={view} fullWidth />
-              {@render comparison(candidate, view)}
-            </div>
+            {@render comparison(candidate)}
             {#each messages.slice(candidate.messageIndex + 1) as message}
-              {@render bubble(message)}
+              {@render turn(message)}
             {/each}
             {@render preparing()}
-            <ReplyChips options={['Use This']} primary skipFirst skipLabel="Keep the Old One" onSkip={keepOldNote}
-              onReply={accept} disabled={pending || stopping || accepting} replyDisabled={blocked} />
+            {@render proposalActions(pending || stopping || accepting)}
           </section>
         {:else}
           {@render preparing()}
@@ -370,7 +369,7 @@
         describedBy={blocked && !pending ? reasonId : undefined} hideValue={blocked && !pending}
         disabled={restoring || blocked || stopping || accepting} onSend={send} onStop={pending ? stop : undefined} />
       {#if restoring}
-        <Button onclick={() => { restoring = false; historyViews = {}; }}>Close chat history</Button>
+        <Button onclick={() => { restoring = false; proposalViews = {}; }}>Close chat history</Button>
       {:else if availability?.retry === 'tryAgain'}
         <Button onclick={() => void retrySummaryModel().catch((error) => reply(String(error)))}>Try Again</Button>
       {/if}

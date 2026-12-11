@@ -21,7 +21,7 @@ function setup(beforeAccept?: () => Promise<boolean>) {
   const target = document.createElement('div');
   const state = $state<{ session: Session; availability: CoachAvailability }>({ session: saved, availability: ready });
   const app = mount(SessionCoach, { target, props: { beforeAccept, get session() { return state.session; }, get availability() { return state.availability; } } });
-  const button = (label: string) => [...target.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
+  const button = (label: string, scope: ParentNode = target) => [...scope.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
   const send = (request: string) => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
     input.value = request;
@@ -58,6 +58,10 @@ it('explains a failed draft save in chat and lets the person retry the same prop
     ui.button('Use This').click();
     await vi.waitFor(() => expect(chat?.textContent).toContain('Updated this session note.'));
     expect(api.sessionCoachAccept).toHaveBeenCalledExactlyOnceWith('one', 'a');
+    const proposal = chat?.querySelector('[aria-label="Earlier proposal"]');
+    expect(proposal?.querySelector('.comparison')?.textContent).toContain('Proposed note');
+    expect(ui.button('Use This').disabled).toBe(true);
+    expect(ui.button('Keep the Old One').disabled).toBe(true);
   } finally {
     await unmount(ui.app);
   }
@@ -83,7 +87,9 @@ it('keeps the saved note, keeps the old note and shows the next proposal', async
   callbacks[1]({ jobId: 'job-2', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Second note' } });
   flushSync();
   expect(ui.target.textContent).toContain('Second note');
-  expect(ui.target.textContent).not.toContain('First note');
+  expect(ui.target.textContent).toContain('First note');
+  expect([...ui.target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.trim() === 'Use This').map((button) => button.disabled)).toEqual([true, false]);
   expect(ui.state.session.summary).toBe('Saved note');
   unmount(ui.app);
   const fresh = setup();
@@ -151,9 +157,10 @@ it('restores a candidate after failure and compares a successful follow-up to th
   expect(api.sessionCoachStart.mock.lastCall?.[4]).toBe('a');
   callbacks[2]({ jobId: 'job-3', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Combined note' } });
   flushSync();
-  expect(ui.target.querySelector('del')?.textContent).toBe('Saved');
-  expect(ui.target.querySelector('ins')?.textContent).toBe('Combined');
-  expect(ui.button('Use This').disabled).toBe(false);
+  const active = ui.target.querySelector('[aria-label="Candidate note"]');
+  expect(active?.querySelector('del')?.textContent).toBe('Saved');
+  expect(active?.querySelector('ins')?.textContent).toBe('Combined');
+  expect(ui.button('Use This', active!).disabled).toBe(false);
   unmount(ui.app);
 });
 
@@ -171,7 +178,8 @@ it('shows stale acceptance and the shared availability reason', async () => {
   flushSync();
   ui.button('Use This').click();
   await vi.waitFor(() => expect(ui.target.textContent).toContain('note changed'));
-  expect(ui.target.textContent).not.toContain('New note');
+  expect(ui.target.querySelector('[aria-label="Candidate note"]')).toBeNull();
+  expect(ui.button('Use This').disabled).toBe(true);
   ui.state.availability = { reason: 'loadFailed', message: 'Failed', sessionMessage: 'Summaries could not load', retry: 'tryAgain' };
   flushSync();
   const input = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
@@ -301,6 +309,8 @@ it('restores read-only history and starts a fresh conversation after closing it'
     flushSync();
     expect(input.disabled).toBe(true);
     expect(ui.button('Use This').disabled).toBe(true);
+    expect(ui.button('Keep the Old One').disabled).toBe(true);
+    expect(ui.target.querySelector('[aria-label="Earlier proposal"] .comparison')?.textContent).toContain('Old revision');
     expect(ui.target.textContent).toContain('They slept for six hours.');
     ui.button('Close chat history').click();
     flushSync();

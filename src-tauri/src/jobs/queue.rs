@@ -93,7 +93,7 @@ pub(crate) struct SessionCoachPrompt {
     pub turns: Vec<String>,
     pub draft: Option<String>,
     pub suffix: String,
-    pub validate: Box<dyn Fn(&str) -> bool + Send>,
+    pub validate: Box<dyn Fn(&str, bool) -> bool + Send>,
 }
 
 impl SessionCoachPrompt {
@@ -149,7 +149,7 @@ impl From<&str> for SessionCoachPrompt {
             turns: Vec::new(),
             draft: None,
             suffix: prompt.into(),
-            validate: Box::new(|_| true),
+            validate: Box::new(|_, _| true),
         }
     }
 }
@@ -1027,7 +1027,7 @@ fn run_session_coach<'a>(
                     .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
             }
             .map_err(|_| COACH_FAILED)?;
-            if (job.prompt.validate)(&output) {
+            if (job.prompt.validate)(&output, !retry.is_empty()) {
                 return Ok(output);
             }
         }
