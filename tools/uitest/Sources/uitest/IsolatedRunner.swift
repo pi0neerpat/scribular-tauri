@@ -380,62 +380,94 @@ struct IsolatedRunner {
         return scriptURL
     }
 
+    /// Runs the wrapper inside uitest's Terminal.app so Terminal (not the staged binary) is the TCC responsible process.
     private func executeInner(script: URL, replacements: [(from: String, to: String)]) -> Int32 {
-        let process = Process()
-        let stdoutPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-        process.arguments = [
-            "-n", "/bin/launchctl", "asuser", String(targetUID),
-            "/usr/bin/sudo", "-n", "-Hu", config.user,
-            "/bin/sh", script.path,
-        ]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = stdoutPipe
-        process.standardError = FileHandle.standardError
+        let id = UUID().uuidString.lowercased()
+        let root = URL(fileURLWithPath: config.sharedRoot, isDirectory: true)
+        let command = root.appendingPathComponent("uitest-\(id).command")
+        let output = root.appendingPathComponent("uitest-\(id).log")
+        let result = root.appendingPathComponent("uitest-\(id).exit")
+        let body = """
+        #!/bin/sh
+        /bin/sh \(posixShellQuote(script.path)) > \(posixShellQuote(output.path)) 2>&1
+        printf '%s\\n' $? > \(posixShellQuote(result.path))
+        exit
 
-        do { try process.run() } catch {
-            print("preflight error: could not invoke isolated uitest: \(error.localizedDescription)")
+        """
+        do {
+            try body.write(to: command, atomically: true, encoding: .utf8)
+            guard runTool("/bin/chmod", ["0755", command.path]) == 0 else { throw NSError(domain: "uitest.isolated", code: 1) }
+        } catch {
+            print("preflight error: could not prepare Terminal launcher: \(error.localizedDescription)")
             return 2
         }
+        // A profile that closes the window on clean shell exit keeps runs from piling up Terminal windows
+        // (osascript close is not an option: uitest has no Automation grant for Terminal).
+        let tcfg = ["com.apple.Terminal"]
+        _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + ["Window Settings", "-dict-add", "uitest",
+            "{name = uitest; type = \"Window Settings\"; shellExitAction = 1; ProfileCurrentVersion = \"2.09\";}"])
+        for key in ["Default Window Settings", "Startup Window Settings"] {
+            _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + [key, "uitest"])
+        }
+        var keepLog = false
+        defer { _ = runTool("/usr/bin/sudo", ["-n", "/bin/rm", "-f", command.path, result.path] + (keepLog ? [] : [output.path])) }
 
-        let childPID = process.processIdentifier
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        open.arguments = [
+            "-n", "/bin/launchctl", "asuser", String(targetUID),
+            "/usr/bin/sudo", "-n", "-Hu", config.user,
+            "/usr/bin/open", "-a", "/System/Applications/Utilities/Terminal.app", command.path,
+        ]
+        open.standardInput = FileHandle.nullDevice
+        open.standardOutput = FileHandle.nullDevice
+        open.standardError = FileHandle.standardError
+        do { try open.run(); open.waitUntilExit() } catch {
+            print("preflight error: could not launch isolated uitest in Terminal: \(error.localizedDescription)")
+            return 2
+        }
+        guard open.terminationStatus == 0 else { return open.terminationStatus }
+
+        let killInner = { (sigName: String) in
+            _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-x", "uitest"])
+        }
         signal(SIGINT, SIG_IGN)
         signal(SIGTERM, SIG_IGN)
         let signals = [SIGINT, SIGTERM].map { sig -> DispatchSourceSignal in
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-            source.setEventHandler {
-                let sigName = sig == SIGINT ? "-INT" : "-TERM"
-                _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-x", "uitest"])
-                _ = runTool("/usr/bin/sudo", ["-n", "/bin/kill", sigName, String(childPID)])
-            }
+            source.setEventHandler { killInner(sig == SIGINT ? "-INT" : "-TERM") }
             source.resume()
             return source
         }
         defer { signals.forEach { $0.cancel() } }
 
-        // Stream stdout line-by-line so logs appear live and staged paths rewrite to caller paths.
-        let handle = stdoutPipe.fileHandleForReading
-        var buffer = Data()
-        while true {
-            let chunk = handle.availableData
-            if chunk.isEmpty { break }
-            buffer.append(chunk)
-            while let nl = buffer.firstIndex(of: 0x0A) {
-                let lineData = buffer[..<nl]
-                buffer.removeSubrange(...nl)
-                let line = String(decoding: lineData, as: UTF8.self)
-                let rewritten = rewriteIsolatedOutputLine(line, replacements: replacements)
-                FileHandle.standardOutput.write(Data((rewritten + "\n").utf8))
-            }
+        // Tail the log so output streams live with staged paths rewritten to caller paths.
+        var printed = 0
+        func flush() {
+            guard let data = try? Data(contentsOf: output), data.count > printed else { return }
+            var text = String(decoding: data[printed...], as: UTF8.self)
+            for r in replacements { text = text.replacingOccurrences(of: r.from, with: r.to) }
+            FileHandle.standardOutput.write(Data(text.utf8))
+            printed = data.count
         }
-        if !buffer.isEmpty {
-            let line = String(decoding: buffer, as: UTF8.self)
-            let rewritten = rewriteIsolatedOutputLine(line, replacements: replacements)
-            FileHandle.standardOutput.write(Data(rewritten.utf8))
+        let deadline = Date().addingTimeInterval(3_600)
+        while !FileManager.default.fileExists(atPath: result.path), Date() < deadline {
+            flush()
+            Thread.sleep(forTimeInterval: 0.1)
         }
-
-        process.waitUntilExit()
-        return process.terminationStatus
+        guard FileManager.default.fileExists(atPath: result.path) else {
+            killInner("-TERM")
+            keepLog = true
+            print("preflight error: isolated uitest exceeded 3600 seconds; helper log: \(output.path)")
+            return 124
+        }
+        flush()
+        let status = (try? String(contentsOf: result, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 2
+        if status != 0 {
+            keepLog = true
+            print("isolated uitest exited \(status); helper log: \(output.path)")
+        }
+        return status
     }
 
     private func syncOutputs(
