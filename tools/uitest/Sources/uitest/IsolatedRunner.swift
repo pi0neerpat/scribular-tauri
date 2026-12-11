@@ -391,7 +391,7 @@ struct IsolatedRunner {
         #!/bin/sh
         /bin/sh \(posixShellQuote(script.path)) > \(posixShellQuote(output.path)) 2>&1
         printf '%s\\n' $? > \(posixShellQuote(result.path))
-        exit
+        kill -HUP $PPID
 
         """
         do {
@@ -401,32 +401,48 @@ struct IsolatedRunner {
             print("preflight error: could not prepare Terminal launcher: \(error.localizedDescription)")
             return 2
         }
-        // A profile that closes the window on clean shell exit keeps runs from piling up Terminal windows
+        // A profile that closes the window when its shell exits (the script SIGHUPs the Terminal login shell) keeps runs from piling up Terminal windows
         // (osascript close is not an option: uitest has no Automation grant for Terminal).
         let tcfg = ["com.apple.Terminal"]
         _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + ["Window Settings", "-dict-add", "uitest",
-            "{name = uitest; type = \"Window Settings\"; shellExitAction = 1; ProfileCurrentVersion = \"2.09\";}"])
+            "{name = uitest; type = \"Window Settings\"; shellExitAction = 0; ProfileCurrentVersion = \"2.09\";}"])
+        _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + ["NSQuitAlwaysKeepsWindows", "-bool", "false"])
         for key in ["Default Window Settings", "Startup Window Settings"] {
             _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + [key, "uitest"])
         }
+        // Stale windows restored by a relaunched Terminal cover the app under test.
+        _ = runTool("/usr/bin/sudo", ["-n", "-u", config.user, "/usr/bin/pkill", "-x", "Terminal"])
+        // Terminal launched via launchctl asuser keeps its state in the user's Daemon Containers, not ~/Library.
+        _ = runTool("/usr/bin/sudo", ["-n", "/bin/sh", "-c", "rm -rf \"/Users/$1/Library/Daemon Containers\"/*/Data/Library/\"Saved Application State\"/*.savedState", "sh", config.user])
+        Thread.sleep(forTimeInterval: 2) // LaunchServices returns -600 while the killed Terminal is still tearing down
         var keepLog = false
         defer { _ = runTool("/usr/bin/sudo", ["-n", "/bin/rm", "-f", command.path, result.path] + (keepLog ? [] : [output.path])) }
 
-        let open = Process()
-        open.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-        open.arguments = [
-            "-n", "/bin/launchctl", "asuser", String(targetUID),
-            "/usr/bin/sudo", "-n", "-Hu", config.user,
-            "/usr/bin/open", "-a", "/System/Applications/Utilities/Terminal.app", command.path,
-        ]
-        open.standardInput = FileHandle.nullDevice
-        open.standardOutput = FileHandle.nullDevice
-        open.standardError = FileHandle.standardError
-        do { try open.run(); open.waitUntilExit() } catch {
-            print("preflight error: could not launch isolated uitest in Terminal: \(error.localizedDescription)")
-            return 2
+        let makeOpen = { () -> Process in
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+            open.arguments = [
+                "-n", "/bin/launchctl", "asuser", String(self.targetUID),
+                "/usr/bin/sudo", "-n", "-Hu", self.config.user,
+                "/usr/bin/open", "-g", "-a", "/System/Applications/Utilities/Terminal.app", command.path,
+            ]
+            open.standardInput = FileHandle.nullDevice
+            open.standardOutput = FileHandle.nullDevice
+            open.standardError = FileHandle.standardError
+            return open
         }
-        guard open.terminationStatus == 0 else { return open.terminationStatus }
+        var openStatus: Int32 = 0
+        for attempt in 0..<3 {
+            let open = makeOpen()
+            do { try open.run(); open.waitUntilExit() } catch {
+                print("preflight error: could not launch isolated uitest in Terminal: \(error.localizedDescription)")
+                return 2
+            }
+            openStatus = open.terminationStatus
+            if openStatus == 0 { break }
+            if attempt < 2 { Thread.sleep(forTimeInterval: 2) }
+        }
+        guard openStatus == 0 else { return openStatus }
 
         let killInner = { (sigName: String) in
             _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-x", "uitest"])
