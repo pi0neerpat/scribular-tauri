@@ -544,6 +544,10 @@ impl Store {
 
     /// Applies the user's edits and returns the updated session.
     pub fn update_session(&self, id: &str, patch: &SessionPatch) -> Result<Session> {
+        let blank_note = patch
+            .summary
+            .as_deref()
+            .is_some_and(|note| note.trim().is_empty());
         let changed = self.with(|c| {
             Ok(c.execute(
                 "UPDATE sessions SET
@@ -556,9 +560,10 @@ impl Store {
                      redo_prompt_id = CASE WHEN ?4 IS NOT NULL AND ?4 <> summary THEN NULL ELSE redo_prompt_id END,
                      redo_model_id = CASE WHEN ?4 IS NOT NULL AND ?4 <> summary THEN NULL ELSE redo_model_id END,
                      copied_at = CASE WHEN ?4 IS NOT NULL AND ?4 <> summary THEN NULL ELSE copied_at END,
+                     coach_chat = CASE WHEN ?5 THEN NULL ELSE coach_chat END,
                      summary    = COALESCE(?4, summary)
                  WHERE id = ?1",
-                params![id, patch.title, patch.transcript, patch.summary],
+                params![id, patch.title, patch.transcript, patch.summary, blank_note],
             )?)
         })?;
         if changed == 0 {
@@ -567,20 +572,54 @@ impl Store {
         self.get_session(id)?.ok_or_else(|| session_not_found(id))
     }
 
+    pub(crate) fn coach_chat(&self, id: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT coach_chat FROM sessions WHERE id = ?1",
+                [id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+        })
+    }
+
+    pub(crate) fn save_coach_chat(&self, id: &str, chat: &str) -> Result<()> {
+        let changed = self.with(|c| Ok(c.execute(
+            "UPDATE sessions SET coach_chat = ?2 WHERE id = ?1 AND status = 'done' AND summary <> ''",
+            params![id, chat],
+        )?))?;
+        if changed == 0 {
+            return Err(session_not_found(id));
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
     pub fn accept_coach_candidate(
         &self,
         id: &str,
         base: (&str, Option<&str>, Option<&str>),
         note: &str,
     ) -> Result<Session> {
+        self.accept_coach_candidate_with_chat(id, base, note, None)
+    }
+
+    pub(crate) fn accept_coach_candidate_with_chat(
+        &self,
+        id: &str,
+        base: (&str, Option<&str>, Option<&str>),
+        note: &str,
+        chat: Option<&str>,
+    ) -> Result<Session> {
         let changed = self.with(|c| {
             Ok(c.execute(
                 "UPDATE sessions SET previous_summary = summary, previous_prompt_id = prompt_id,
                 previous_model_id = model_id, redo_summary = NULL, redo_prompt_id = NULL,
-                redo_model_id = NULL, copied_at = NULL, summary = ?5
+                redo_model_id = NULL, copied_at = NULL, summary = ?5, coach_chat = COALESCE(?6, coach_chat)
              WHERE id = ?1 AND status = 'done' AND summary = ?2
                AND prompt_id IS ?3 AND model_id IS ?4",
-                params![id, base.0, base.1, base.2, note],
+                params![id, base.0, base.1, base.2, note, chat],
             )?)
         })?;
         if changed == 0 {
@@ -618,11 +657,13 @@ impl Store {
     }
 
     pub(crate) fn snapshot_recording_prompt(&self, id: &str) -> Result<()> {
-        let changed = self.with(|c| Ok(c.execute(
-            "UPDATE sessions SET prompt_id = (SELECT value FROM settings WHERE key = ?2)
+        let changed = self.with(|c| {
+            Ok(c.execute(
+                "UPDATE sessions SET prompt_id = (SELECT value FROM settings WHERE key = ?2)
              WHERE id = ?1 AND status = 'recording'",
-            params![id, ACTIVE_PROMPT_ID],
-        )?))?;
+                params![id, ACTIVE_PROMPT_ID],
+            )?)
+        })?;
         if changed == 0 {
             return Err(session_not_found(id));
         }

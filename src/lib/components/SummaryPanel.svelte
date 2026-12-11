@@ -444,7 +444,7 @@
 
   {#key sessionId}
     {#key active}
-      <SessionCoach {session} {availability} onUpdate={coachAccepted} beforeAccept={flushDraft} {styleOffer} {styleOfferPrompt}
+      <SessionCoach {session} {availability} onUpdate={coachAccepted} beforeAccept={flushDraft} beforeSend={flushDraft} {styleOffer} {styleOfferPrompt}
         visible={showSessionCoach}>
         {#snippet children(conversation)}
           {@render sessionBody(conversation)}

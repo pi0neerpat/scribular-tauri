@@ -57,13 +57,18 @@
       await waitFor('idle or recording composer', () =>
         (screen === 'sc-21'
           ? composer.disabled && composer.placeholder.startsWith('Recording in progress ·')
-          : !composer.disabled && composer.placeholder === 'Ask the Coach for a change…') || null);
+          : !composer.disabled && composer.placeholder === 'Ask about this session or change the note…') || null);
+      return;
+    }
+    if (screen === 'sc-history') {
+      (await button('Restore chat history')).click();
+      await button('Close chat history');
       return;
     }
     if (screen === 'sc-14') {
-      await send('Add a diagnosis.');
+      await send('What helped the client settle?');
       await waitFor('Coach reply', () =>
-        document.querySelector('[role="log"]')?.textContent?.includes('I can change length, quotes and sections.') || null);
+        document.querySelector('[role="log"]')?.textContent?.includes('The client used paced breathing to settle.') || null);
       return;
     }
     await send('Use bullet points in Assessment.');

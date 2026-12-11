@@ -55,7 +55,20 @@ pub struct Generation {
     pub max_tokens: usize,
 }
 
+pub trait CoachContext {
+    fn generate(&mut self, request: &Generation, cancel: &AtomicBool) -> Result<String>;
+}
+
 pub trait Summarizer: Send + Sync {
+    fn coach_context(
+        &self,
+        _prefix: &str,
+        _capacity: usize,
+        _cancel: &AtomicBool,
+    ) -> Result<Option<Box<dyn CoachContext + '_>>> {
+        Ok(None)
+    }
+
     /// Tokens per sequence the context holds (prompt plus output).
     fn context_tokens(&self) -> usize;
 

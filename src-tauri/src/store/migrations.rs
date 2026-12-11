@@ -19,7 +19,13 @@ const MIGRATIONS: &[Migration] = &[
     v8_style_spec,
     v9_note_redo,
     samples::refresh_legacy_sample,
+    v11_session_coach_chat,
 ];
+
+fn v11_session_coach_chat(tx: &Transaction) -> Result<()> {
+    tx.execute_batch("ALTER TABLE sessions ADD COLUMN coach_chat TEXT;")?;
+    Ok(())
+}
 
 fn v9_note_redo(tx: &Transaction) -> Result<()> {
     tx.execute_batch(

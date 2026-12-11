@@ -7,6 +7,10 @@ import type { CoachAvailability } from '../types/CoachAvailability';
 const api = vi.hoisted(() => ({
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn().mockResolvedValue(undefined),
   sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
+  sessionCoachChat: vi.fn().mockResolvedValue(null),
+  sessionCoachPrefill: vi.fn().mockResolvedValue(undefined),
+  sessionCoachClose: vi.fn().mockResolvedValue(undefined),
+  sessionCoachKeep: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../api', () => api);
 const { default: SessionCoach } = await import('./SessionCoach.svelte');
@@ -30,6 +34,7 @@ function setup(beforeAccept?: () => Promise<boolean>) {
 
 afterEach(() => {
   api.sessionCoachStart.mockReset();
+  api.sessionCoachChat.mockReset().mockResolvedValue(null);
   api.sessionCoachAccept.mockReset();
   api.sessionCoachStop.mockReset().mockResolvedValue(undefined);
 });
@@ -58,7 +63,7 @@ it('explains a failed draft save in chat and lets the person retry the same prop
   }
 });
 
-it('keeps the saved note, replaces a candidate after follow-up, and drops chat on leave', async () => {
+it('keeps the saved note, keeps the old note and shows the next proposal', async () => {
   const callbacks: ((result: unknown) => void)[] = [];
   api.sessionCoachStart.mockImplementation(async (_id, _request, onResult) => {
     callbacks.push(onResult);
@@ -71,8 +76,7 @@ it('keeps the saved note, replaces a candidate after follow-up, and drops chat o
   flushSync();
   expect(ui.target.textContent).toContain('First note');
   ui.button('Keep the Old One').click();
-  flushSync();
-  expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One');
+  await vi.waitFor(() => expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One'));
   expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Kept your note as it was.');
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
@@ -144,7 +148,7 @@ it('restores a candidate after failure and compares a successful follow-up to th
 
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(3));
-  expect(api.sessionCoachStart.mock.lastCall?.slice(4)).toEqual([['Shorten Plan'], 'a']);
+  expect(api.sessionCoachStart.mock.lastCall?.[4]).toBe('a');
   callbacks[2]({ jobId: 'job-3', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Combined note' } });
   flushSync();
   expect(ui.target.querySelector('del')?.textContent).toBe('Saved');
@@ -184,7 +188,7 @@ it('stops a job whose start response arrives after Stop', async () => {
   api.sessionCoachStart.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const ui = setup();
   ui.send('Shorten Plan');
-  flushSync();
+  await vi.waitFor(() => expect(api.sessionCoachStart).toHaveBeenCalled());
   ui.button('Stop').click();
   finish({ jobId: 'late-job', unlisten });
   await vi.waitFor(() => expect(api.sessionCoachStop).toHaveBeenCalledWith('late-job'));
@@ -270,4 +274,44 @@ it('keeps model recovery available beside the disabled composer', async () => {
   ui.button('Try Again').click();
   await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Summaries still could not load.'));
   unmount(ui.app);
+});
+
+
+it('restores read-only history and starts a fresh conversation after closing it', async () => {
+  const historical = {
+    expiresAt: null, candidateId: null,
+    messages: [
+      { side: 'person', text: 'Did the client sleep?', proposal: null },
+      { side: 'coach', text: 'They slept for six hours.', proposal: null },
+      { side: 'coach', text: 'Suggested change', proposal: { id: 'old', note: 'Old revision', base: 'Saved note', section: 'the note', accepted: false } },
+    ],
+  };
+  api.sessionCoachChat.mockResolvedValueOnce(historical);
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, result) => {
+    result({ jobId: 'new', sessionId: 'one', outcome: { kind: 'reply', message: 'We discussed sleep.' } });
+    return { jobId: 'new', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  try {
+    await vi.waitFor(() => expect(ui.button('Restore chat history')).toBeDefined());
+    const input = ui.target.querySelector('input')!;
+    expect(input.disabled).toBe(false);
+    expect(ui.target.textContent).not.toContain('They slept for six hours.');
+    ui.button('Restore chat history').click();
+    flushSync();
+    expect(input.disabled).toBe(true);
+    expect(ui.button('Use This').disabled).toBe(true);
+    expect(ui.target.textContent).toContain('They slept for six hours.');
+    ui.button('Close chat history').click();
+    flushSync();
+    expect(input.disabled).toBe(false);
+    expect(ui.button('Restore chat history')).toBeDefined();
+    ui.send('What did we discuss?');
+    await vi.waitFor(() => expect(ui.target.textContent).toContain('We discussed sleep.'));
+    expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
+    expect(ui.button('Restore chat history')).toBeUndefined();
+    expect(ui.target.textContent).not.toContain('They slept for six hours.');
+  } finally {
+    await unmount(ui.app);
+  }
 });

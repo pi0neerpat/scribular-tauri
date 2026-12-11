@@ -11,6 +11,7 @@ const getSummaryAvailability = vi.fn().mockResolvedValue('ready');
 const onSummaryAvailability = vi.fn(async () => () => {});
 vi.mock('../api', () => ({
   confirmSpeakerLabels, getSession, skipDiarization, updateSpeakerMap, getSummaryAvailability, onSummaryAvailability,
+  sessionCoachChat: async () => null, sessionCoachPrefill: async () => {}, sessionCoachClose: async () => {},
   onSummaryDelta: async () => () => {},
   subscribeSummaryAvailability: async (callback: (state: string) => void) => { callback(await getSummaryAvailability()); return () => {}; },
 }));

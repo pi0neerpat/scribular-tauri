@@ -80,6 +80,7 @@ impl JobEvents for CoachCancelled {
 
 struct Scripted {
     attempts: AtomicUsize,
+    prefills: AtomicUsize,
     calls: Mutex<Vec<Vec<String>>>,
     limits: Mutex<Vec<Vec<usize>>>,
     first: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
@@ -87,6 +88,16 @@ struct Scripted {
 }
 
 impl Summarizer for Scripted {
+    fn coach_context(
+        &self,
+        _: &str,
+        _: usize,
+        _: &AtomicBool,
+    ) -> crate::llm::Result<Option<Box<dyn crate::llm::CoachContext + '_>>> {
+        self.prefills.fetch_add(1, Ordering::Relaxed);
+        Ok(None)
+    }
+
     fn context_tokens(&self) -> usize {
         1100
     }
@@ -179,6 +190,7 @@ fn engine(pass: bool) -> (Arc<Scripted>, mpsc::Receiver<()>, mpsc::Sender<()>) {
     (
         Arc::new(Scripted {
             attempts: AtomicUsize::new(0),
+            prefills: AtomicUsize::new(0),
             calls: Mutex::default(),
             limits: Mutex::default(),
             first: Mutex::new(Some((arrived, wait))),
@@ -282,6 +294,77 @@ fn cancelled_practice_drops_the_result_and_has_no_persisted_job() {
 }
 
 #[test]
+fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
+    let (model, _, _) = engine(true);
+    let mut prompt = SessionCoachPrompt {
+        panel_id: "test".into(),
+        prefix: format!(
+            "Transcript: {}Current saved note: note.",
+            "fact ".repeat(555)
+        ),
+        turns: vec![
+            format!("User: old turn. {}\n", "old ".repeat(35)),
+            "User: recent question.\nCoach: recent reply.\n".into(),
+        ],
+        draft: None,
+        suffix: "\nCurrent request: follow up.".into(),
+        validate: |_| true,
+    };
+    let generation = prompt.budget(model.as_ref(), "").unwrap();
+    assert!(generation.prompt.starts_with(&prompt.prefix));
+    assert!(generation.prompt.ends_with(&prompt.suffix));
+    assert!(generation.prompt.contains("recent reply"));
+    assert!(!generation.prompt.contains("old turn"));
+    prompt.draft = Some("oversized draft ".repeat(400));
+    assert_eq!(generation, prompt.budget(model.as_ref(), "").unwrap());
+    prompt.prefix.push_str(&"more source ".repeat(70));
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+}
+
+#[test]
+fn coach_prefill_is_reused_until_the_note_or_panel_changes() {
+    let (model, _, _) = engine(true);
+    let cancel = AtomicBool::new(false);
+    let mut cache = ChatCache::default();
+    cache
+        .prepare(&*model, "panel", "note", 600, &cancel)
+        .unwrap();
+    cache
+        .prepare(&*model, "panel", "note", 800, &cancel)
+        .unwrap();
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 1);
+
+    cache
+        .prepare(&*model, "panel", "edited note", 800, &cancel)
+        .unwrap();
+    cache
+        .prepare(&*model, "new panel", "edited note", 800, &cancel)
+        .unwrap();
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn coach_retries_an_unparseable_completion_exactly_once() {
+    let (_db, store) = TestStore::new();
+    let (model, _, _) = engine(true);
+    let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
+    let (done, result) = mpsc::channel();
+    let mut prompt = SessionCoachPrompt::from("Speak in reply mode.");
+    prompt.validate = |_| false;
+    queue
+        .enqueue_session_coach(SessionCoachJob {
+            prompt,
+            cancel: Arc::default(),
+            complete: Box::new(move |result| done.send(result).unwrap()),
+        })
+        .unwrap();
+    assert_eq!(result.recv_timeout(WAIT).unwrap(), Err(COACH_FAILED));
+    let calls = model.calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1][0].contains("exact output format"));
+}
+
+#[test]
 fn session_coach_job_leaves_saved_session_unchanged() {
     let _log_guard = crate::diag::log::TEST_LOG_LOCK
         .lock()
@@ -323,7 +406,7 @@ fn session_coach_job_leaves_saved_session_unchanged() {
     let (done, result) = mpsc::channel();
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("Shorten this: {sentinel}"),
+            prompt: format!("Shorten this: {sentinel}").as_str().into(),
             cancel: Arc::default(),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
@@ -424,7 +507,9 @@ fn cancelled_session_coach_drops_late_result() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
@@ -490,7 +575,9 @@ fn real_summary_preempts_running_session_coach() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
@@ -592,7 +679,9 @@ fn as18_in_flight_session_coach_cannot_block_mic_start() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })

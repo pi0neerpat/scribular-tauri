@@ -8,6 +8,8 @@ import type { Session } from '../types/Session';
 const api = vi.hoisted(() => ({
   cancelJob: vi.fn(), copyText: vi.fn(), markNoteCopied: vi.fn().mockResolvedValue(undefined), getPromptList: vi.fn(),
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn(), sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
+  sessionCoachChat: vi.fn().mockResolvedValue(null), sessionCoachPrefill: vi.fn().mockResolvedValue(undefined),
+  sessionCoachClose: vi.fn().mockResolvedValue(undefined),
   sessionCoachStylePreview: vi.fn(), sessionCoachStyleSave: vi.fn(), sessionCoachStyleDiscard: vi.fn().mockResolvedValue(undefined),
   getSummaryAvailability: vi.fn().mockResolvedValue('ready'), onSummaryAvailability: vi.fn(async () => () => {}),
   subscribeSummaryAvailability: vi.fn(async (callback: (state: string) => void, _onError: (error: unknown) => void) => { callback(await api.getSummaryAvailability()); return () => {}; }),

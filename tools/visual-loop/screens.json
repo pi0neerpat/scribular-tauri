@@ -91,14 +91,18 @@
       "designNotes": "Copy the accepted note and open the style offer beside Copy Note."
     },
     {
+      "id": "sc-history",
+      "title": "Read-only Coach history",
+      "viewport": { "width": 940, "height": 625 },
+      "previewQuery": "screen=sc-history&theme=light",
+      "designNotes": "Earlier replies and proposals remain visible while the composer and proposal actions are disabled."
+    },
+    {
       "id": "sc-14",
-      "title": "Couldn't change",
-      "designPng": "session-coach/screens/14-couldnt-change.png",
-      "mockupHtml": "session-coach/mockup.html",
-      "mockupHash": "#14",
+      "title": "Grounded Coach reply",
       "viewport": { "width": 940, "height": 625 },
       "previewQuery": "screen=sc-14&theme=light",
-      "designNotes": "An unsupported request appears as a Coach reply. Option 3 keeps the chat below the note."
+      "designNotes": "The Coach answers a question about the session below the note."
     },
     {
       "id": "sc-15",

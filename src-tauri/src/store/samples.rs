@@ -121,9 +121,38 @@ mod tests {
         assert!(store.list_sessions().unwrap().is_empty());
     }
 
+    #[test]
+    fn deleting_the_note_or_session_removes_its_saved_coach_chat() {
+        let store = store();
+        let id = store.restore_samples().unwrap();
+        store.save_coach_chat(&id, "local chat").unwrap();
+        assert_eq!(
+            store.coach_chat(&id).unwrap().as_deref(),
+            Some("local chat")
+        );
+        store
+            .update_session(
+                &id,
+                &super::super::SessionPatch {
+                    title: None,
+                    transcript: None,
+                    summary: Some(" \n\t".into()),
+                },
+            )
+            .unwrap();
+        assert!(store.coach_chat(&id).unwrap().is_none());
+
+        let id = store.restore_samples().unwrap();
+        store.save_coach_chat(&id, "another local chat").unwrap();
+        assert!(store.delete_session(&id).unwrap());
+        assert!(store.coach_chat(&id).unwrap().is_none());
+        assert!(store.save_coach_chat(&id, "late reply").is_err());
+    }
+
     fn upgrade_from_v9(store: &Store) {
         let mut conn = store.conn.lock().unwrap();
-        // The sample refresh changes data only, so v9 uses the same schema.
+        conn.execute_batch("ALTER TABLE sessions DROP COLUMN coach_chat")
+            .unwrap();
         conn.pragma_update(None, "user_version", 9).unwrap();
         migrations::migrate(&mut conn).unwrap();
     }
