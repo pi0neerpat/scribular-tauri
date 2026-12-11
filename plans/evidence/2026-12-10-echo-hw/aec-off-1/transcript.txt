@@ -1,0 +1,20 @@
+[    0.0s] You: The neighborhood library is planning a small garden beside the entrance.
+[    0.2s] Client: The neighborhood library is planning a small garden beside the entrance.
+[    6.7s] Client: On Tuesday the volunteers counted six wooden planters, two watering cans, and a stack
+[    7.7s] You: On Tuesday, the volunteers counted six wooden flanches, two watering cans, and a stack
+[   11.6s] Client: of seed packets.
+[   15.5s] Client: wall because visitors could smell them as they walked past. Riley offered to draw a map
+[   15.8s] You: along the sunny wall because visitors could smell them as they walked past. Riley offered to draw a
+[   20.3s] Client: that showed exactly where each planner would go. The group decided to leave a wider path
+[   21.0s] You: map that showed exactly where each planner would go. The group decided to leave a wider path between
+[   24.8s] Client: between the benches and the door. Next Saturday they will meet at 10 in the morning to check
+[   28.1s] You: Next Saturday, they will meet at 10 in the morning to check the soil, assemble the
+[   31.2s] Client: planter, and put up a sign.
+[   31.9s] You: last planter, and put up a sign.
+[   33.6s] Client: If it rains, they will move the supplies into the covered courtyard and sort the seed
+[   34.6s] You: If it rains, they will move the supplies into the covered courtyard and sort the seed packets
+[   37.7s] Client: packets there.
+[   39.1s] Client: They also agreed to ask the librarian about a shelf for spare tools and a calendar for
+[   39.2s] You: there.
+[   45.3s] You: Before leaving, Morgan wrote down the three jobs they had agreed to finish.
+[   45.4s] Client: Morgan wrote down the three jobs they had agreed to finish. Riley will

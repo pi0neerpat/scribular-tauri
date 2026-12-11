@@ -1,0 +1,10 @@
+2026-12-11T17:01:43.294Z INFO [startup] Scribular 0.1.0 macOS 26.2 arm64
+2026-12-11T17:01:43.327Z INFO [license] SCRIBULAR_SKIP_LICENSE set: access checks skipped (debug build)
+2026-12-11T17:01:56.605Z INFO [audio] echo cancellation: on (on_call)
+2026-12-11T17:01:56.606Z WARN [whisper] speech engine warning
+2026-12-11T17:02:46.031Z INFO [audio] echo cancellation startup: frames processed=500, render frames fed=477, render frames late=0, first matched render=230 ms
+2026-12-11T17:02:46.031Z INFO [audio] echo cancellation stop: frames processed=4936, render frames fed=4913, render frames dropped=0, render frames late=0, passthrough frames=1, average processing time=1633 us/frame
+2026-12-11T17:02:46.604Z WARN [llama] llama engine warning
+2026-12-11T17:02:46.610Z WARN [llama] llama engine warning
+2026-12-11T17:02:46.629Z WARN [llama] llama engine warning
+2026-12-11T17:03:02.040Z WARN [llama] llama engine warning
