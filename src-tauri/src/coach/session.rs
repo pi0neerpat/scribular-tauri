@@ -324,8 +324,9 @@ fn quotes_grounded(note: &str, transcript: &str, output: &str) -> bool {
         {
             return false;
         }
-        // shortcut: unspaced gaps can also be quotes until opening and closing marks are distinct.
-        if straight.peek().is_some() && after.trim() == after && !grounded(after) {
+        // shortcut: ground other compact gaps until quote marks are directional.
+        let separator = matches!(after, "," | ";" | ":" | "-" | "–" | "—");
+        if straight.peek().is_some() && after.trim() == after && !separator && !grounded(after) {
             return false;
         }
         before = after;
@@ -1331,6 +1332,28 @@ mod tests {
             checked_output(parse_output(raw).unwrap(), note, transcript),
             Ok(ModelOutput::Reply(_))
         ));
+    }
+
+    #[test]
+    fn output_modes_ground_quotes_on_both_sides_of_inline_separators() {
+        let transcript = "Rest helps. Work is stressful.";
+        for (mode, end) in [("EDIT", END_NOTE), ("REPLY", END_REPLY)] {
+            for separator in ["—", "–", "-", ",", ";", ":"] {
+                for (first, second, valid) in [
+                    ("Rest helps", "Work is stressful", true),
+                    ("Rest hurts", "Work is stressful", false),
+                    ("Rest helps", "Work is easy", false),
+                ] {
+                    let body = format!("Client said \"{first}\"{separator}\"{second}\".");
+                    let raw = format!("MODE: {mode}\n{body}\n{end}");
+                    assert_eq!(
+                        checked_output(parse_output(&raw).unwrap(), "", transcript).is_ok(),
+                        valid,
+                        "{mode}: {body}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
