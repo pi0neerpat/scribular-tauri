@@ -192,11 +192,21 @@ jobs:
           git tag "v$VERSION"
           git push origin main "v$VERSION"
 
+      - name: Stage release verification artifacts
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          ARTIFACT="$RUNNER_TEMP/release-artifact"
+          mkdir -p "$ARTIFACT"
+          cp src-tauri/target/release/bundle/dmg/*.dmg "$ARTIFACT/"
+          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz "$ARTIFACT/"
+          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz.sig "$ARTIFACT/"
+          cp "$RUNNER_TEMP/latest.json" "$ARTIFACT/"
+          test "$(find "$ARTIFACT" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 4
+          ls -lh "$ARTIFACT"
+
       - uses: actions/upload-artifact@v7
         with:
           name: Scribular-macos-arm64
-          path: |
-            src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/macos/Scribular.app.tar.gz
-            src-tauri/target/release/bundle/macos/Scribular.app.tar.gz.sig
-            ${{ runner.temp }}/latest.json
+          path: ${{ runner.temp }}/release-artifact/*
