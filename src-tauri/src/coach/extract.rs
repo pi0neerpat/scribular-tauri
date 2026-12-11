@@ -274,10 +274,9 @@ pub fn quotes(text: &str) -> impl Iterator<Item = &str> {
     quote_ranges(text).map(|(start, end)| quote_contents(&text[start..end]))
 }
 
-pub(super) fn double_quotes(text: &str) -> impl Iterator<Item = &str> {
-    // Scan each delimiter style independently so another opening quote cannot hide it.
-    scan_quote_ranges(text, |c| c == '"')
-        .chain(scan_quote_ranges(text, |c| matches!(c, '“' | '”')))
+pub(super) fn curly_double_quotes(text: &str) -> impl Iterator<Item = &str> {
+    // Scan independently so another delimiter style cannot hide these quotes.
+    scan_quote_ranges(text, |c| matches!(c, '“' | '”'))
         .map(|(start, end)| quote_contents(&text[start..end]))
 }
 

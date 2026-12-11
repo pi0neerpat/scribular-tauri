@@ -308,9 +308,25 @@ fn spans(text: &str) -> impl Iterator<Item = Vec<String>> + '_ {
 }
 
 fn quotes_grounded(note: &str, transcript: &str, output: &str) -> bool {
+    let grounded = |quote: &str| note.contains(quote) || transcript.contains(quote);
+
+    // A stray symmetric delimiter shifts the pairs, so reject incomplete or reversed pairs.
+    let mut straight = output.match_indices('"');
+    while let Some((start, _)) = straight.next() {
+        let Some((end, _)) = straight.next() else {
+            return false;
+        };
+        if output[..start].ends_with(char::is_alphanumeric)
+            || output[end + 1..].starts_with(char::is_alphanumeric)
+            || !grounded(&output[start + 1..end])
+        {
+            return false;
+        }
+    }
+
     super::extract::quotes(output)
-        .chain(super::extract::double_quotes(output))
-        .all(|quote| note.contains(quote) || transcript.contains(quote))
+        .chain(super::extract::curly_double_quotes(output))
+        .all(grounded)
 }
 
 enum ModelOutput<'a> {
@@ -1259,6 +1275,28 @@ mod tests {
         }
 
         let raw = "MODE: EDIT\nDiscussed ‘stress. Client said \"Work has been stressful\".\n<<END_OF_NOTE>>";
+        assert!(matches!(
+            checked_output(parse_output(raw).unwrap(), note, transcript),
+            Ok(ModelOutput::Edit(_))
+        ));
+    }
+
+    #[test]
+    fn straight_quote_grounding_rejects_shifted_pairs() {
+        let note = "The client reported stress. \n\nAssessment: Client said ";
+        let transcript = "Client: Work has been stressful. Rest helps.";
+        for body in [
+            "The client reported stress. \"\n\nAssessment: Client said \"I am cured\".",
+            "The client reported stress. \"\n\nAssessment: Client said \"I am cured\".\"",
+        ] {
+            let raw = format!("MODE: EDIT\n{body}\n<<END_OF_NOTE>>");
+            assert_eq!(
+                checked_output(parse_output(&raw).unwrap(), note, transcript).err(),
+                Some(FAILED),
+                "{body}"
+            );
+        }
+        let raw = "MODE: EDIT\nClient said \"Work has been stressful\", then added \"Rest helps\".\n<<END_OF_NOTE>>";
         assert!(matches!(
             checked_output(parse_output(raw).unwrap(), note, transcript),
             Ok(ModelOutput::Edit(_))
