@@ -16,9 +16,9 @@ Goal: ship the app as it is on origin/main (420e052): signed, notarized, updater
 - The separate Tauri feed repository returned HTTP 404 and `RELEASES_REPO_TOKEN` is absent. The runbook is in `docs/RELEASING.md`; the workflow targets macOS arm64.
 
 ## Remaining steps
-1. Patrick must grant Accessibility permission to the isolated `uitest` login/session to complete the update install and relaunch test. The feed repository currently returns 404 and `RELEASES_REPO_TOKEN` is absent. Patrick must provision the public `pi0neerpat/scribular-tauri-releases` repository and configure the scoped secret before a staging publish.
-2. Verify a signed old-to-new update using the isolated macOS test user and record applicable AS12–AS17 results.
-3. After publication authorization, provision the public feed repository and put its scoped write token in the source repository's GitHub Actions secret `RELEASES_REPO_TOKEN`.
+1. Patrick must grant Accessibility permission to the isolated `uitest` session, then complete the signed old-to-new install and relaunch test and record AS12–AS17 results.
+2. Before a staging publish, Patrick must provision the public `pi0neerpat/scribular-tauri-releases` feed repository and configure its scoped write token as `RELEASES_REPO_TOKEN`. The repository lookup returned 404 and the secret is absent.
+3. After staging is configured, run a publish-enabled staging release and verify feed delivery. Do not publish the production release until Patrick authorizes it.
 
 ## Status 2026-12-10 (orchestrator)
 - Dry run 48695938593 (fb1fbcc): DMG + extracted app stapled, codesign strict, spctl "Notarized Developer ID"; latest.json 0.1.1 minisign-verified vs tauri.conf.json pubkey; 1-byte-corrupt tarball rejected.
