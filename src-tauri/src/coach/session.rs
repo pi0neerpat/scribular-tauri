@@ -310,18 +310,25 @@ fn spans(text: &str) -> impl Iterator<Item = Vec<String>> + '_ {
 fn quotes_grounded(note: &str, transcript: &str, output: &str) -> bool {
     let grounded = |quote: &str| note.contains(quote) || transcript.contains(quote);
 
-    // A stray symmetric delimiter shifts the pairs, so reject incomplete or reversed pairs.
-    let mut straight = output.match_indices('"');
-    while let Some((start, _)) = straight.next() {
-        let Some((end, _)) = straight.next() else {
+    let mut straight = output.split('"').peekable();
+    let mut before = straight.next().unwrap();
+    while let Some(quote) = straight.next() {
+        let Some(after) = straight.next() else {
             return false;
         };
-        if output[..start].ends_with(char::is_alphanumeric)
-            || output[end + 1..].starts_with(char::is_alphanumeric)
-            || !grounded(&output[start + 1..end])
+        if quote.is_empty()
+            || quote.trim() != quote
+            || before.ends_with(char::is_alphanumeric)
+            || after.starts_with(char::is_alphanumeric)
+            || !grounded(quote)
         {
             return false;
         }
+        // shortcut: unspaced gaps can also be quotes until opening and closing marks are distinct.
+        if straight.peek().is_some() && after.trim() == after && !grounded(after) {
+            return false;
+        }
+        before = after;
     }
 
     super::extract::quotes(output)
@@ -1300,6 +1307,29 @@ mod tests {
         assert!(matches!(
             checked_output(parse_output(raw).unwrap(), note, transcript),
             Ok(ModelOutput::Edit(_))
+        ));
+    }
+
+    #[test]
+    fn straight_quote_grounding_checks_ambiguous_punctuation() {
+        let note = "The client reported stress.\n\nAssessment: Client said work was stressful.";
+        let transcript = "Client: Work has been stressful. Rest helps. …Please wait…";
+        for body in [
+            "The client reported stress. \"\n\nAssessment: Client said \"…I am cured…\".\"",
+            "Client said \"Work has been stressful.\"…I am cured…\"Rest helps\".",
+        ] {
+            let raw = format!("MODE: EDIT\n{body}\n<<END_OF_NOTE>>");
+            assert_eq!(
+                checked_output(parse_output(&raw).unwrap(), note, transcript).err(),
+                Some(FAILED),
+                "{body}"
+            );
+        }
+
+        let raw = "MODE: REPLY\nClient said \"Work has been stressful.\" Then added \"…Please wait…\".\n<<END_OF_REPLY>>";
+        assert!(matches!(
+            checked_output(parse_output(raw).unwrap(), note, transcript),
+            Ok(ModelOutput::Reply(_))
         ));
     }
 
