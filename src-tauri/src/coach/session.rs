@@ -324,9 +324,14 @@ fn quotes_grounded(note: &str, transcript: &str, output: &str) -> bool {
         {
             return false;
         }
-        // shortcut: ground other compact gaps until quote marks are directional.
-        let separator = matches!(after, "," | ";" | ":" | "-" | "–" | "—");
-        if straight.peek().is_some() && after.trim() == after && !separator && !grounded(after) {
+        // A gap with words can be a shifted quote unless its edges indicate surrounding prose.
+        if straight.peek().is_some()
+            && after.trim() == after
+            && after.contains(char::is_alphanumeric)
+            && !after.starts_with([')', ']', '}'])
+            && !after.ends_with(['(', '[', '{'])
+            && !grounded(after)
+        {
             return false;
         }
         before = after;
@@ -1345,6 +1350,35 @@ mod tests {
                     ("Rest helps", "Work is easy", false),
                 ] {
                     let body = format!("Client said \"{first}\"{separator}\"{second}\".");
+                    let raw = format!("MODE: {mode}\n{body}\n{end}");
+                    assert_eq!(
+                        checked_output(parse_output(&raw).unwrap(), "", transcript).is_ok(),
+                        valid,
+                        "{mode}: {body}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn output_modes_ground_separate_straight_quotes_in_context() {
+        let transcript = "Rest helps. Work is stressful.";
+        for (mode, end) in [("EDIT", END_NOTE), ("REPLY", END_REPLY)] {
+            for (before, between, after) in [
+                ("(", ") and (", ")"),
+                ("[", "]; [", "]"),
+                ("", "/", ""),
+                ("", " / ", ""),
+            ] {
+                for (first, second, valid) in [
+                    ("Rest helps", "Work is stressful", true),
+                    ("Rest hurts", "Work is stressful", false),
+                    ("Rest helps", "Work is easy", false),
+                ] {
+                    let body = format!(
+                        "Client identified {before}\"{first}\"{between}\"{second}\"{after} as key themes."
+                    );
                     let raw = format!("MODE: {mode}\n{body}\n{end}");
                     assert_eq!(
                         checked_output(parse_output(&raw).unwrap(), "", transcript).is_ok(),
