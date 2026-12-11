@@ -414,6 +414,56 @@ struct IsolatedRunner {
             print("preflight error: could not prepare Terminal launcher: \(error.localizedDescription)")
             return 2
         }
+        var keepLog = false
+        defer { _ = runTool("/usr/bin/sudo", ["-n", "/bin/rm", "-f", command.path, result.path, result.path + ".tmp"] + (keepLog ? [] : [output.path])) }
+
+        // Read only appended bytes and hold partial lines until their UTF-8 and paths are complete.
+        var log: FileHandle?
+        defer { try? log?.close() }
+        var pending = Data()
+        func flush(final: Bool = false) {
+            if log == nil { log = try? FileHandle(forReadingFrom: output) }
+            if let data = try? log?.readToEnd() { pending.append(data) }
+            let cut = final ? pending.count : (pending.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0)
+            guard cut > 0 else { return }
+            var text = String(decoding: pending[..<cut], as: UTF8.self)
+            pending = Data(pending[cut...])
+            for r in replacements { text = text.replacingOccurrences(of: r.from, with: r.to) }
+            FileHandle.standardOutput.write(Data(text.utf8))
+        }
+        let killInner = { (sigName: String) in
+            _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-x", "uitest"])
+            _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-f", command.path])
+        }
+        let signalQueue = DispatchQueue(label: "uitest.isolated.signals")
+        var interrupted: Int32?
+        signal(SIGINT, SIG_IGN)
+        signal(SIGTERM, SIG_IGN)
+        let signals = [SIGINT, SIGTERM].map { sig -> DispatchSourceSignal in
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: signalQueue)
+            source.setEventHandler { if interrupted == nil { interrupted = sig } }
+            source.resume()
+            return source
+        }
+        defer { signals.forEach { $0.cancel() } }
+        func receivedSignal() -> Int32? { signalQueue.sync { interrupted } }
+        func interruptStatus() -> Int32? {
+            guard let sig = receivedSignal() else { return nil }
+            // Prevent an outstanding open request from starting the command after cleanup.
+            try? FileManager.default.removeItem(at: command)
+            killInner(sig == SIGINT ? "-INT" : "-TERM")
+            flush(final: true)
+            return sig == SIGINT ? 130 : 143
+        }
+        func waitUnlessInterrupted(_ seconds: TimeInterval) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while receivedSignal() == nil {
+                let remaining = deadline.timeIntervalSinceNow
+                guard remaining > 0 else { return }
+                Thread.sleep(forTimeInterval: min(0.1, remaining))
+            }
+        }
+
         // A profile that closes the window when its shell exits (the script SIGHUPs the Terminal login shell) keeps runs from piling up Terminal windows
         // (osascript close is not an option: uitest has no Automation grant for Terminal).
         let tcfg = ["com.apple.Terminal"]
@@ -423,26 +473,12 @@ struct IsolatedRunner {
         for key in ["Default Window Settings", "Startup Window Settings"] {
             _ = runTool("/usr/bin/sudo", ["-n", "-Hu", config.user, "/usr/bin/defaults", "write"] + tcfg + [key, "uitest"])
         }
-        let killInner = { (sigName: String) in
-            _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-x", "uitest"])
-            _ = runTool("/usr/bin/sudo", ["-n", "/usr/bin/pkill", sigName, "-u", String(targetUID), "-f", command.path])
-        }
-        signal(SIGINT, SIG_IGN)
-        signal(SIGTERM, SIG_IGN)
-        let signals = [SIGINT, SIGTERM].map { sig -> DispatchSourceSignal in
-            let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-            source.setEventHandler { killInner(sig == SIGINT ? "-INT" : "-TERM") }
-            source.resume()
-            return source
-        }
-        defer { signals.forEach { $0.cancel() } }
+        if let status = interruptStatus() { return status }
         // Stale windows restored by a relaunched Terminal cover the app under test.
         _ = runTool("/usr/bin/sudo", ["-n", "-u", config.user, "/usr/bin/pkill", "-x", "Terminal"])
         // Terminal launched via launchctl asuser keeps its state in the user's Daemon Containers, not ~/Library.
         _ = runTool("/usr/bin/sudo", ["-n", "/bin/sh", "-c", "rm -rf \"/Users/$1/Library/Daemon Containers\"/*/Data/Library/\"Saved Application State\"/com.apple.Terminal.savedState", "sh", config.user])
-        Thread.sleep(forTimeInterval: 2) // LaunchServices returns -600 while the killed Terminal is still tearing down
-        var keepLog = false
-        defer { _ = runTool("/usr/bin/sudo", ["-n", "/bin/rm", "-f", command.path, result.path, result.path + ".tmp"] + (keepLog ? [] : [output.path])) }
+        waitUnlessInterrupted(2) // LaunchServices returns -600 while the killed Terminal is still tearing down
 
         let makeOpen = { () -> Process in
             let open = Process()
@@ -459,47 +495,37 @@ struct IsolatedRunner {
         }
         var openStatus: Int32 = 0
         for attempt in 0..<3 {
+            if let status = interruptStatus() { return status }
             let open = makeOpen()
-            do { try open.run(); open.waitUntilExit() } catch {
+            do { try open.run() } catch {
+                if let status = interruptStatus() { return status }
                 print("preflight error: could not launch isolated uitest in Terminal: \(error.localizedDescription)")
                 return 2
             }
+            while open.isRunning, receivedSignal() == nil { Thread.sleep(forTimeInterval: 0.1) }
+            if let status = interruptStatus() { return status }
             openStatus = open.terminationStatus
             if openStatus == 0 { break }
-            if attempt < 2 { Thread.sleep(forTimeInterval: 2) }
+            if attempt < 2 { waitUnlessInterrupted(2) }
         }
         guard openStatus == 0 else {
             print("preflight error: could not open Terminal for isolated uitest (open exited \(openStatus) after 3 attempts)")
             return openStatus
         }
 
-        // Tail the log so output streams live with staged paths rewritten to caller paths.
-        var pending = Data()
-        var offset = 0
-        func flush(final: Bool = false) {
-            if let data = try? Data(contentsOf: output), data.count > offset {
-                pending.append(data[offset...])
-                offset = data.count
-            }
-            // Print only whole lines so UTF-8 sequences and replaced paths are never split.
-            let cut = final ? pending.count : (pending.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0)
-            guard cut > 0 else { return }
-            var text = String(decoding: pending[..<cut], as: UTF8.self)
-            pending = Data(pending[cut...])
-            for r in replacements { text = text.replacingOccurrences(of: r.from, with: r.to) }
-            FileHandle.standardOutput.write(Data(text.utf8))
-        }
         let started = Date()
         let deadline = started.addingTimeInterval(3_600)
         while !FileManager.default.fileExists(atPath: result.path), Date() < deadline {
+            if let status = interruptStatus() { return status }
             flush()
-            if offset == 0, !FileManager.default.fileExists(atPath: output.path), Date().timeIntervalSince(started) > 60 {
+            if log == nil, !FileManager.default.fileExists(atPath: output.path), Date().timeIntervalSince(started) > 60 {
                 killInner("-TERM")
                 print("preflight error: Terminal did not start the isolated uitest within 60 seconds")
                 return 2
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
+        if let status = interruptStatus() { return status }
         guard FileManager.default.fileExists(atPath: result.path) else {
             killInner("-TERM")
             keepLog = true

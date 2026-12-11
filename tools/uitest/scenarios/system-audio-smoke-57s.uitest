@@ -26,6 +26,6 @@ expect "Ask Coach to change the note" timeout 400s
 expect "Copy Note"
 expect-not "Audio capture insufficient" timeout 10s
 click "Transcript"
-# a word from the fixture past its first seconds (capture attaches a few seconds after Start on the VM, so "neighborhood" is lost); assert fixture words, never summary wording
-expect "seed packets" timeout 60s
+# a word from the fixture's first sentence, from whisper ggml-base transcriptions (2026-11-26: "library" and "libraries" both occur, so assert only "neighborhood"); assert fixture words, never summary wording
+expect "neighborhood" timeout 60s
 quit
