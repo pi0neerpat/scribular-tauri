@@ -227,8 +227,16 @@ pub fn number(text: &str) -> Option<u8> {
 }
 
 pub fn quote_ranges(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    scan_quote_ranges(text, |_| true)
+}
+
+fn scan_quote_ranges(
+    text: &str,
+    is_delimiter: fn(char) -> bool,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
     let mut opening = None;
     text.char_indices()
+        .filter(move |&(_, c)| is_delimiter(c))
         .filter_map(move |(index, c)| match (opening, c) {
             (_, '\'' | '’')
                 if text[..index].ends_with(char::is_alphanumeric)
@@ -263,10 +271,18 @@ pub fn quote_ranges(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
 }
 
 pub fn quotes(text: &str) -> impl Iterator<Item = &str> {
-    quote_ranges(text).map(|(start, end)| {
-        let quote = &text[start..end];
-        &quote[quote.chars().next().unwrap().len_utf8()..quote.char_indices().last().unwrap().0]
-    })
+    quote_ranges(text).map(|(start, end)| quote_contents(&text[start..end]))
+}
+
+pub(super) fn double_quotes(text: &str) -> impl Iterator<Item = &str> {
+    // Scan each delimiter style independently so another opening quote cannot hide it.
+    scan_quote_ranges(text, |c| c == '"')
+        .chain(scan_quote_ranges(text, |c| matches!(c, '“' | '”')))
+        .map(|(start, end)| quote_contents(&text[start..end]))
+}
+
+fn quote_contents(quote: &str) -> &str {
+    &quote[quote.chars().next().unwrap().len_utf8()..quote.char_indices().last().unwrap().0]
 }
 
 pub fn words(text: &str) -> impl Iterator<Item = &str> {

@@ -308,7 +308,9 @@ fn spans(text: &str) -> impl Iterator<Item = Vec<String>> + '_ {
 }
 
 fn quotes_grounded(note: &str, transcript: &str, output: &str) -> bool {
-    super::extract::quotes(output).all(|quote| note.contains(quote) || transcript.contains(quote))
+    super::extract::quotes(output)
+        .chain(super::extract::double_quotes(output))
+        .all(|quote| note.contains(quote) || transcript.contains(quote))
 }
 
 enum ModelOutput<'a> {
@@ -1236,6 +1238,31 @@ mod tests {
         let chat = SavedChat::for_send(Some(chat), "other process", 0);
         assert!(chat.messages.is_empty());
         assert!(chat.pending.is_none());
+    }
+
+    #[test]
+    fn unmatched_quote_cannot_hide_double_quoted_text() {
+        let note = "Assessment: Client reported ongoing stress.";
+        let transcript = "Client: Work has been stressful.";
+        for body in [
+            "Discussed ‘stress. Client said \"I am cured\".",
+            "Discussed 'stress. Client said “I am cured”.",
+            "Discussed “stress. Client said \"I am cured\".",
+            "Discussed \"stress. Client said “I am cured”.",
+        ] {
+            let raw = format!("MODE: EDIT\n{body}\n<<END_OF_NOTE>>");
+            assert_eq!(
+                checked_output(parse_output(&raw).unwrap(), note, transcript).err(),
+                Some(FAILED),
+                "{body}"
+            );
+        }
+
+        let raw = "MODE: EDIT\nDiscussed ‘stress. Client said \"Work has been stressful\".\n<<END_OF_NOTE>>";
+        assert!(matches!(
+            checked_output(parse_output(raw).unwrap(), note, transcript),
+            Ok(ModelOutput::Edit(_))
+        ));
     }
 
     #[test]
