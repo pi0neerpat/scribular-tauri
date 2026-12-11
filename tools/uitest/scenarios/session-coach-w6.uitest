@@ -39,8 +39,7 @@ screenshot "sc-22"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Also shorten Assessment" in "Session Coach" timeout 20s
 click "Send" in "Session Coach"
-expect "Thinking…"
-expect-not "Thinking…" timeout 400s
+expect-within "Assessment:" in "Candidate note" timeout 400s
 expect "Use This"
 click "After" in "Candidate note"
 click "Changes" in "Candidate note"

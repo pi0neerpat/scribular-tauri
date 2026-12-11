@@ -113,6 +113,7 @@ it('disables candidate actions during follow-up and ignores a stopped late resul
   flushSync();
   ui.send('Add bullets');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
+  expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Thinking…');
   expect(ui.button('Use This').disabled).toBe(true);
   ui.button('Stop').click();
   flushSync();
