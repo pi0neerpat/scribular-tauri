@@ -20,6 +20,10 @@ on:
         default: See https://www.scribular.com/releases
         required: true
 
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -35,7 +39,8 @@ jobs:
         with:
           node-version: 24
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: Rust 1.100 changed the build dir layout (build/<pkg>/<hash>/out), which llama-cpp-sys-2 0.1.160 mis-parses.
+      - uses: dtolnay/rust-toolchain@1.99.1
 
       - run: npm ci
 
@@ -63,7 +68,10 @@ jobs:
           git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/tag-check.txt"
           if [ -s "$RUNNER_TEMP/tag-check.txt" ]; then echo "Tag $TAG already exists"; exit 1; fi
           gh release list --repo "$RELEASE_REPO" --limit 1000 --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/release-tags.txt"
-          if grep -Fxq "$TAG" "$RUNNER_TEMP/release-tags.txt"; then echo "Release $TAG already exists"; exit 1; fi
+          if grep -Fxq "$TAG" "$RUNNER_TEMP/release-tags.txt"; then
+            # A leftover draft from a failed run is safe to replace; a published release is not.
+            [ "$(gh release view "$TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" = true ] || { echo "Release $TAG already exists"; exit 1; }
+          fi
           STATUS=$(curl -sS -L -o "$RUNNER_TEMP/latest.json" -w '%{http_code}' https://github.com/pi0neerpat/scribular-tauri-releases/releases/latest/download/latest.json)
           if [ "$STATUS" = 200 ]; then
             node -e 'const fs=require("node:fs"); const latest=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const semver=(s)=>s.split(".").map(Number); const a=semver(process.env.VERSION), b=semver(latest.version); if (!(a[0]>b[0] || (a[0]===b[0] && a[1]>b[1]) || (a[0]===b[0] && a[1]===b[1] && a[2]>b[2]))) { console.error(`${process.env.VERSION} must be greater than ${latest.version}`); process.exit(1); }' "$RUNNER_TEMP/latest.json"
@@ -89,6 +97,17 @@ jobs:
         run: |
           set -euo pipefail
           npm run tauri build
+
+      - name: Notarize and staple DMG
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          DMG=$(ls src-tauri/target/release/bundle/dmg/*.dmg)
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "$DMG"
 
       - name: Verify signature, notarization, staple and updater bundle
         env:
@@ -118,7 +137,8 @@ jobs:
           codesign -dv --verbose=4 "$APP/Contents/MacOS/AudioCapCLI" 2>&1 | grep 'Authority=Developer ID Application' >/dev/null
           spctl -a -vv "$APP" 2>&1 | tee /dev/stderr | grep "Notarized Developer ID" >/dev/null
           xcrun stapler validate "$APP"
-          xcrun stapler validate "$DMG" || echo "::warning::DMG itself is not stapled (app inside is)"
+          xcrun stapler validate "$DMG"
+          spctl -a -vv -t open --context context:primary-signature "$DMG"
           # The generated archive may predate notarization/stapling; rebuild and re-sign it from the verified app.
           tar -czf "$TARBALL" -C "$(dirname "$APP")" "$(basename "$APP")"
           npx tauri signer sign --app-version "$VERSION" "$TARBALL"
@@ -130,7 +150,8 @@ jobs:
           xcrun stapler validate "$EXTRACT/Scribular.app"
           brew install minisign
           node -e 'const fs=require("node:fs"); const c=JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json")); fs.writeFileSync(process.env.RUNNER_TEMP+"/updater.pub", Buffer.from(c.plugins.updater.pubkey,"base64"))'
-          minisign -Vm "$TARBALL" -x "$TARBALL.sig" -p "$RUNNER_TEMP/updater.pub"
+          base64 -D -i "$TARBALL.sig" -o "$RUNNER_TEMP/updater.sig"
+          minisign -Vm "$TARBALL" -x "$RUNNER_TEMP/updater.sig" -p "$RUNNER_TEMP/updater.pub"
           du -h "$DMG" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create latest.json
@@ -148,6 +169,9 @@ jobs:
           set -euo pipefail
           TAG="v$VERSION"
           BUNDLE=src-tauri/target/release/bundle
+          if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1 && [ "$(gh release view "$TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" = true ]; then
+            gh release delete "$TAG" --repo "$RELEASE_REPO" --yes --cleanup-tag
+          fi
           gh release create "$TAG" --repo "$RELEASE_REPO" --draft --title "$TAG" --notes "$RELEASE_NOTES"
           gh release upload "$TAG" "$BUNDLE"/dmg/*.dmg --repo "$RELEASE_REPO"
           gh release upload "$TAG" "$BUNDLE/macos/Scribular.app.tar.gz" "$BUNDLE/macos/Scribular.app.tar.gz.sig" --repo "$RELEASE_REPO"
@@ -159,6 +183,7 @@ jobs:
         run: |
           set -euo pipefail
           git diff -- src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json package.json > "$RUNNER_TEMP/version-bump.patch"
+          git checkout -- .
           git fetch origin main
           git checkout -B main origin/main
           git apply "$RUNNER_TEMP/version-bump.patch"
@@ -167,7 +192,21 @@ jobs:
           git tag "v$VERSION"
           git push origin main "v$VERSION"
 
+      - name: Stage release verification artifacts
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          ARTIFACT="$RUNNER_TEMP/release-artifact"
+          mkdir -p "$ARTIFACT"
+          cp src-tauri/target/release/bundle/dmg/*.dmg "$ARTIFACT/"
+          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz "$ARTIFACT/"
+          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz.sig "$ARTIFACT/"
+          cp "$RUNNER_TEMP/latest.json" "$ARTIFACT/"
+          test "$(find "$ARTIFACT" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 4
+          ls -lh "$ARTIFACT"
+
       - uses: actions/upload-artifact@v7
         with:
           name: Scribular-macos-arm64
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: ${{ runner.temp }}/release-artifact/*
