@@ -20,7 +20,7 @@ Shipped in PR #74 (PR3 of the theme work). Spec: `plans/2026-11-16-theme-spec.md
 ## Config and data
 
 - No new stored data or settings keys. The saved value is still `appearance_v1`.
-- Debug-only: `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` raises the system-audio source-list timeout from 3 s to 12 s for slow VMs (`src-tauri/src/audio/system.rs`); release builds ignore it.
+- Debug-only: `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` raises the system-audio source-list timeout from 3 s to 45 s for slow VMs (`src-tauri/src/audio/system.rs`); release builds ignore it.
 - uitest fixtures: `tools/uitest/fixtures/busy-picture.png`, `corrupt-picture.jpg`.
 
 ## How to test

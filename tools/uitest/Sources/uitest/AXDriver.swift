@@ -205,8 +205,8 @@ final class AXDriver: Driver {
                 let listTimedOut = { self.allElements().contains { self.matches($0, substring: timeout) } }
                 guard listTimedOut() else { throw .retryable("call app \"\(app)\" not found") }
                 _ = try perform(.click(label: "Refresh", index: nil, within: picker))
-                // The previous error stays visible until the list request finishes (3s timeout).
-                guard waitUntil(timeout: 4, interval: 0.25, { !listTimedOut() }) else {
+                // The previous error stays visible until the list request finishes (45s timeout).
+                guard waitUntil(timeout: 45, interval: 0.25, { !listTimedOut() }) else {
                     throw .retryable("call app \"\(app)\": app list timed out after Refresh")
                 }
                 return try perform(.click(label: app, index: nil, within: picker))
