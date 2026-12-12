@@ -14,6 +14,7 @@ final class AXDriver: Driver {
     private var application: NSRunningApplication?
     private var claimedHotkey: EventHotKeyRef?
     private var fixtureWriter: Int32?
+    private var buttonFrames: [String: [String: CGRect]] = [:]
     private var keychainHandled = false  // the runner retries .launch; handle each prompt once
 
     init(lifecycle: AppLifecycle, runDir: URL, keychainPassword: String?, player: Player) {
@@ -371,6 +372,36 @@ final class AXDriver: Driver {
                 throw .retryable("element frame \(elementFrame) extends beyond window frame \(windowFrame)")
             }
             return "\(label) fits within the window"
+        case .expectStableButtonFrame(let label, let within):
+            let scope = try resolveScope(within)
+            let buttons = allElements(from: scope).filter {
+                attribute($0, kAXRoleAttribute) as? String == kAXButtonRole && matches($0, substring: label)
+            }
+            guard buttons.count == 1, let button = buttons.first, let buttonFrame = frame(of: button),
+                  let app = appElement(),
+                  let window = axElement(attribute(app, kAXFocusedWindowAttribute)),
+                  let windowFrame = frame(of: window), windowFrame.contains(buttonFrame) else {
+                throw .retryable("expected one fully visible button matching \"\(label)\" in \"\(within)\"")
+            }
+            let relative = buttonFrame.offsetBy(dx: -windowFrame.minX, dy: -windowFrame.minY)
+            if let baseline = buttonFrames[within]?[label], baseline != relative {
+                throw .retryable("button frame changed from \(baseline) to \(relative)")
+            }
+            buttonFrames[within, default: [:]][label] = relative
+            return "frame \(relative), window width \(windowFrame.width) pt"
+        case .scrollDown(let label):
+            let element = try resolve(label, index: nil, within: nil)
+            guard let rect = frame(of: element) else { throw .retryable("scroll target has no frame") }
+            let point = CGPoint(x: rect.midX, y: rect.midY)
+            try guardClick(at: point, target: element)
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: -4000, wheel2: 0, wheel3: 0) else {
+                throw .fatal("could not create scroll event")
+            }
+            wheel.flags = []
+            wheel.location = point
+            wheel.post(tap: .cgSessionEventTap)
+            return "posted scroll wheel over \"\(label)\""
         case .expectAlert(let text):
             let found = allElements().contains { element in
                 attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&

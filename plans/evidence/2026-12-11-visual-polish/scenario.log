@@ -1,0 +1,56 @@
+[0/1] Planning build
+Building for debugging...
+[0/3] Write swift-version--3A98693DF01E6000.txt
+Build of product 'uitest' complete! (0.17s)
+WARN host llama-server unreachable at 192.168.64.1:5801; summaries run on the VM CPU (see README "Host llama-server (VM)")
+✓ 2 launch-with-env "SCRIBULAR_UITEST_RECORDING_TITLE=Neighborhood garden planning session with volunteers, seed suppliers, and community partners" "SCRIBULAR_UITEST_RECORDING_PROGRESS=Processing the fixture audio and preparing a detailed garden planning summary for all of the volunteers" <cargo-target>/debug/bundle/macos/Scribular.app (built 2026-12-12T03:09:54Z)
+  already trusted: com.app.scribular.tauri/database-key cdhash:a16ad9157018ad67243f61f4d0863bd1eb120340
+  already trusted: com.app.scribular.tauri/license cdhash:a16ad9157018ad67243f61f4d0863bd1eb120340
+✓ 3 expect "Welcome to Scribular"
+✓ 4 key escape
+✓ 5 click "Continue"
+✓ 6 expect "Start recording" timeout 60s
+✓ 7 expect-not "Downloading the speech model" timeout 120s
+✓ 8 expect-not "Verifying the speech model" timeout 120s
+✓ 9 expect "Click to record" timeout 60s
+✓ 10 expect "Sample session"
+✓ 11 screenshot "sidebar-before-recording" runs/2026-12-11-215937-468/sidebar-before-recording.png
+✓ 13 click "New Recording"
+✓ 14 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop src-tauri/tests/fixtures/audio/2-speakers-12s.wav
+✓ 15 press "On a call" in "Recording source"
+✓ 16 expect "App audio access: Granted" timeout 60s
+✓ 17 press "Choose an app to try recording" in "App audio access"
+✓ 18 pick-call-app "afplay" timeout 60s
+✓ 19 expect "App: afplay"
+✓ 20 play "runs/visual-polish-transcript.m4a" runs/visual-polish-transcript.m4a
+✓ 21 click "Start recording"
+✓ 22 expect "Recording · 0:"
+✓ 23 expect-within "for all of the volunteers" in "Session history"
+✓ 24 expect-stable-button-frame "Neighborhood garden planning session" in "Session history" frame (16.0, 181.0, 198.0, 64.0), window width 670.0 pt
+✓ 25 expect-stable-button-frame "Sample session" in "Session history" frame (16.0, 274.0, 198.0, 64.0), window width 670.0 pt
+✓ 26 screenshot "sidebar-long-recording" runs/2026-12-11-215937-468/sidebar-long-recording.png
+✓ 28 wait 125s
+✓ 29 press-unscoped "Stop"
+✓ 30 stop-audio
+✓ 31 expect "Preparing your transcript" timeout 60s
+✓ 33 click "Search sessions" timeout 30s
+✓ 34 expect "Writing your note" timeout 400s
+✓ 35 expect-within "for all of the volunteers" in "Session history" timeout 45s
+✓ 36 expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s frame (16.0, 181.0, 198.0, 64.0), window width 670.0 pt
+✓ 37 expect-stable-button-frame "Sample session" in "Session history" timeout 45s frame (16.0, 274.0, 198.0, 64.0), window width 670.0 pt
+✓ 38 screenshot "sidebar-long-writing" runs/2026-12-11-215937-468/sidebar-long-writing.png
+✓ 40 expect "Ask Coach to change the note" timeout 400s
+✓ 41 expect-within "Session ready." in "Session history" timeout 45s
+✓ 42 expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s frame (16.0, 181.0, 198.0, 64.0), window width 670.0 pt
+✓ 43 expect-stable-button-frame "Sample session" in "Session history" timeout 45s frame (16.0, 274.0, 198.0, 64.0), window width 670.0 pt
+✓ 44 screenshot "sidebar-long-complete" runs/2026-12-11-215937-468/sidebar-long-complete.png
+✓ 46 press-unscoped "Dismiss tip"
+✓ 47 press "Transcript" in "Session"
+✓ 48 expect "Silver kites" timeout 30s
+✓ 49 hover "Copy Transcript"
+✓ 50 screenshot "transcript-before-scroll" runs/2026-12-11-215937-468/transcript-before-scroll.png
+✓ 51 scroll-down "Copy Transcript" posted scroll wheel over "Copy Transcript"
+✓ 52 wait 1s
+✓ 53 screenshot "transcript-after-scroll" runs/2026-12-11-215937-468/transcript-after-scroll.png
+✓ 54 quit
+PASS 48/48 steps — recording: no recording
