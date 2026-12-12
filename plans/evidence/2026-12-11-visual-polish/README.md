@@ -19,3 +19,7 @@ The [initial capture](sidebar-before-recording.png) shows the sidebar before the
 ## Session AS2
 
 The scenario opened Transcript and sent a native scroll-wheel event over the content pane. The first capture shows “seed packets” near the start of the transcript. “Silver kites,” the spoken ending, appears after scrolling. [Before scrolling](transcript-before-scroll.png) · [After scrolling](transcript-after-scroll.png) · [Visible-text check](transcript-scroll.log)
+
+## First-note tip at minimum width
+
+The signed debug rerun captured the full session title and the start of the Note with the [first-note tip still open at 670 points](sidebar-long-first-note-audit.png).
