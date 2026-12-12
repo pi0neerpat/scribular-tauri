@@ -75,10 +75,13 @@ it('preserves sidebar rows, status details and actions across session transition
   const item = { ...row('Current'), title: 'A long title for the current recording and its completed session' };
   const neighbor = row('Neighbor');
   api.listSessions.mockResolvedValue([item, neighbor]);
+  api.getSession.mockResolvedValue(item);
   const target = document.createElement('div');
   const app = mount(SessionHistory, { target });
   await vi.waitFor(() => expect(target.querySelectorAll('.session')).toHaveLength(2));
   const [button, next] = target.querySelectorAll('.session');
+  app.openSession(item.id);
+  await vi.waitFor(() => expect(button.getAttribute('aria-current')).toBe('page'));
   const status = button.querySelector('.row-status');
   expect(status?.textContent?.trim()).toBe('');
   const transitions = [
@@ -97,8 +100,14 @@ it('preserves sidebar rows, status details and actions across session transition
     expect(button.querySelector('.row-status')).toBe(status);
     expect(status?.textContent).toContain(message);
     expect(button.getAttribute('aria-label')).toContain(message);
-    if (state === 'awaitingModel') {
-      expect(status?.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
+    if (state === 'awaitingModel' || state === 'summarizing') {
+      const ring = status?.querySelector('[role="progressbar"][aria-label="Writing note…"]');
+      expect(button.getAttribute('aria-current')).toBe('page');
+      expect(ring?.getAttribute('aria-valuenow')).toBe('0');
+      api.progress!({ sessionId: item.id, state, stepIndex: 1, stepCount: 2, message });
+      await tick();
+      expect(ring?.getAttribute('aria-valuenow')).toBe('50');
+      expect(ring?.querySelector('circle + circle')?.getAttribute('stroke-dasharray')).toBe('50 100');
     }
     button.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await tick();

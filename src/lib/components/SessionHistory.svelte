@@ -453,6 +453,12 @@
   .writing { flex: none; white-space: nowrap; }
   .record-dot { display: flex; color: var(--theme-record); }
   .writing :global(svg) { width: 13px; height: 13px; }
+  .sidebar :global(button.session[aria-current='page'] .writing svg) {
+    stroke: color-mix(in srgb, var(--theme-on-accent) 55%, var(--sidebar-selected-fill));
+  }
+  .sidebar :global(button.session[aria-current='page'] .writing svg circle + circle) {
+    stroke: var(--theme-on-accent);
+  }
   .copied { flex: none; color: var(--theme-switch-on); }
   .sidebar :global([aria-current='page'] .copied) { color: inherit; }
   .context-menu { position: fixed; z-index: 2; min-width: 11rem; padding: 4px; border: 1px solid var(--theme-separator); border-radius: var(--radius-card); background: var(--theme-surface); box-shadow: var(--shadow-popover); }
