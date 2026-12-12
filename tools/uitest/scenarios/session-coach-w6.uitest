@@ -76,7 +76,7 @@ expect-disabled "Use This" index 1
 screenshot "sc-history"
 click "Close chat history" in "Session Coach"
 expect "Restore chat history"
-expect-not-within "What was making work stressful" in "Coach conversation"
+expect-not-within "What was making work stressful" in "Session Coach"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach" timeout 90s
