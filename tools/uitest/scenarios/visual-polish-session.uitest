@@ -1,0 +1,62 @@
+# App audio AS2 (granted), sidebar AS1–AS2, session AS2.
+# Uses the recording path from session-w3-note with Keep audio enabled.
+launch
+expect "Welcome to Scribular"
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+expect "Sample session"
+screenshot "sidebar-idle"
+key cmd+f
+key tab
+key shift+tab
+screenshot "sidebar-search-tab"
+type "no-such-session"
+expect-not "Sample session"
+click "Search sessions"
+screenshot "sidebar-search-click"
+key cmd+a
+key delete
+expect "Sample session"
+type "no-such-session"
+expect-not "Sample session"
+key cmd+a
+key delete
+expect "Sample session"
+
+key cmd+,
+press "Recording" in "Settings categories"
+click "Keep audio after the transcript is ready" in "Recording preferences"
+expect-checked "Keep audio after the transcript is ready"
+close-window
+expect-not "Recording settings"
+click "New Recording"
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+expect "App audio access: Granted" timeout 60s
+screenshot "app-audio-permission-granted"
+press "Choose an app to try recording" in "App audio access"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+expect "Recording · 0:"
+screenshot "sidebar-recording"
+wait 35s
+click "Stop"
+stop-audio
+expect "Writing your note" timeout 120s
+screenshot "sidebar-writing"
+expect "Copy Note" timeout 400s
+expect "Ask Coach to change the note" timeout 400s
+screenshot "session-note"
+click "Transcript"
+expect "seed packets" timeout 60s
+screenshot "session-transcript"
+click "Copy Transcript"
+expect "Copied"
+click "Audio"
+expect "Timed transcript" timeout 30s
+screenshot "session-audio"
+quit

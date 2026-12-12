@@ -159,7 +159,7 @@ describe('recording speaker-count prompt', () => {
     target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
     await vi.waitFor(() => expect(target.textContent).toContain('App audio access: Granted'));
     const sheet = target.querySelector<HTMLElement>('[aria-label="App audio access"]')!;
-    expect(sheet.querySelector('p[aria-hidden="true"]')?.textContent).toBe('Choose an app to try recording');
+    expect(sheet.textContent).not.toContain('Choose an app to try recording');
     expect([...sheet.querySelectorAll('button')].filter((button) => button.textContent?.includes('Choose an app'))).toHaveLength(1);
     const primary = sheet.querySelector<HTMLButtonElement>('.sheet-actions button:last-child')!;
     expect(primary.textContent?.trim()).toBe('Choose an app');
@@ -312,12 +312,25 @@ describe('recording speaker-count prompt', () => {
     target.remove();
   });
   it('chooses and persists a call app from the record screen', async () => {
+    listAudioApps.mockRejectedValueOnce('System audio permission required');
+    deniedPrivacy.mockReturnValueOnce('systemAudio');
     const { target, app } = await renderRecordView();
     await vi.waitFor(() => expect((target.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(false));
     const call = target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
     call.click();
-    await vi.waitFor(() => expect(target.querySelector('[aria-label="App audio access"]')).not.toBeNull());
-    await clickButton(target, 'Choose an app to try recording');
+    const sheet = await vi.waitFor(() => {
+      const dialog = target.querySelector<HTMLElement>('[aria-label="App audio access"]');
+      expect(dialog?.textContent).toContain('Let Scribular hear app audio');
+      return dialog!;
+    });
+    expect(sheet.querySelector('.settings-row img')?.getAttribute('src')).toContain('32x32.png');
+    expect([...sheet.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual(['Not Now', 'Open System Settings']);
+    await clickButton(sheet, 'Open System Settings');
+    expect(openPrivacySettings).toHaveBeenCalledExactlyOnceWith('systemAudio');
+    systemAudioPermissionStatus.mockResolvedValue('granted');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(sheet.textContent).toContain('App audio access: Granted'));
+    await clickButton(sheet, 'Choose an app to try recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Playing Other App'));
     await clickButton(target, 'Playing Other App');
     expect(setRecordingSource).toHaveBeenCalledWith({ location: 'onCall', targetApp: 'Playing Other App' });

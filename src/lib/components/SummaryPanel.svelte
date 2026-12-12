@@ -5,6 +5,7 @@
   import type { SummaryAvailability } from '../types/SummaryAvailability';
   import type { Session } from '../types/Session';
   import type { SessionProgress } from '../types/SessionProgress';
+  import type { ModelProgress } from '../types/ModelProgress';
   import type { SessionCoachStylePreview } from '../types/SessionCoachStylePreview';
   import { sessionCoachStyleDiscard, sessionCoachStylePreview, sessionCoachStyleSave } from '../api';
   import type { NoteTab } from './note-tabs';
@@ -31,9 +32,17 @@
     management = false,
     prompts: promptList = null,
     progress = undefined,
+    summaryModelProgress,
     onUpdate,
     onCopied,
-  }: { session: Session; active?: boolean; management?: boolean; prompts?: PromptList | null; progress?: SessionProgress; onUpdate?: (session: Session) => void; onCopied?: (id: string) => void } = $props();
+  }: { session: Session; active?: boolean; management?: boolean; prompts?: PromptList | null; progress?: SessionProgress; summaryModelProgress?: ModelProgress; onUpdate?: (session: Session) => void; onCopied?: (id: string) => void } = $props();
+  const downloadPercent = $derived(
+    session.status === 'awaitingModel' && summaryModelProgress?.state === 'downloading' &&
+    Number.isFinite(summaryModelProgress.totalBytes) && summaryModelProgress.totalBytes > 0 &&
+    Number.isFinite(summaryModelProgress.downloadedBytes)
+      ? Math.round(100 * Math.min(1, Math.max(0, summaryModelProgress.downloadedBytes / summaryModelProgress.totalBytes)))
+      : undefined,
+  );
   let prompts = $state<PromptList | null>(null);
   let selectedPrompt = $state<string | null>(null);
   let copied = $state(false);
@@ -499,11 +508,17 @@
                 <Button class="writing-stop" onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
               {/if}
             </div>
-            <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
-              value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
+            {#if downloadPercent !== undefined}
+              <ProgressBar aria-label="Summary model download" max={100} value={downloadPercent} />
+            {:else}
+              <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
+                value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
+            {/if}
             <p class="writing-status" role="status">
               {#if session.transcript}<span class="transcribed">✓ Transcribed</span>{/if}
-              {#if session.status === 'summarizing'}
+              {#if downloadPercent !== undefined}
+                {#if session.transcript}{' · '}{/if}<span class="current-step">{downloadPercent}% downloaded</span>
+              {:else if session.status === 'summarizing'}
                 {#if session.transcript}{' · '}{/if}<span class="current-step">Writing note</span>{' · About a minute left'}
               {:else if progress?.message}
                 {#if session.transcript}{' · '}{/if}<span class="current-step">{progress.message}</span>
@@ -555,9 +570,11 @@
         {/if}
       </div>
     {:else if tab === 'transcript'}
-      <div role="tabpanel" aria-label="Transcript">
+      <div class="transcript-panel" role="tabpanel" aria-label="Transcript">
         {#if !unavailable || session.summary}
-          <Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
+          <div class="transcript-actions">
+            <Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
+          </div>
         {/if}
         {#if session.diarizationState === 'confirmed'}
           <SpeakersCard {session} part="transcript" />
@@ -621,7 +638,7 @@
 
 <style>
   .session-page { display: flex; flex-direction: column; height: 100%; }
-  .session-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
+  .session-scroll { --session-content-inset: 8px; flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
   header { margin-block: 12px; }
   h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); overflow-wrap: anywhere; }
   /* The first-note tip (290px, right-aligned with the header) overlays the top of the note; keep the title clear of it. */
@@ -630,10 +647,12 @@
   .metadata { margin-top: 4px; color: var(--theme-secondary-text); }
   .metadata :global(.edit-speakers) { margin-inline-start: 4px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .transcript-panel > :is(.transcript-actions, pre, p) { padding-inline: var(--session-content-inset); }
   .note-editor { display: grid; margin-block: 8px; }
   .note-editor > * { grid-area: 1 / 1; min-width: 0; }
   .note-text, textarea {
     box-sizing: border-box; margin: 0; padding: 8px; border: 1px solid transparent;
+    padding-inline: calc(var(--session-content-inset) - 1px);
     font: inherit; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
   }
   textarea { width: 100%; height: 100%; min-height: 6em; resize: none; border-radius: var(--radius-control); background: transparent; color: transparent; }

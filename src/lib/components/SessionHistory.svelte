@@ -7,6 +7,7 @@
   import type { SessionProgress } from '../types/SessionProgress';
   import type { RecordingState } from '../types/RecordingState';
   import type { SessionLevel } from '../types/SessionLevel';
+  import type { ModelProgress } from '../types/ModelProgress';
   import type { NoteTab } from './note-tabs';
   import SummaryPanel from './SummaryPanel.svelte';
   import SampleBadge from './SampleBadge.svelte';
@@ -14,9 +15,9 @@
   import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Trash } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
 
-  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
+  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, summaryModelProgress, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
     view?: AppView; navigationLocked?: boolean; recording?: boolean; recoverable?: boolean; onNavigate?: (view: AppView, opener?: HTMLElement, action?: () => void) => void;
-    onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
+    summaryModelProgress?: ModelProgress; onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
   } = $props();
   let sessions = $state<SessionListItem[]>([]);
   let hasSessions = $state(false);
@@ -253,7 +254,7 @@
     <div class="sidebar">
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
-        <div class="record-entry" class:recording class:selected={view === 'record'}>
+        <div class="record-entry" class:selected={view === 'record'}>
           <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
             aria-describedby={recording ? 'sidebar-recording-status' : undefined}
             selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
@@ -301,16 +302,14 @@
                         {#if group.label === 'Earlier' || !title.startsWith('Session at ')}<time>{date}</time>{#if minutes !== null} · {/if}{/if}
                         {#if minutes !== null}{minutes < 1 ? '<1' : minutes} min{/if}
                       </span>
-                      {#if writing || item.status === 'failed' || event?.message}
-                        <span class="row-status">
-                          {#if writing}
-                            <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
-                          {/if}
-                          {#if event?.message || item.status === 'failed'}
-                            <span>{event?.message ?? item.status}</span>
-                          {/if}
-                        </span>
-                      {/if}
+                      <span class="row-status">
+                        {#if writing}
+                          <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
+                        {/if}
+                        {#if event?.message || item.status === 'failed'}
+                          <span class="status-message">{event?.message ?? item.status}</span>
+                        {/if}
+                      </span>
                     </span>
                     {#if item.copiedAt !== null}
                       <svg class="copied" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Copied">
@@ -366,7 +365,7 @@
               </article>
             {:else}
               <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts}
-                progress={progress[selected.id]}
+                progress={progress[selected.id]} {summaryModelProgress}
                 onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
             {/if}
           </div>
@@ -427,10 +426,11 @@
   li + li { margin-top: 1px; }
   li :global(button.session:disabled) { pointer-events: none; }
   .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .row-title { display: flex; align-items: center; gap: 4px; }
+  .row-title { display: flex; align-items: center; gap: 4px; line-height: 18px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-details, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
-  .row-details:empty { display: none; }
+  .row-details, .row-status { block-size: 15px; line-height: 15px; }
+  .row-details, .status-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidebar :global([aria-current='page'] .row-details),
   .sidebar :global([aria-current='page'] .row-status),
   .record-entry.selected .recording-status {
@@ -440,12 +440,13 @@
     color: var(--theme-warning);
     background: color-mix(in srgb, var(--theme-warning) 16%, var(--theme-surface));
   }
-  .row-title :global(span:is(.recover-badge, .sample-badge)) { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; }
+  .row-title :global(span:is(.recover-badge, .sample-badge)) { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 10px; line-height: 14px; font-weight: 600; }
   .row-title :global(.sample-badge) { color: var(--theme-secondary-text); background: color-mix(in srgb, var(--theme-text) 8%, var(--theme-surface)); }
   .record-entry { position: relative; }
-  .record-entry.recording > :global(button) { padding-bottom: calc(var(--font-size-caption) + 9px); }
+  .record-entry > :global(button) { padding-bottom: calc(var(--font-size-caption) + 9px); }
   .recording-status { position: absolute; bottom: 5px; inset-inline-start: 35px; pointer-events: none; }
-  .row-status, .writing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .row-status, .writing { display: flex; align-items: center; gap: 4px; }
+  .writing { flex: none; white-space: nowrap; }
   .record-dot { display: flex; color: var(--theme-record); }
   .writing :global(svg) { width: 13px; height: 13px; }
   .copied { flex: none; color: var(--theme-switch-on); }

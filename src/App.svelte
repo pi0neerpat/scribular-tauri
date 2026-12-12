@@ -13,7 +13,7 @@
   import { appSettings } from './lib/app-settings';
   import { effectiveAppearance, pictureUnavailable, PICTURE_UNAVAILABLE, startAppearance } from './lib/appearance-store';
   import { navigation, navigationDisabled, navigationLockedBy, type AppView } from './lib/navigation';
-  import { downloadModels, modelsStatus, onModelsProgress, setMainWindowVisible } from './lib/api';
+  import { downloadModels, listSummaryModels, modelsStatus, onModelsProgress, onSummaryModelChanged, setMainWindowVisible } from './lib/api';
   import { mergeSnapshot } from './lib/models';
   import WelcomeSheet from './lib/components/WelcomeSheet.svelte';
   import type { ModelProgress } from './lib/types/ModelProgress';
@@ -42,7 +42,9 @@
   let interrupted = $state(0);
   let modelProgress = $state<ModelProgress[]>([]);
   let speech = $derived(modelProgress.find((m) => m.modelId === 'whisper-base'));
-  let navigationLocked = $derived(navigationLockedBy(modelProgress));
+  let summaryModelId = $state<string>();
+  let summaryModelProgress = $derived(modelProgress.find((m) => m.modelId === summaryModelId));
+  let navigationLocked = $derived(navigationLockedBy(modelProgress.filter((m) => m.modelId !== summaryModelId)));
   let modelError = $state(false);
   let preparingModels = $state(false);
   let retryModels = $state<() => void>(() => {});
@@ -345,6 +347,23 @@
   $effect(() => {
     if (gate !== 'open') return;
     let disposed = false;
+    let changed = false;
+    const listener = onSummaryModelChanged((id) => {
+      if (disposed) return;
+      changed = true;
+      summaryModelId = id;
+    }).catch(() => undefined);
+    void listener.then(async () => {
+      if (disposed || changed) return;
+      const models = await listSummaryModels();
+      if (!disposed && !changed) summaryModelId = models.find((m) => m.selected)?.spec.id;
+    }).catch(() => {});
+    return () => { disposed = true; void listener.then((unlisten) => unlisten?.()); };
+  });
+
+  $effect(() => {
+    if (gate !== 'open') return;
+    let disposed = false;
     let remove: (() => void) | undefined;
     let snapshotLoaded = false;
     const prepare = async () => {
@@ -416,7 +435,7 @@
       {#if typeof gate === 'object'}
         <div class="theme-paper"><LockedScreen reason={gate.locked} /></div>
       {:else if gate === 'open'}
-        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
+        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} {summaryModelProgress} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
           {#snippet toolbar()}
             <!-- Record has its own toolbar; other views keep a top strip for dragging the window. -->
             {#if view !== 'record'}<div class="drag-strip" data-tauri-drag-region></div>{/if}
