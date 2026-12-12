@@ -7,7 +7,7 @@ import type { SessionListItem } from '../lib/types/SessionListItem';
 import type { SummaryAvailability } from '../lib/types/SummaryAvailability';
 import type { TranscriptSegment } from '../lib/types/TranscriptSegment';
 
-const SESSION_COACH_SCREENS = ['sc-10', 'sc-14', 'sc-15', 'sc-16', 'sc-17', 'sc-18', 'sc-19', 'sc-20', 'sc-21', 'sc-22'] as const;
+const SESSION_COACH_SCREENS = ['sc-10', 'sc-14', 'sc-15', 'sc-16', 'sc-17', 'sc-18', 'sc-19', 'sc-20', 'sc-21', 'sc-22', 'sc-history'] as const;
 
 export type PreviewScreenId =
   | 'app-shell-01'

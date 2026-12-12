@@ -1,0 +1,58 @@
+# Consecutive real on-device edits and a grounded follow-up on the fictional sample.
+requires on-device-llm
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+click-child 1 in "Session history"
+expect "This is an example."
+expect "Ask Coach to change the note" timeout 90s
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Add the client's exact quote about working overtime to Data." in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+expect-within "Plan:" in "Candidate note"
+screenshot "sc-full-note-changes"
+click "After" in "Candidate note"
+expect-within "working a lot of overtime" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Use This" in "Candidate note"
+expect "Updated this session note."
+expect-not "Candidate note"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Add another direct quote from the client, this time about worrying about their job, to Assessment. Keep the overtime quote in Data." in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+expect-within "worried about my job if I push back" in "Candidate note"
+expect-within "working a lot of overtime" in "Candidate note"
+expect-not-within "Earlier chat turns" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Use This" in "Candidate note"
+expect-not "Candidate note"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Make the plan a little more concise while keeping the workload and boundary-setting goals." in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+expect-not-within "Discuss ways to raise workload concerns with the supervisor. Explore ways to set boundaries around new projects." in "Candidate note"
+expect-within "workload" in "Candidate note"
+expect-within "boundaries" in "Candidate note"
+expect-within "working a lot of overtime" in "Candidate note"
+expect-within "worried about my job if I push back" in "Candidate note"
+dump-fictional-text in "Candidate note"
+click "Use This" in "Candidate note"
+expect-not "Candidate note"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "What did the client say about how their boss distributes work? Quote their exact words." in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-not "Thinking…" timeout 400s
+expect-within "boss keeps giving me more projects" in "Coach conversation"
+expect-not "Candidate note"
+dump-fictional-text in "Coach conversation"
+quit

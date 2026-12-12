@@ -111,7 +111,7 @@ describe('api', () => {
     const started = await sessionCoachStart('session-1', 'Shorten this', vi.fn(), vi.fn());
     expect(order).toEqual(['session-coach://result', 'session-coach://stopped', 'session_coach_start']);
     expect(invoke).toHaveBeenCalledWith('session_coach_start', {
-      sessionId: 'session-1', request: 'Shorten this', priorRequests: [], priorCandidateId: null,
+      sessionId: 'session-1', request: 'Shorten this', priorCandidateId: null, panelId: '',
     });
     expect(started.jobId).toBe('job-1');
     started.unlisten();

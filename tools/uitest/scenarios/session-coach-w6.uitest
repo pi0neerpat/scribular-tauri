@@ -13,9 +13,9 @@ expect-disabled "Send"
 screenshot "sc-15"
 
 click "Ask Coach to change the note" in "Session Coach"
-paste-verified "Add a diagnosis." in "Session Coach" timeout 20s
+paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect "I can change length, quotes and sections."
+expect-within "overtime" in "Coach conversation" timeout 400s
 screenshot "sc-14"
 
 click "Ask Coach to change the note" in "Session Coach"
@@ -26,7 +26,7 @@ click "Before" in "Candidate note"
 click "After" in "Candidate note"
 click "Changes" in "Candidate note"
 expect-within "Plan:" in "Candidate note"
-expect-not-within "Assessment:" in "Candidate note"
+expect-within "Assessment:" in "Candidate note"
 screenshot "sc-16"
 
 click "Ask Coach to change the note" in "Session Coach"
@@ -39,8 +39,7 @@ screenshot "sc-22"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Also shorten Assessment" in "Session Coach" timeout 20s
 click "Send" in "Session Coach"
-expect "Updating the proposal…"
-expect-not "Updating the proposal…" timeout 400s
+expect-within "Assessment:" in "Candidate note" timeout 400s
 expect "Use This"
 click "After" in "Candidate note"
 click "Changes" in "Candidate note"
@@ -57,6 +56,31 @@ click "Send" in "Session Coach"
 click "Use This" in "Candidate note" timeout 400s
 expect "Changed with the Coach"
 expect "Updated this session note."
+expect "Earlier proposal"
+expect-disabled "Use This" index 1
 click "Undo"
 expect-not "Changed with the Coach"
+quit
+
+launch --keep-data
+expect "Search sessions" timeout 120s
+key cmd+option+down
+expect "Restore chat history" timeout 120s
+expect-not "What was making work stressful"
+click "Restore chat history" in "Session Coach"
+expect-within "overtime" in "Coach conversation"
+expect-within "Shorten Plan" in "Coach conversation"
+expect "Earlier proposal"
+expect-disabled "Ask Coach to change the note"
+expect-disabled "Use This" index 1
+screenshot "sc-history"
+click "Close chat history" in "Session Coach"
+expect "Restore chat history"
+expect-not-within "What was making work stressful" in "Session Coach"
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach" timeout 90s
+expect-within "overtime" in "Coach conversation" timeout 400s
+expect-not "Restore chat history"
+expect-not-within "Shorten Plan" in "Coach conversation"
 quit

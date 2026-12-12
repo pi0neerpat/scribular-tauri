@@ -37,7 +37,7 @@ use llama_cpp_2::{
     token::LlamaToken,
 };
 
-use super::{GenEvent, Generation, LlmError, Result, Summarizer, SummarizerLoader};
+use super::{CoachContext, GenEvent, Generation, LlmError, Result, Summarizer, SummarizerLoader};
 use crate::models::{ModelManager, ModelState, GEMMA_4_E2B};
 
 /// Tokens per `llama_decode` call while prefilling.
@@ -71,6 +71,14 @@ pub fn params(model_id: &str) -> Params {
     match model_id {
         GEMMA_4_E2B => GEMMA_4,
         _ => GEMMA_4,
+    }
+}
+
+fn context_cap(memory: Option<u64>) -> u32 {
+    if memory.is_some_and(|bytes| bytes >= 16 * 1024 * 1024 * 1024) {
+        32 * 1024
+    } else {
+        16 * 1024
     }
 }
 
@@ -127,7 +135,9 @@ impl SummarizerLoader for LlamaLoader {
             return Err(LlmError::NotReady);
         }
         let path = self.models.path(id).ok_or(LlmError::NotReady)?;
-        let summarizer = match LlamaSummarizer::load(&path, params(id)) {
+        let mut params = params(id);
+        params.context_tokens = context_cap(crate::hardware::physical_memory_bytes());
+        let summarizer = match LlamaSummarizer::load(&path, params) {
             Ok(model) => model,
             Err(error) => {
                 self.models
@@ -208,12 +218,16 @@ impl LlamaSummarizer {
         Ok(self.model.vocab().tokenize(text.as_bytes(), true, true))
     }
 
-    fn sampler(&self) -> LlamaSampler {
+    fn sampler(&self, grammar: Option<&str>) -> Result<LlamaSampler> {
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
         let p = &self.params;
-        LlamaSampler::chain_simple([
+        let grammar = grammar
+            .map(|rules| LlamaSampler::grammar(&self.model, rules, "root"))
+            .transpose()
+            .map_err(engine)?;
+        Ok(LlamaSampler::chain_simple(grammar.into_iter().chain([
             LlamaSampler::penalties(
                 self.model.n_vocab(),
                 p.repeat_last_n,
@@ -225,7 +239,7 @@ impl LlamaSummarizer {
             LlamaSampler::top_p(p.top_p, 1),
             LlamaSampler::temp(p.temperature),
             LlamaSampler::dist(seed),
-        ])
+        ])))
     }
 }
 
@@ -264,6 +278,95 @@ fn decode(ctx: &mut LlamaContext<'_>, batch: &mut LlamaBatch) -> Result<()> {
     ctx.decode(batch).map_err(engine)
 }
 
+fn prefill(
+    ctx: &mut LlamaContext<'_>,
+    batch: &mut LlamaBatch,
+    seq: i32,
+    start: usize,
+    tokens: &[LlamaToken],
+    cancel: &AtomicBool,
+) -> Result<()> {
+    for (offset, chunk) in tokens.chunks(BATCH_TOKENS).enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(LlmError::Cancelled);
+        }
+        batch.clear();
+        for (index, &token) in chunk.iter().enumerate() {
+            batch
+                .add(
+                    token,
+                    (start + offset * BATCH_TOKENS + index) as i32,
+                    &[seq],
+                    false,
+                )
+                .map_err(engine)?;
+        }
+        decode(ctx, batch)?;
+    }
+    Ok(())
+}
+
+struct LlamaCoachContext<'a> {
+    model: &'a LlamaSummarizer,
+    ctx: LlamaContext<'a>,
+    prefix: Vec<LlamaToken>,
+}
+
+impl CoachContext for LlamaCoachContext<'_> {
+    fn generate(
+        &mut self,
+        request: &Generation,
+        grammar: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let prompt = self.model.format(&request.prompt)?;
+        let Some(suffix) = prompt
+            .strip_prefix(self.prefix.as_slice())
+            .filter(|suffix| !suffix.is_empty())
+        else {
+            // The tokenizer can merge across a text boundary.
+            return self
+                .model
+                .generate_batch(std::slice::from_ref(request), grammar, cancel, &mut |_| {})
+                .map(|mut outputs| outputs.remove(0));
+        };
+        // Sequence zero holds the shared prefix even after the chat branch advances its attention window.
+        self.ctx
+            .clear_kv_cache_seq(Some(1), None, None)
+            .map_err(engine)?;
+        self.ctx
+            .copy_kv_cache_seq(0, 1, None, None)
+            .map_err(engine)?;
+        let mut batch = LlamaBatch::new(BATCH_TOKENS, 1);
+        let last = prompt.len() - 1;
+        prefill(
+            &mut self.ctx,
+            &mut batch,
+            1,
+            self.prefix.len(),
+            &suffix[..suffix.len() - 1],
+            cancel,
+        )?;
+        batch.clear();
+        batch
+            .add(prompt[last], last as i32, &[1], true)
+            .map_err(engine)?;
+        decode(&mut self.ctx, &mut batch)?;
+        let mut seq = self
+            .model
+            .sequence(prompt.len(), 0, request.max_tokens, grammar)?;
+        self.model.sample(
+            &mut self.ctx,
+            &mut batch,
+            std::slice::from_mut(&mut seq),
+            1,
+            cancel,
+            &mut |_| {},
+        )?;
+        Ok(seq.out)
+    }
+}
+
 impl Summarizer for LlamaSummarizer {
     fn context_tokens(&self) -> usize {
         self.model.n_ctx_train().min(self.params.context_tokens) as usize
@@ -281,9 +384,55 @@ impl Summarizer for LlamaSummarizer {
         Ok(self.format(prompt)?.len())
     }
 
+    fn coach_context(
+        &self,
+        prefix: &str,
+        capacity: usize,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Box<dyn CoachContext + '_>>> {
+        if prefix.is_empty() {
+            return Ok(None);
+        }
+        let text = format!("<|turn>user\n{}", prefix.trim_start());
+        let mut prefix = self.model.vocab().tokenize(text.as_bytes(), true, true);
+        // Leave a token of overlap for the tokenizer at the end of the shared prefix.
+        prefix.pop();
+        let params = LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(u32::try_from(capacity).map_err(engine)?))
+            .with_n_batch(BATCH_TOKENS as u32)
+            .with_n_seq_max(2)
+            .with_kv_unified(true);
+        let mut ctx = self.model.new_context(backend()?, params).map_err(engine)?;
+        prefill(
+            &mut ctx,
+            &mut LlamaBatch::new(BATCH_TOKENS, 1),
+            0,
+            0,
+            &prefix,
+            cancel,
+        )?;
+        Ok(Some(Box::new(LlamaCoachContext {
+            model: self,
+            ctx,
+            prefix,
+        })))
+    }
+
     fn generate(
         &self,
         requests: &[Generation],
+        cancel: &AtomicBool,
+        on_event: &mut dyn FnMut(GenEvent<'_>),
+    ) -> Result<Vec<String>> {
+        self.generate_batch(requests, None, cancel, on_event)
+    }
+}
+
+impl LlamaSummarizer {
+    fn generate_batch(
+        &self,
+        requests: &[Generation],
+        grammar: Option<&str>,
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
@@ -323,33 +472,13 @@ impl Summarizer for LlamaSummarizer {
         // first shared batch so every sequence has logits to sample from.
         for (seq_id, prompt) in prompts.iter().enumerate() {
             let head = &prompt[..prompt.len() - 1];
-            for (start, piece) in (0..).step_by(BATCH_TOKENS).zip(head.chunks(BATCH_TOKENS)) {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(LlmError::Cancelled);
-                }
-                batch.clear();
-                for (i, &token) in piece.iter().enumerate() {
-                    batch
-                        .add(token, (start + i) as i32, &[seq_id as i32], false)
-                        .map_err(engine)?;
-                }
-                decode(&mut ctx, &mut batch)?;
-            }
+            prefill(&mut ctx, &mut batch, seq_id as i32, 0, head, cancel)?;
         }
         batch.clear();
         let mut seqs = Vec::with_capacity(requests.len());
         for (seq_id, (prompt, request)) in prompts.iter().zip(requests).enumerate() {
             let pos = prompt.len() as i32 - 1;
-            seqs.push(Seq {
-                sampler: self.sampler(),
-                pos: pos + 1,
-                logits: batch.n_tokens(),
-                generated: 0,
-                max_tokens: request.max_tokens,
-                pending: Vec::new(),
-                out: String::new(),
-                done: request.max_tokens == 0,
-            });
+            seqs.push(self.sequence(prompt.len(), batch.n_tokens(), request.max_tokens, grammar)?);
             batch
                 .add(prompt[prompt.len() - 1], pos, &[seq_id as i32], true)
                 .map_err(engine)?;
@@ -361,6 +490,37 @@ impl Summarizer for LlamaSummarizer {
             }
         }
 
+        self.sample(&mut ctx, &mut batch, &mut seqs, 0, cancel, on_event)?;
+        Ok(seqs.into_iter().map(|s| s.out).collect())
+    }
+    fn sequence(
+        &self,
+        pos: usize,
+        logits: i32,
+        max_tokens: usize,
+        grammar: Option<&str>,
+    ) -> Result<Seq> {
+        Ok(Seq {
+            sampler: self.sampler(grammar)?,
+            pos: pos as i32,
+            logits,
+            generated: 0,
+            max_tokens,
+            pending: Vec::new(),
+            out: String::new(),
+            done: max_tokens == 0,
+        })
+    }
+
+    fn sample(
+        &self,
+        ctx: &mut LlamaContext<'_>,
+        batch: &mut LlamaBatch,
+        seqs: &mut [Seq],
+        seq_offset: i32,
+        cancel: &AtomicBool,
+        on_event: &mut dyn FnMut(GenEvent<'_>),
+    ) -> Result<()> {
         let vocab = self.model.vocab();
         loop {
             batch.clear();
@@ -371,7 +531,7 @@ impl Summarizer for LlamaSummarizer {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(LlmError::Cancelled);
                 }
-                let token = s.sampler.sample(&ctx, s.logits);
+                let token = s.sampler.sample(ctx, s.logits);
                 if !vocab.is_eog(token) {
                     s.generated += 1;
                     let piece = vocab.token_to_piece(token, false, None);
@@ -392,16 +552,16 @@ impl Summarizer for LlamaSummarizer {
                 }
                 s.logits = batch.n_tokens();
                 batch
-                    .add(token, s.pos, &[seq_id as i32], true)
+                    .add(token, s.pos, &[seq_offset + seq_id as i32], true)
                     .map_err(engine)?;
                 s.pos += 1;
             }
             if batch.n_tokens() == 0 {
                 break;
             }
-            decode(&mut ctx, &mut batch)?;
+            decode(ctx, batch)?;
         }
-        Ok(seqs.into_iter().map(|s| s.out).collect())
+        Ok(())
     }
 }
 
@@ -421,7 +581,9 @@ mod tests {
     #[test]
     fn gemma_4_uses_coach_sampling() {
         let p = params(GEMMA_4_E2B);
-        assert_eq!(p.context_tokens, 8192);
+        assert_eq!(context_cap(Some(8 * 1024 * 1024 * 1024)), 16 * 1024);
+        assert_eq!(context_cap(Some(16 * 1024 * 1024 * 1024)), 32 * 1024);
+        assert_eq!(context_cap(None), 16 * 1024);
         assert_eq!(p.temperature, 0.2);
         assert_eq!(p.top_p, 0.9);
     }

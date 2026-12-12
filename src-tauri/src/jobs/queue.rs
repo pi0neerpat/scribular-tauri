@@ -13,11 +13,16 @@ use std::{
 };
 
 use super::{state::can_transition, summarize, JobEvents, SessionProgress};
+use crate::coach::session::FAILED as COACH_FAILED;
 use crate::coach::{
     practice::{self, PracticeNote, PracticeSource, MAX_ATTEMPTS, NOTE_TOKENS},
     StyleSpec,
 };
-use crate::llm::{LlmError, Summarizer, SummarizerLoader};
+use crate::llm::{CoachContext, Generation, LlmError, Summarizer, SummarizerLoader};
+
+const COACH_LONG: &str = "This session is too long for the coach.";
+const COACH_LOAD: &str = "The coach couldn't load. Try again.";
+const COACH_OUTPUT_TOKENS: usize = 512;
 use crate::store::{SessionStatus, Store, StoreError};
 
 #[derive(Debug)]
@@ -77,9 +82,115 @@ pub(crate) struct PracticeJob {
 }
 
 pub(crate) struct SessionCoachJob {
-    pub prompt: String,
+    pub prompt: SessionCoachPrompt,
     pub cancel: Arc<AtomicBool>,
     pub complete: Box<dyn FnOnce(Result<String, &'static str>) + Send>,
+}
+
+pub(crate) struct SessionCoachPrompt {
+    pub panel_id: String,
+    pub prefix: String,
+    pub turns: Vec<String>,
+    pub draft: Option<String>,
+    pub suffix: String,
+    pub grammar: Option<&'static str>,
+    pub validate: Box<dyn Fn(&str, bool) -> Result<(), &'static str> + Send>,
+}
+
+impl SessionCoachPrompt {
+    pub(super) fn budget(
+        &self,
+        model: &dyn Summarizer,
+        retry: &str,
+    ) -> Result<Generation, &'static str> {
+        let mut prompt = format!("{}{}{}", self.prefix, self.suffix, retry);
+        let minimum = model.prompt_tokens(&prompt).map_err(|_| COACH_FAILED)?;
+        if minimum + COACH_OUTPUT_TOKENS > model.context_tokens() {
+            return Err(COACH_LONG);
+        }
+        let mut draft = self.draft.as_deref().unwrap_or_default();
+        if !draft.is_empty() {
+            let with_draft = format!("{}{draft}{}{retry}", self.prefix, self.suffix);
+            if model.prompt_tokens(&with_draft).map_err(|_| COACH_FAILED)? + COACH_OUTPUT_TOKENS
+                <= model.context_tokens()
+            {
+                prompt = with_draft;
+            } else {
+                draft = "";
+            }
+        }
+        let mut context = String::new();
+        for turn in self.turns.iter().rev() {
+            let with_turn = format!(
+                "{}\n\n<earlier_chat>\n{turn}{context}</earlier_chat>\n{draft}{}{}",
+                self.prefix, self.suffix, retry
+            );
+            if model.prompt_tokens(&with_turn).map_err(|_| COACH_FAILED)? + COACH_OUTPUT_TOKENS
+                > model.context_tokens()
+            {
+                break;
+            }
+            context.insert_str(0, turn);
+            prompt = with_turn;
+        }
+        Ok(Generation {
+            prompt,
+            max_tokens: COACH_OUTPUT_TOKENS,
+        })
+    }
+}
+
+#[cfg(test)]
+impl From<&str> for SessionCoachPrompt {
+    fn from(prompt: &str) -> Self {
+        Self {
+            panel_id: String::new(),
+            prefix: String::new(),
+            turns: Vec::new(),
+            draft: None,
+            suffix: prompt.into(),
+            grammar: None,
+            validate: Box::new(|_, _| Ok(())),
+        }
+    }
+}
+
+struct CoachPrefill {
+    panel_id: String,
+    prefix: String,
+    cancel: Arc<AtomicBool>,
+}
+
+// This lives on the queue worker and borrows its loaded model.
+#[derive(Default)]
+struct ChatCache<'a> {
+    panel_id: String,
+    prefix: String,
+    capacity: usize,
+    context: Option<Box<dyn CoachContext + 'a>>,
+}
+
+impl<'a> ChatCache<'a> {
+    fn prepare(
+        &mut self,
+        model: &'a dyn Summarizer,
+        panel: &str,
+        prefix: &str,
+        tokens: usize,
+        cancel: &AtomicBool,
+    ) -> crate::llm::Result<()> {
+        if self.panel_id == panel && self.prefix == prefix && self.capacity >= tokens {
+            return Ok(());
+        }
+        *self = Self::default();
+        // Leave room for a few turns while keeping allocation proportional to the session.
+        let capacity = (tokens + 2048).min(model.context_tokens());
+        self.context = model.coach_context(prefix, capacity, cancel)?;
+        self.panel_id = panel.into();
+        self.prefix = prefix.into();
+        self.capacity = capacity;
+        Ok(())
+    }
 }
 
 struct PracticeRun {
@@ -130,6 +241,8 @@ struct State {
     practice: Option<PracticeRun>,
     running_practice: Option<Arc<AtomicBool>>,
     session_coach: Option<SessionCoachJob>,
+    coach_panel: Option<(String, Arc<AtomicBool>)>,
+    coach_prefill: Option<CoachPrefill>,
     running_session_coach: Option<Arc<AtomicBool>>,
     completing_session_coach: bool,
     /// Load the model now, ahead of the job a finishing recording queues.
@@ -140,6 +253,13 @@ struct State {
 }
 
 impl State {
+    fn close_coach_panel(&mut self) {
+        if let Some((_, cancel)) = self.coach_panel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.coach_prefill = None;
+    }
+
     fn has_active_session_coach(&self) -> bool {
         self.session_coach.is_some()
             || self.running_session_coach.as_ref().is_some_and(|cancel| {
@@ -257,6 +377,7 @@ impl JobQueue {
             session.status,
             already_pending,
         )?;
+        state.close_coach_panel();
         if let Some(job) = state.session_coach.take() {
             job.cancel.store(true, Ordering::Relaxed);
         }
@@ -314,7 +435,16 @@ impl JobQueue {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn enqueue_session_coach(&self, job: SessionCoachJob) -> Result<(), &'static str> {
+        self.enqueue_session_coach_with(job, || Ok(()))
+    }
+
+    pub(crate) fn enqueue_session_coach_with(
+        &self,
+        job: SessionCoachJob,
+        save: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         let mut state = self.shared.lock();
         if state.shutdown || state.running.is_some() || !state.pending.is_empty() {
             return Err(crate::coach::CoachBlock::Busy.message());
@@ -326,21 +456,61 @@ impl JobQueue {
             return Err("The coach is still working. Try again.");
         }
         if !self.shared.loader.ready() {
-            return Err("The coach isn’t available right now.");
+            return Err(COACH_LOAD);
+        }
+        save()?;
+        if state
+            .coach_panel
+            .as_ref()
+            .is_none_or(|(id, _)| id != &job.prompt.panel_id)
+        {
+            state.close_coach_panel();
+            state.coach_panel = Some((job.prompt.panel_id.clone(), Arc::default()));
         }
         state.session_coach = Some(job);
         self.shared.changed.notify_all();
         Ok(())
     }
 
+    pub(crate) fn prefill_session_coach(&self, panel_id: String, prefix: String) {
+        let mut state = self.shared.lock();
+        state.close_coach_panel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.coach_panel = Some((panel_id.clone(), cancel.clone()));
+        state.coach_prefill = Some(CoachPrefill {
+            panel_id,
+            prefix,
+            cancel,
+        });
+        self.shared.changed.notify_all();
+    }
+
+    pub(crate) fn close_session_coach(&self, panel_id: &str) {
+        let mut state = self.shared.lock();
+        if state
+            .coach_panel
+            .as_ref()
+            .is_some_and(|(id, _)| id == panel_id)
+        {
+            state.close_coach_panel();
+            self.shared.changed.notify_all();
+        }
+    }
+
     pub(crate) fn cancel_session_coach(&self) {
         let mut state = self.shared.lock();
+        state.close_coach_panel();
         if let Some(job) = state.session_coach.take() {
             job.cancel.store(true, Ordering::Relaxed);
         }
         if let Some(cancel) = &state.running_session_coach {
             cancel.store(true, Ordering::Relaxed);
         }
+        self.shared.changed.notify_all();
+    }
+
+    pub(crate) fn release_session_coach(&self) {
+        self.shared.lock().close_coach_panel();
         self.shared.changed.notify_all();
     }
 
@@ -620,7 +790,8 @@ fn work(shared: &Shared) {
                     (s.whisper_loading
                         || (((s.pending.is_empty()
                             && s.practice.is_none()
-                            && s.session_coach.is_none())
+                            && s.session_coach.is_none()
+                            && s.coach_prefill.is_none())
                             || !shared.loader.ready())
                             && !s.preload))
                         && !s.shutdown
@@ -662,10 +833,9 @@ fn work(shared: &Shared) {
                     state.running_practice = Some(Arc::clone(&run.job.cancel));
                     drop(state);
                     run_practice(shared, run, &mut llm);
-                } else if let Some(job) = state.session_coach.take() {
-                    state.running_session_coach = Some(Arc::clone(&job.cancel));
+                } else if state.session_coach.is_some() || state.coach_prefill.is_some() {
                     drop(state);
-                    run_session_coach(shared, job, &mut llm);
+                    work_session_coach(shared, &mut llm);
                 }
                 continue;
             }
@@ -732,53 +902,143 @@ fn work(shared: &Shared) {
     }
 }
 
-fn run_session_coach(
-    shared: &Shared,
-    job: SessionCoachJob,
-    llm: &mut Option<(String, Arc<dyn Summarizer>)>,
-) {
-    let result = crate::diag::panic::catch_unwind(|| {
-        if job.cancel.load(Ordering::Relaxed) {
-            return Err("The coach stopped. Try again.");
-        }
-        let id = shared.loader.model_id();
+fn work_session_coach(shared: &Shared, llm: &mut Option<(String, Arc<dyn Summarizer>)>) {
+    let id = shared.loader.model_id();
+    let loaded = crate::diag::panic::catch_unwind(|| {
         if llm.as_ref().is_none_or(|(loaded, _)| *loaded != id) {
             *llm = None;
-            *llm = Some((
-                id.clone(),
-                shared
-                    .loader
-                    .load(&id)
-                    .map_err(|_| "The coach couldn’t load. Try again.")?,
-            ));
+            *llm = Some((id.clone(), shared.loader.load(&id)?));
         }
-        let model = llm.as_ref().unwrap().1.as_ref();
-        // shortcut: an oversized session is rejected; chunk it once real-model sessions require it.
-        if model
-            .prompt_tokens(&job.prompt)
-            .map_err(|_| "The coach couldn’t read this note.")?
-            + 512
-            > model.context_tokens()
+        Ok::<_, LlmError>(())
+    })
+    .is_ok_and(|result| result.is_ok());
+
+    let model = llm
+        .as_ref()
+        .filter(|_| loaded)
+        .map(|(_, model)| model.as_ref());
+    let mut cache = ChatCache::default();
+    let mut healthy = true;
+    loop {
+        let state = shared.lock();
+        let (mut state, _) = shared
+            .changed
+            .wait_timeout_while(state, Duration::from_millis(200), |s| {
+                !cache.panel_id.is_empty()
+                    && s.coach_panel
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == cache.panel_id)
+                    && s.session_coach.is_none()
+                    && s.coach_prefill.is_none()
+                    && s.pending.is_empty()
+                    && s.practice.is_none()
+                    && !s.preload
+                    && !s.whisper_loading
+                    && !s.shutdown
+            })
+            .unwrap_or_else(|p| p.into_inner());
+        if state.shutdown
+            || state.whisper_loading
+            || !state.pending.is_empty()
+            || state.practice.is_some()
+            || state.preload
+            || shared.loader.model_id() != id
         {
-            return Err("This session is too long for the coach.");
+            break;
         }
-        let output = model
-            .generate(
-                &[crate::llm::Generation {
-                    prompt: job.prompt.clone(),
-                    max_tokens: 512,
-                }],
-                &job.cancel,
-                &mut |_| {},
-            )
-            .map_err(|_| "The coach couldn’t revise the note. Try again.")?;
-        output
-            .into_iter()
-            .next()
-            .ok_or("The coach couldn’t revise the note. Try again.")
-    });
-    if result.is_err() {
+        if state
+            .coach_panel
+            .as_ref()
+            .is_none_or(|(id, _)| *id != cache.panel_id)
+        {
+            cache = ChatCache::default();
+        }
+        if let Some(job) = state.session_coach.take() {
+            // A request can perform the pending prefill itself if it arrives first.
+            state.coach_prefill = None;
+            state.running_session_coach = Some(job.cancel.clone());
+            drop(state);
+            if !run_session_coach(shared, job, model, &mut cache) {
+                healthy = false;
+                break;
+            }
+        } else if let Some(prefill) = state.coach_prefill.take() {
+            drop(state);
+            if let Some(model) = model {
+                let ready = crate::diag::panic::catch_unwind(|| {
+                    let tokens = model.prompt_tokens(&prefill.prefix)? + COACH_OUTPUT_TOKENS;
+                    if tokens <= model.context_tokens() {
+                        cache.prepare(
+                            model,
+                            &prefill.panel_id,
+                            &prefill.prefix,
+                            tokens,
+                            &prefill.cancel,
+                        )?;
+                    }
+                    Ok::<_, LlmError>(())
+                });
+                if !ready.is_ok_and(|result| result.is_ok()) {
+                    cache = ChatCache::default();
+                }
+            }
+        } else if cache.panel_id.is_empty() {
+            break;
+        }
+    }
+    drop(cache);
+    if !healthy {
         *llm = None;
+    }
+}
+
+fn run_session_coach<'a>(
+    shared: &Shared,
+    job: SessionCoachJob,
+    model: Option<&'a dyn Summarizer>,
+    cache: &mut ChatCache<'a>,
+) -> bool {
+    let result = crate::diag::panic::catch_unwind(|| {
+        let model = model.ok_or(COACH_LOAD)?;
+        let mut retry = String::new();
+        for final_attempt in [false, true] {
+            if job.cancel.load(Ordering::Relaxed) {
+                return Err(COACH_FAILED);
+            }
+            let request = match job.prompt.budget(model, &retry) {
+                Err(COACH_LONG) if !retry.is_empty() => job.prompt.budget(model, "")?,
+                other => other?,
+            };
+            let tokens = model
+                .prompt_tokens(&request.prompt)
+                .map_err(|_| COACH_FAILED)?
+                + request.max_tokens;
+            cache
+                .prepare(
+                    model,
+                    &job.prompt.panel_id,
+                    &job.prompt.prefix,
+                    tokens,
+                    &job.cancel,
+                )
+                .map_err(|_| COACH_FAILED)?;
+            let output = match &mut cache.context {
+                Some(context) => context.generate(&request, job.prompt.grammar, &job.cancel),
+                None => model
+                    .generate(&[request], &job.cancel, &mut |_| {})
+                    .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
+            }
+            .map_err(|_| COACH_FAILED)?;
+            match (job.prompt.validate)(&output, final_attempt) {
+                Ok(()) => return Ok(output),
+                Err(reason) => retry = format!("\nRevision needed: {reason}"),
+            }
+        }
+        Err(COACH_FAILED)
+    });
+    let healthy = result.is_ok();
+    if !matches!(result, Ok(Ok(_))) && !matches!(result, Ok(Err(COACH_LONG))) {
+        *cache = ChatCache::default();
     }
     let shutdown = {
         let mut state = shared.lock();
@@ -789,7 +1049,7 @@ fn run_session_coach(
     if !job.cancel.load(Ordering::Relaxed)
         && !shutdown
         && crate::diag::panic::catch_unwind(|| {
-            (job.complete)(result.unwrap_or(Err("The coach couldn’t revise the note. Try again.")));
+            (job.complete)(result.unwrap_or(Err(COACH_FAILED)));
         })
         .is_err()
     {
@@ -801,6 +1061,7 @@ fn run_session_coach(
     drop(state);
     shared.events.summary_queue_changed();
     shared.changed.notify_all();
+    healthy
 }
 
 fn run_practice(

@@ -145,9 +145,10 @@ fn plaintext_fixture(dir: &TempDir) -> String {
         KEY.iter().map(|b| format!("{b:02x}")).collect::<String>()
     ))
     .unwrap();
-    // Undo the v4 through v9 additions to make a genuine v3 plaintext database.
+    // Undo later schema additions to make a genuine v3 plaintext database.
     conn.execute_batch(
-        "ALTER TABLE sessions DROP COLUMN redo_summary;
+        "ALTER TABLE sessions DROP COLUMN coach_chat;
+         ALTER TABLE sessions DROP COLUMN redo_summary;
          ALTER TABLE sessions DROP COLUMN redo_prompt_id;
          ALTER TABLE sessions DROP COLUMN redo_model_id;
          ALTER TABLE sessions DROP COLUMN copied_at;
@@ -264,7 +265,7 @@ fn as9_migrates_a_plaintext_database_once() {
     assert_eq!(keys.sets.load(Ordering::Relaxed), 1);
     let s = store.get_session(&id).unwrap().unwrap();
     assert!(s.transcript.contains(CANARY));
-    assert_eq!(store.schema_version().unwrap(), 10, "v3 → latest");
+    assert_eq!(store.schema_version().unwrap(), 11, "v3 → latest");
     assert_eq!(store.segments(&id, AudioSource::Mic).unwrap().len(), 1);
     let items = store.list_sessions().unwrap();
     assert_eq!(items.len(), 2);

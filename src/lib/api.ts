@@ -20,6 +20,7 @@ import type { CoachProgress } from './types/CoachProgress';
 import type { CoachReply } from './types/CoachReply';
 import type { CoachResult } from './types/CoachResult';
 import type { CoachSample } from './types/CoachSample';
+import type { SessionCoachChat } from './types/SessionCoachChat';
 import type { SessionCoachResult } from './types/SessionCoachResult';
 import type { SessionCoachStopped } from './types/SessionCoachStopped';
 import type { SessionCoachStylePreview } from './types/SessionCoachStylePreview';
@@ -275,7 +276,7 @@ export const getCoachAvailability = () => invoke<CoachAvailability>('get_coach_a
 export async function sessionCoachStart(
   sessionId: string, request: string, onResult: (result: SessionCoachResult) => void,
   onStopped: (stopped: SessionCoachStopped) => void,
-  priorRequests: string[] = [], priorCandidateId: string | null = null,
+  priorCandidateId: string | null = null, panelId = "",
 ): Promise<{ jobId: string; unlisten: () => void }> {
   let jobId: string | undefined;
   const early = new Map<string, () => void>();
@@ -288,7 +289,7 @@ export async function sessionCoachStart(
   let stopStopped: UnlistenFn = () => {};
   try {
     stopStopped = await onSessionCoachStopped((stopped) => deliver(stopped, () => onStopped(stopped)));
-    jobId = await invoke<string>('session_coach_start', { sessionId, request, priorRequests, priorCandidateId });
+    jobId = await invoke<string>('session_coach_start', { sessionId, request, priorCandidateId, panelId });
     early.get(jobId)?.();
     early.clear();
     return { jobId, unlisten: () => { stopResult(); stopStopped(); } };
@@ -298,6 +299,10 @@ export async function sessionCoachStart(
     throw error;
   }
 }
+export const sessionCoachChat = (sessionId: string) => invoke<SessionCoachChat | null>('session_coach_chat', { sessionId });
+export const sessionCoachPrefill = (sessionId: string, panelId: string) => invoke<void>('session_coach_prefill', { sessionId, panelId });
+export const sessionCoachClose = (panelId: string) => invoke<void>('session_coach_close', { panelId });
+export const sessionCoachKeep = (sessionId: string, candidateId: string) => invoke<void>('session_coach_keep', { sessionId, candidateId });
 export const sessionCoachStop = (jobId: string) => invoke<void>('session_coach_stop', { jobId });
 export const sessionCoachAccept = (sessionId: string, candidateId: string) => invoke<Session>('session_coach_accept', { sessionId, candidateId });
 export const sessionCoachStylePreview = (acceptedEditId: string) => invoke<SessionCoachStylePreview | null>('session_coach_style_preview', { acceptedEditId });
