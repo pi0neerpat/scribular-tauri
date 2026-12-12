@@ -425,7 +425,7 @@
   ul { padding: 0; margin: 0; list-style: none; }
   li + li { margin-top: 1px; }
   li :global(button.session:disabled) { pointer-events: none; }
-  .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+  .row-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
   .row-title { display: flex; align-items: center; gap: 4px; line-height: 18px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-details, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
