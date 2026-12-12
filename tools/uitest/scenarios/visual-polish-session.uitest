@@ -2,10 +2,12 @@
 # Uses the recording path from session-w3-note with Keep audio enabled.
 launch
 expect "Welcome to Scribular"
+key escape
 click "Continue"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
 expect "Sample session"
 screenshot "sidebar-idle"
 key cmd+f
@@ -33,7 +35,7 @@ close-window
 expect-not "Recording settings"
 click "New Recording"
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
-click "On a call" index 1
+press "On a call" in "Recording source"
 expect "App audio access: Granted" timeout 60s
 screenshot "app-audio-permission-granted"
 press "Choose an app to try recording" in "App audio access"
@@ -44,19 +46,19 @@ click "Start recording"
 expect "Recording · 0:"
 screenshot "sidebar-recording"
 wait 35s
-click "Stop"
+press-unscoped "Stop"
 stop-audio
 expect "Writing your note" timeout 120s
 screenshot "sidebar-writing"
 expect "Copy Note" timeout 400s
 expect "Ask Coach to change the note" timeout 400s
 screenshot "session-note"
-click "Transcript"
+press "Transcript" in "Session"
 expect "seed packets" timeout 60s
 screenshot "session-transcript"
 click "Copy Transcript"
 expect "Copied"
-click "Audio"
+press "Audio" in "Session"
 expect "Timed transcript" timeout 30s
 screenshot "session-audio"
 quit

@@ -1,11 +1,13 @@
 # App icon and app-audio permission AS2, with the debug-only denied state.
 launch-with-env "SCRIBULAR_UITEST_APP_AUDIO_PERMISSION=denied"
 expect "Welcome to Scribular"
+key escape
 click "Continue"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-click "On a call" index 1
+expect "Click to record" timeout 60s
+press "On a call" in "Recording source"
 expect "Let Scribular hear app audio"
 expect "Open System Settings"
 expect-not "Choose an app to try recording"
