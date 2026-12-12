@@ -13,9 +13,9 @@ screenshot "sidebar-idle"
 key cmd+f
 key tab
 key shift+tab
-screenshot "sidebar-search-tab"
 type "no-such-session"
 expect-not "Sample session"
+screenshot "sidebar-search-tab"
 click "Search sessions"
 screenshot "sidebar-search-click"
 key cmd+a
