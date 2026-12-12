@@ -33,7 +33,7 @@ fn v11_note_style_intro(tx: &Transaction) -> Result<()> {
                        WHERE prompt_id GLOB 'custom-*'
                           OR previous_prompt_id GLOB 'custom-*'
                           OR redo_prompt_id GLOB 'custom-*');
-         CREATE TRIGGER complete_note_style_intro AFTER INSERT ON prompts
+         CREATE TRIGGER IF NOT EXISTS complete_note_style_intro AFTER INSERT ON prompts
          WHEN NEW.is_default = 0 BEGIN
              INSERT OR IGNORE INTO settings (key, value) VALUES ('{key}', '1');
          END;"
