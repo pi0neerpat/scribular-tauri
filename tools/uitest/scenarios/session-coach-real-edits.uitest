@@ -5,7 +5,7 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 120s
-key cmd+option+down
+click-child 1 in "Session history"
 expect "This is an example."
 expect "Ask Coach to change the note"
 
