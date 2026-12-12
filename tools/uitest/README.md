@@ -32,6 +32,7 @@ For current builds, use these scenarios in place of the historical versions:
 - `recording-pr3-as11-variants.uitest` and `recording-pr3-as11-variants-menu.uitest` use the previous session copy. Use the W3 scenarios below for current availability and lapsed-license checks.
 - For the W3 session states, run [the note and rewrite scenario](scenarios/session-w3-note.uitest), [unavailable notes](scenarios/session-w3-unavailable.uitest), [speaker naming](scenarios/session-w3-speakers.uitest), [playback and sample](scenarios/session-w3-audio.uitest), and [themes and lapsed access](scenarios/session-w3-themes.uitest). The W3 audio scenario uses the current tooltip copy and replaces `recording-pr3-as15-playhead.uitest`.
 - For the W6 Session Coach composer, run [the on-device conversation scenario](scenarios/session-coach-w6.uitest) and [the unavailable Coach scenario](scenarios/session-coach-w6-unavailable.uitest). The older `session-coach-pr3-*` input steps target the former textarea.
+- For Note Styles, run [default style selection](scenarios/note-styles-polish-default.uitest), [Coach quick flow](scenarios/note-styles-polish-coach-quick.uitest), and [Coach with keyboard intake and saved-style adjustment](scenarios/note-styles-polish-coach.uitest). These supersede `w5a-as11-note-style-default.uitest`, `w5a-note-style-coach.uitest`, and `w5b-note-style-coach.uitest`, respectively.
 
 ## Build and run
 

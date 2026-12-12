@@ -8,8 +8,7 @@ expect-not "Downloading the speech model" timeout 300s
 expect-not "Verifying the speech model" timeout 120s
 expect "Click to record" timeout 60s
 click "Note Styles"
-click "+ New Note Style" in "Note Styles actions" timeout 300s
-click "Use an Example Note"
+click "Use a Sample Note" timeout 300s
 click "DAP"
 click "Build My Style"
 expect-within "Reading your example" in "Coach conversation"
@@ -28,29 +27,29 @@ expect-within "Preparing your practice note" in "Coach conversation"
 screenshot "06-writing"
 expect "Practice note ready" timeout 300s
 expect "Matches your style"
-expect-not-within "Practice session, not a real client" in "Practice note"
+expect "Practice session, not a real client"
 expect-disabled "Changes" index 1
 screenshot "07-practice-note"
 click "Make it shorter"
 expect "Which version would you like to keep?" timeout 300s
 expect "Choose one:"
-expect-not-within "Struck-through text is removed." in "Practice note"
+expect "Struck-through text is removed. Nothing changes until you choose in the chat."
 expect-not "Reply to the coach"
 expect-disabled "Continue"
-click "Before" index 1 in "Compare the notes"
+click "Before"
 expect-checked "Before"
 screenshot "08-before"
-click "After" index 1 in "Compare the notes"
+click "After"
 expect-checked "After"
 screenshot "08-after"
-click "Changes" index 1 in "Compare the notes"
+click "Changes"
 expect-checked "Changes"
 expect-within "Note changes" in "Practice note"
 screenshot "08-change"
 click "Keep the Old One"
 expect "I’ll keep the earlier version"
 expect-disabled "Changes" index 1
-press "Make it shorter" in "Coach conversation"
+click "Make it shorter" index 2
 expect "Choose one:" timeout 300s
 click "Use This"
 expect "Done. I’ll use that change. Anything else?"
