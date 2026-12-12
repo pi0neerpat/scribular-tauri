@@ -305,6 +305,8 @@ it('restores read-only history and starts a fresh conversation after closing it'
     await vi.waitFor(() => expect(ui.button('Restore chat history')).toBeDefined());
     const input = ui.target.querySelector('input')!;
     expect(input.disabled).toBe(false);
+    expect(ui.button('Send').compareDocumentPosition(ui.button('Restore chat history')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ui.button('Restore chat history').parentElement).toBe(ui.button('Send').closest('form')?.parentElement);
     expect(ui.target.textContent).not.toContain('They slept for six hours.');
     ui.button('Restore chat history').click();
     flushSync();
@@ -322,6 +324,31 @@ it('restores read-only history and starts a fresh conversation after closing it'
     expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
     expect(ui.button('Restore chat history')).toBeUndefined();
     expect(ui.target.textContent).not.toContain('They slept for six hours.');
+  } finally {
+    await unmount(ui.app);
+  }
+});
+
+it('shows the full note in Changes and highlights only the edited text', async () => {
+  const base = 'Data:\nThe client felt tired.\n\nPlan:\nReview the sleep diary.';
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, result) => {
+    result({ jobId: 'new', sessionId: 'one', outcome: {
+      kind: 'candidate', candidateId: 'a', note: base.replace('felt tired', 'felt rested'),
+    } });
+    return { jobId: 'new', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  try {
+    ui.state.session = { ...saved, summary: base };
+    ui.send('Update Data');
+    const changes = await vi.waitFor(() => {
+      const comparison = ui.target.querySelector('[aria-label="Note changes"]');
+      expect(comparison).toBeTruthy();
+      return comparison!;
+    });
+    expect(changes.textContent).toContain('Review the sleep diary.');
+    expect(changes.querySelector('ins')?.textContent).toBe('rested.');
+    expect(changes.querySelector('del')?.textContent).toBe('tired.');
   } finally {
     await unmount(ui.app);
   }

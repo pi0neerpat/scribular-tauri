@@ -313,9 +313,10 @@
   <div class="proposal">
     <SegmentedControl label="Compare notes" options={tabs}
       bind:value={() => tab, (value) => proposalViews[proposal.id] = value} fullWidth />
-    <div class="comparison">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The full note scrolls independently.) -->
+    <div class="comparison" role="region" aria-label="Note comparison" tabindex="0">
       <DiffView before={tab === 'Changes' ? proposal.base : undefined}
-        after={tab === 'Before' ? proposal.base : proposal.note} headings={noteHeadings(proposal.base, proposal.note)} changesOnly />
+        after={tab === 'Before' ? proposal.base : proposal.note} headings={noteHeadings(proposal.base, proposal.note)} separateBulletLines />
     </div>
   </div>
 {/snippet}
@@ -327,9 +328,6 @@
 
 {#snippet conversation()}
   <div class="conversation">
-    {#if !restoring && history.length}
-      <Button class="history-control" disabled={pending || stopping} onclick={() => { restoring = true; }}>Restore chat history</Button>
-    {/if}
     <div class="messages" role="log" aria-label="Coach conversation">
       {#if restoring}
         {#each history as message}
@@ -362,7 +360,7 @@
   {#if children}{@render children(conversation)}
   {:else if visible}{@render conversation()}{/if}
   {#if visible}
-    <div class="coach-slot" class:with-action={restoring || availability?.retry === 'tryAgain'}>
+    <div class="coach-slot">
       {#if blocked}<span id={reasonId} hidden>{reason}</span>{/if}
       <ChatComposer bind:value={input} label="Ask Coach to change the note"
         placeholder={restoring ? 'Chat history is read-only' : blocked && !pending ? reason : 'Ask about this session or change the note…'}
@@ -370,8 +368,13 @@
         disabled={restoring || blocked || stopping || accepting} onSend={send} onStop={pending ? stop : undefined} />
       {#if restoring}
         <Button onclick={() => { restoring = false; proposalViews = {}; }}>Close chat history</Button>
-      {:else if availability?.retry === 'tryAgain'}
-        <Button onclick={() => void retrySummaryModel().catch((error) => reply(String(error)))}>Try Again</Button>
+      {:else}
+        {#if history.length}
+          <Button disabled={pending || stopping} onclick={() => { restoring = true; }}>Restore chat history</Button>
+        {/if}
+        {#if availability?.retry === 'tryAgain'}
+          <Button onclick={() => void retrySummaryModel().catch((error) => reply(String(error)))}>Try Again</Button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -379,9 +382,9 @@
 
 <style>
   .coach-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; }
-  .coach-slot.with-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-  .conversation :global(.history-control) { align-self: flex-start; }
+  .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; display: flex; align-items: center; gap: 6px; }
+  .coach-slot :global(form) { flex: 1; min-width: 0; }
+  .coach-slot > :global(button) { flex: none; }
   .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
   /* The design's 16px gap between the last reply buttons and the composer line, scrolled to the end, is this 4px
      plus the 12px bottom padding of the scroll area (SummaryPanel's .session-scroll); .chat-end cancels its flex gap. */

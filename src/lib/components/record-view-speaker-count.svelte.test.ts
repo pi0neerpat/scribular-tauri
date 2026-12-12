@@ -404,6 +404,26 @@ describe('recording speaker-count prompt', () => {
     unmount(app);
     target.remove();
   });
+  it('shows immediate feedback while the recording is closing', async () => {
+    let complete!: (id: string) => void;
+    stopRecording.mockReturnValueOnce(new Promise<string>((resolve) => { complete = resolve; }));
+    const onStopped = vi.fn();
+    const { target, app } = await renderRecordView({ onStopped });
+    try {
+      await clickButton(target, 'Start recording');
+      await vi.waitFor(() => expect(target.querySelector('button[aria-label="Stop"]')).toBeTruthy());
+      await clickButton(target, 'Stop');
+      await clickButton(target, '2 people');
+      await vi.waitFor(() => expect(stopRecording).toHaveBeenCalledTimes(1));
+      expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe('Stopping…');
+      complete(recording.id);
+      await vi.waitFor(() => expect(onStopped).toHaveBeenCalledWith(recording.id));
+    } finally {
+      unmount(app);
+      target.remove();
+    }
+  });
+
   it('allows starting a recording while a summary is running', async () => {
     sessionStorage.setItem('scribular.inFlightSession', 'summary-1');
     getSession.mockResolvedValueOnce({ id: 'summary-1', status: 'summarizing', inputMode: 'mic', createdAt: 0 });

@@ -26,7 +26,7 @@ click "Before" in "Candidate note"
 click "After" in "Candidate note"
 click "Changes" in "Candidate note"
 expect-within "Plan:" in "Candidate note"
-expect-not-within "Assessment:" in "Candidate note"
+expect-within "Assessment:" in "Candidate note"
 screenshot "sc-16"
 
 click "Ask Coach to change the note" in "Session Coach"

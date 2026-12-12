@@ -54,8 +54,10 @@ pub(super) fn available(app: &AppHandle<impl Runtime>) -> CoachAvailability {
 }
 
 #[tauri::command]
-pub fn get_coach_availability(app: AppHandle) -> CoachAvailability {
-    availability(&app)
+pub async fn get_coach_availability(app: AppHandle) -> Result<CoachAvailability, String> {
+    tauri::async_runtime::spawn_blocking(move || availability(&app))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 pub fn availability(app: &AppHandle) -> CoachAvailability {

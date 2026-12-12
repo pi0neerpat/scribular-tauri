@@ -308,7 +308,7 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
         ],
         draft: None,
         suffix: "\nCurrent request: follow up.".into(),
-        validate: Box::new(|_, _| true),
+        validate: Box::new(|_, _| Ok(())),
     };
     let generation = prompt.budget(model.as_ref(), "").unwrap();
     assert!(generation.prompt.starts_with(&prompt.prefix));
@@ -354,7 +354,13 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
         let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
         let (done, result) = mpsc::channel();
         let mut prompt = SessionCoachPrompt::from("Speak in reply mode.");
-        prompt.validate = Box::new(move |_, final_attempt| valid_on_retry && final_attempt);
+        prompt.validate = Box::new(move |_, final_attempt| {
+            if valid_on_retry && final_attempt {
+                Ok(())
+            } else {
+                Err("Use the exact output format.")
+            }
+        });
         queue
             .enqueue_session_coach(SessionCoachJob {
                 prompt,

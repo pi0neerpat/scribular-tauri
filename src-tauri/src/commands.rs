@@ -207,7 +207,7 @@ pub fn set_main_window_visible(app: AppHandle, visible: bool) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub fn set_shell_menu_state(
+pub async fn set_shell_menu_state(
     app: AppHandle,
     selected: bool,
     has_note: bool,
@@ -215,26 +215,40 @@ pub fn set_shell_menu_state(
     recoverable: bool,
     locked: bool,
 ) -> Result<(), String> {
-    let has_sessions = app
-        .try_state::<Arc<Store>>()
-        .is_some_and(|store| store.session_count().is_ok_and(|count| count > 0));
-    let recorder_state = app
-        .try_state::<Arc<Recorder>>()
-        .and_then(|r| r.recording_state());
-    let recording = recording || recorder_state.is_some();
-    crate::shell::menu::set_state(
-        &app,
-        has_sessions,
-        selected,
-        has_note,
-        recording,
-        recoverable,
-        locked,
-        // Locked-store startup never manages Licensing: treat it as non-writable.
-        app.try_state::<Arc<Licensing>>()
-            .is_some_and(|l| l.require_access().is_ok()),
-        recorder_state.is_some_and(|state| state.status == crate::jobs::RecordingStatus::Paused),
-    )
+    let handle = app.clone();
+    // Stop holds the recorder lock while it drains audio. Keep the main thread responsive.
+    let (has_sessions, recorder_state) = tauri::async_runtime::spawn_blocking(move || {
+        let has_sessions = handle
+            .try_state::<Arc<Store>>()
+            .is_some_and(|store| store.session_count().is_ok_and(|count| count > 0));
+        let recorder_state = handle
+            .try_state::<Arc<Recorder>>()
+            .and_then(|recorder| recorder.recording_state());
+        (has_sessions, recorder_state)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let handle = app.clone();
+    let (send, mut receive) = tauri::async_runtime::channel(1);
+    app.run_on_main_thread(move || {
+        let result = crate::shell::menu::set_state(
+            &handle,
+            has_sessions,
+            selected,
+            has_note,
+            recording || recorder_state.is_some(),
+            recoverable,
+            locked,
+            // Locked-store startup never manages Licensing: treat it as non-writable.
+            handle
+                .try_state::<Arc<Licensing>>()
+                .is_some_and(|l| l.require_access().is_ok()),
+            recorder_state.is_some_and(|state| state.status == crate::jobs::RecordingStatus::Paused),
+        );
+        let _ = send.try_send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    receive.recv().await.ok_or("Could not update the menu")?
 }
 
 #[tauri::command]

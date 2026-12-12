@@ -9,12 +9,13 @@ while IFS=$'\t' read -r added removed path; do
   case "$path" in
     tools/uitest/Tests/*|tools/uitest/scenarios/*.uitest)
       if git cat-file -e "$base:$path" 2>/dev/null && [[ ${removed:-0} != 0 ]]; then
-        # AS3 explicitly retires the old refusal and uses the unified Thinking state.
-        if [[ $path == tools/uitest/scenarios/session-coach-w6.uitest && $removed == 4 ]]; then
+        # Session Coach chat replaces the refusal, unifies Thinking, and shows unchanged sections.
+        if [[ $path == tools/uitest/scenarios/session-coach-w6.uitest && $removed == 5 ]]; then
           removed_lines=$(git diff --unified=0 "$base...HEAD" -- "$path" | sed -n '/^--- /d; /^-/p')
           if [[ $removed_lines == "$(cat <<'EOF'
 -paste-verified "Add a diagnosis." in "Session Coach" timeout 20s
 -expect "I can change length, quotes and sections."
+-expect-not-within "Assessment:" in "Candidate note"
 -expect "Updating the proposal…"
 -expect-not "Updating the proposal…" timeout 400s
 EOF

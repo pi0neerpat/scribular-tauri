@@ -93,7 +93,7 @@ pub(crate) struct SessionCoachPrompt {
     pub turns: Vec<String>,
     pub draft: Option<String>,
     pub suffix: String,
-    pub validate: Box<dyn Fn(&str, bool) -> bool + Send>,
+    pub validate: Box<dyn Fn(&str, bool) -> Result<(), &'static str> + Send>,
 }
 
 impl SessionCoachPrompt {
@@ -118,11 +118,10 @@ impl SessionCoachPrompt {
                 draft = "";
             }
         }
-        let header = "\n\nEarlier chat turns:\n";
         let mut context = String::new();
         for turn in self.turns.iter().rev() {
             let with_turn = format!(
-                "{}{header}{turn}{context}{draft}{}{}",
+                "{}\n\n<earlier_chat>\n{turn}{context}</earlier_chat>\n{draft}{}{}",
                 self.prefix, self.suffix, retry
             );
             if model.prompt_tokens(&with_turn).map_err(|_| COACH_FAILED)? + COACH_OUTPUT_TOKENS
@@ -149,7 +148,7 @@ impl From<&str> for SessionCoachPrompt {
             turns: Vec::new(),
             draft: None,
             suffix: prompt.into(),
-            validate: Box::new(|_, _| true),
+            validate: Box::new(|_, _| Ok(())),
         }
     }
 }
@@ -999,11 +998,12 @@ fn run_session_coach<'a>(
 ) -> bool {
     let result = crate::diag::panic::catch_unwind(|| {
         let model = model.ok_or(COACH_LOAD)?;
-        for retry in ["", "\nFollow the exact output format described above."] {
+        let mut retry = String::new();
+        for final_attempt in [false, true] {
             if job.cancel.load(Ordering::Relaxed) {
                 return Err(COACH_FAILED);
             }
-            let request = match job.prompt.budget(model, retry) {
+            let request = match job.prompt.budget(model, &retry) {
                 Err(COACH_LONG) if !retry.is_empty() => job.prompt.budget(model, "")?,
                 other => other?,
             };
@@ -1027,8 +1027,9 @@ fn run_session_coach<'a>(
                     .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
             }
             .map_err(|_| COACH_FAILED)?;
-            if (job.prompt.validate)(&output, !retry.is_empty()) {
-                return Ok(output);
+            match (job.prompt.validate)(&output, final_attempt) {
+                Ok(()) => return Ok(output),
+                Err(reason) => retry = format!("\nRevision needed: {reason}"),
             }
         }
         Err(COACH_FAILED)
