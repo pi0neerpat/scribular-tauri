@@ -412,7 +412,7 @@ fn validate_output(
 ) -> Result<(), &'static str> {
     match resolve_output(raw, note, draft, transcript, section_edit, shortening)? {
         (false, message) if message == NO_CHANGE && !final_attempt => Err(
-            "The last response copied the saved note. Answer a question directly in MODE: REPLY. For an edit request, make the concrete revision in MODE: EDIT. If the sources cannot support it, explain why in MODE: REPLY.",
+            "The last response did not change the note. If the material supports a concrete revision, make it in MODE: EDIT. Otherwise use MODE: REPLY to answer the question or explain why the change cannot be made. Never return the unchanged note.",
         ),
         _ => Ok(()),
     }
@@ -973,11 +973,11 @@ pub fn session_coach_start<R: Runtime>(
             )
         } else {
             format!(
-                "\nAnswer the current request in one of these two formats.\n\
-                 For a question, write MODE: REPLY on its own line, a direct answer, then {END_REPLY}. Use this format to explain when the transcript and note do not support a requested fact or diagnosis.\n\
-                 For a note change, write MODE: EDIT on its own line, the full revised note, then {END_NOTE}. Make the requested change and keep unrelated text and pending edits. Preserve headings and formatting unless asked to change them. When turning prose into bullets, keep the original sentences and order. When shortening, keep the important information.\n\
-                 To add a quote, insert a new verbatim passage on the requested topic in the requested section. Add it even if the note already paraphrases the passage. Keep existing quotes unless asked to change them.\n\
-                 \nCurrent request:\n{request}"
+                "\nCurrent request:\n{request}\n\n\
+                 Choose based on what the sources support:\n\
+                 - For questions or changes the sources cannot support, explain in chat. If a diagnosis has not been established, explain what the transcript and note support. Start with MODE: REPLY on its own line. On the next line write the explanation, then {END_REPLY} on its own line.\n\
+                 - For a supported edit, actually revise the text. For tone and clarity, rewrite sentences in new words while retaining their meaning. Keep headings, unrelated text, pending edits and existing quotes unless asked to change them. For new quotes, copy the precise transcript words. When turning prose into bullets, preserve the sentences and order. Start with MODE: EDIT on its own line. Write the full revised note, then {END_NOTE} on its own line.\n\
+                 Do not copy the original note word for word."
             )
         };
         let shortening_for_validation = shortening.clone();

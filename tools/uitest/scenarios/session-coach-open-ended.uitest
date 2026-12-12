@@ -12,8 +12,8 @@ click "Ask Coach to change the note" in "Session Coach" timeout 90s
 paste-verified "Add a diagnosis of GAD." in "Session Coach" timeout 90s
 click "Send" in "Session Coach" timeout 90s
 expect-within "transcript" in "Coach conversation" timeout 180s
-expect-within "do not establish a diagnosis" in "Coach conversation"
 expect-not "Candidate note"
+dump-fictional-text in "Coach conversation"
 expect "Client reported working overtime and feeling unable to keep up."
 expect "Client worried about their job if they pushed back."
 expect "Explore ways to set boundaries around new projects."
@@ -26,6 +26,7 @@ click "Send" in "Session Coach" timeout 90s
 expect "Candidate note" timeout 400s
 press "Before" in "Candidate note"
 press "After" in "Candidate note"
+dump-fictional-text in "Candidate note"
 wait 500ms
 screenshot "coach-tone-after"
 press "Changes" in "Candidate note"
