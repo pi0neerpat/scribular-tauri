@@ -218,12 +218,16 @@ impl LlamaSummarizer {
         Ok(self.model.vocab().tokenize(text.as_bytes(), true, true))
     }
 
-    fn sampler(&self) -> LlamaSampler {
+    fn sampler(&self, grammar: Option<&str>) -> Result<LlamaSampler> {
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
         let p = &self.params;
-        LlamaSampler::chain_simple([
+        let grammar = grammar
+            .map(|rules| LlamaSampler::grammar(&self.model, rules, "root"))
+            .transpose()
+            .map_err(engine)?;
+        Ok(LlamaSampler::chain_simple(grammar.into_iter().chain([
             LlamaSampler::penalties(
                 self.model.n_vocab(),
                 p.repeat_last_n,
@@ -235,7 +239,7 @@ impl LlamaSummarizer {
             LlamaSampler::top_p(p.top_p, 1),
             LlamaSampler::temp(p.temperature),
             LlamaSampler::dist(seed),
-        ])
+        ])))
     }
 }
 
@@ -309,7 +313,12 @@ struct LlamaCoachContext<'a> {
 }
 
 impl CoachContext for LlamaCoachContext<'_> {
-    fn generate(&mut self, request: &Generation, cancel: &AtomicBool) -> Result<String> {
+    fn generate(
+        &mut self,
+        request: &Generation,
+        grammar: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String> {
         let prompt = self.model.format(&request.prompt)?;
         let Some(suffix) = prompt
             .strip_prefix(self.prefix.as_slice())
@@ -318,7 +327,7 @@ impl CoachContext for LlamaCoachContext<'_> {
             // The tokenizer can merge across a text boundary.
             return self
                 .model
-                .generate(std::slice::from_ref(request), cancel, &mut |_| {})
+                .generate_batch(std::slice::from_ref(request), grammar, cancel, &mut |_| {})
                 .map(|mut outputs| outputs.remove(0));
         };
         // Sequence zero holds the shared prefix even after the chat branch advances its attention window.
@@ -343,7 +352,9 @@ impl CoachContext for LlamaCoachContext<'_> {
             .add(prompt[last], last as i32, &[1], true)
             .map_err(engine)?;
         decode(&mut self.ctx, &mut batch)?;
-        let mut seq = self.model.sequence(prompt.len(), 0, request.max_tokens);
+        let mut seq = self
+            .model
+            .sequence(prompt.len(), 0, request.max_tokens, grammar)?;
         self.model.sample(
             &mut self.ctx,
             &mut batch,
@@ -413,6 +424,18 @@ impl Summarizer for LlamaSummarizer {
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
+        self.generate_batch(requests, None, cancel, on_event)
+    }
+}
+
+impl LlamaSummarizer {
+    fn generate_batch(
+        &self,
+        requests: &[Generation],
+        grammar: Option<&str>,
+        cancel: &AtomicBool,
+        on_event: &mut dyn FnMut(GenEvent<'_>),
+    ) -> Result<Vec<String>> {
         if requests.is_empty() {
             return Ok(Vec::new());
         }
@@ -455,7 +478,7 @@ impl Summarizer for LlamaSummarizer {
         let mut seqs = Vec::with_capacity(requests.len());
         for (seq_id, (prompt, request)) in prompts.iter().zip(requests).enumerate() {
             let pos = prompt.len() as i32 - 1;
-            seqs.push(self.sequence(prompt.len(), batch.n_tokens(), request.max_tokens));
+            seqs.push(self.sequence(prompt.len(), batch.n_tokens(), request.max_tokens, grammar)?);
             batch
                 .add(prompt[prompt.len() - 1], pos, &[seq_id as i32], true)
                 .map_err(engine)?;
@@ -470,12 +493,15 @@ impl Summarizer for LlamaSummarizer {
         self.sample(&mut ctx, &mut batch, &mut seqs, 0, cancel, on_event)?;
         Ok(seqs.into_iter().map(|s| s.out).collect())
     }
-}
-
-impl LlamaSummarizer {
-    fn sequence(&self, pos: usize, logits: i32, max_tokens: usize) -> Seq {
-        Seq {
-            sampler: self.sampler(),
+    fn sequence(
+        &self,
+        pos: usize,
+        logits: i32,
+        max_tokens: usize,
+        grammar: Option<&str>,
+    ) -> Result<Seq> {
+        Ok(Seq {
+            sampler: self.sampler(grammar)?,
             pos: pos as i32,
             logits,
             generated: 0,
@@ -483,7 +509,7 @@ impl LlamaSummarizer {
             pending: Vec::new(),
             out: String::new(),
             done: max_tokens == 0,
-        }
+        })
     }
 
     fn sample(

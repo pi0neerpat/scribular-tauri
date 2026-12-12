@@ -373,6 +373,11 @@ enum ModelOutput<'a> {
     Reply(&'a str),
 }
 
+const NOTE_OR_REPLY_GRAMMAR: &str = r#"
+root ::= "MODE: EDIT\n" body "\n<<END_OF_NOTE>>" | "MODE: REPLY\n" body "\n<<END_OF_REPLY>>"
+body ::= [\t\n\r -\U0010FFFF]+
+"#;
+
 fn parse_output(text: &str) -> Option<ModelOutput<'_>> {
     let (mode, body) = text.trim().split_once('\n')?;
     let (end, edit) = match mode.trim_end() {
@@ -412,7 +417,7 @@ fn validate_output(
 ) -> Result<(), &'static str> {
     match resolve_output(raw, note, draft, transcript, section_edit, shortening)? {
         (false, message) if message == NO_CHANGE && !final_attempt => Err(
-            "The last response did not change the note. If the material supports a concrete revision, make it in MODE: EDIT. Otherwise use MODE: REPLY to answer the question or explain why the change cannot be made. Never return the unchanged note.",
+            "The note text did not change. If the requested edit is unsupported, give a direct reply instead and explain what the sources are missing. Otherwise make the requested change. For wording or tone, replace the first relevant sentence with newly worded prose, then revise the rest of the relevant prose. Retain the facts.",
         ),
         _ => Ok(()),
     }
@@ -759,7 +764,7 @@ fn resolve_output(
         if matches!(section_edit, Some(SectionEdit::QuoteReply(choices)) if !choices.is_empty()) {
             return Err(invalid_choice);
         }
-        let parsed = parse_output(output).ok_or("Use the exact output format, including its end marker.")?;
+        let parsed = parse_output(output).ok_or("Copy the first line exactly: MODE: REPLY or MODE: EDIT, with no extra words. End with the matching end marker.")?;
         if matches!(section_edit, Some(SectionEdit::QuoteReply(_))) && matches!(parsed, ModelOutput::Edit(_)) {
             return Err("Answer the question in chat using MODE: REPLY.");
         }
@@ -943,6 +948,9 @@ pub fn session_coach_start<R: Runtime>(
             _ => None,
         };
         let pending_draft = prior_note.as_ref().map(|draft| format!("\nPending draft to refine if editing:\n{draft}\n"));
+        let grammar = (shortening.is_none()
+            && !matches!(&section_edit, Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) if !choices.is_empty()))
+            .then_some(NOTE_OR_REPLY_GRAMMAR);
         let suffix = if let Some(options) = &shortening {
             let choices = options.iter().enumerate()
                 .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
@@ -973,11 +981,11 @@ pub fn session_coach_start<R: Runtime>(
             )
         } else {
             format!(
-                "\nCurrent request:\n{request}\n\n\
-                 Choose based on what the sources support:\n\
-                 - For questions or changes the sources cannot support, explain in chat. If a diagnosis has not been established, explain what the transcript and note support. Start with MODE: REPLY on its own line. On the next line write the explanation, then {END_REPLY} on its own line.\n\
-                 - For a supported edit, actually revise the text. For tone and clarity, rewrite sentences in new words while retaining their meaning. Keep headings, unrelated text, pending edits and existing quotes unless asked to change them. For new quotes, copy the precise transcript words. When turning prose into bullets, preserve the sentences and order. Start with MODE: EDIT on its own line. Write the full revised note, then {END_NOTE} on its own line.\n\
-                 Do not copy the original note word for word."
+                "\nFor a question or an unsupported edit, answer briefly from the transcript and note. If asked to add a diagnosis absent from the sources, explain that the sources do not establish it. Use plain prose unless a direct quote is requested.\n\
+                 For a supported edit, return the complete revised note. For tone or clarity, rewrite the relevant sentences in new words while keeping their meaning. For whole-note requests, revise each section. Keep headings, unrelated text, pending edits and existing quotes outside the requested change. Copy any new quotes verbatim from the transcript. When reformatting prose into bullets, keep the sentences and order.\n\n\
+                 Example reply format for a different session:\nMODE: REPLY\nThe transcript does not mention sleep.\n{END_REPLY}\n\n\
+                 Example edit format for a different session:\nMODE: EDIT\nThe client said they slept well.\n{END_NOTE}\n\n\
+                 Current request:\n{request}"
             )
         };
         let shortening_for_validation = shortening.clone();
@@ -986,7 +994,7 @@ pub fn session_coach_start<R: Runtime>(
         let transcript_for_validation = session.transcript.clone();
         let pending = prior_note.clone();
         let prompt = crate::jobs::SessionCoachPrompt {
-            panel_id, prefix: prefix(&session), turns: chat.prompt_turns(), draft: pending_draft, suffix,
+            panel_id, prefix: prefix(&session), turns: chat.prompt_turns(), draft: pending_draft, suffix, grammar,
             validate: Box::new(move |text, final_attempt| {
                 validate_output(
                     text, &saved, pending.as_deref().unwrap_or(&saved),
@@ -1860,7 +1868,8 @@ mod tests {
         for text in [note, draft, ""] {
             let raw = format!("MODE: EDIT\n{text}\n{END_NOTE}");
             let retry = validate_output(&raw, note, draft, "", Some(&edit), None, false).unwrap_err();
-            assert!(retry.contains("MODE: REPLY") && retry.contains("MODE: EDIT"));
+            assert!(retry.contains("make the requested change"));
+            assert!(retry.contains("give a direct reply instead"));
             assert!(validate_output(&raw, note, draft, "", Some(&edit), None, true).is_ok());
             assert_eq!(
                 resolve_output(&raw, note, draft, "", Some(&edit), None),

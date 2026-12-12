@@ -56,7 +56,12 @@ pub struct Generation {
 }
 
 pub trait CoachContext {
-    fn generate(&mut self, request: &Generation, cancel: &AtomicBool) -> Result<String>;
+    fn generate(
+        &mut self,
+        request: &Generation,
+        grammar: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String>;
 }
 
 pub trait Summarizer: Send + Sync {

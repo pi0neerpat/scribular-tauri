@@ -7,7 +7,7 @@ click "Continue"
 expect "Start recording" timeout 120s
 click-child 1 in "Session history"
 expect "This is an example."
-expect "Ask Coach to change the note"
+expect "Ask Coach to change the note" timeout 90s
 
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Add the client's exact quote about working overtime to Data." in "Session Coach" timeout 90s

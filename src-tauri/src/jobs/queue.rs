@@ -93,6 +93,7 @@ pub(crate) struct SessionCoachPrompt {
     pub turns: Vec<String>,
     pub draft: Option<String>,
     pub suffix: String,
+    pub grammar: Option<&'static str>,
     pub validate: Box<dyn Fn(&str, bool) -> Result<(), &'static str> + Send>,
 }
 
@@ -148,6 +149,7 @@ impl From<&str> for SessionCoachPrompt {
             turns: Vec::new(),
             draft: None,
             suffix: prompt.into(),
+            grammar: None,
             validate: Box::new(|_, _| Ok(())),
         }
     }
@@ -1021,7 +1023,7 @@ fn run_session_coach<'a>(
                 )
                 .map_err(|_| COACH_FAILED)?;
             let output = match &mut cache.context {
-                Some(context) => context.generate(&request, &job.cancel),
+                Some(context) => context.generate(&request, job.prompt.grammar, &job.cancel),
                 None => model
                     .generate(&[request], &job.cancel, &mut |_| {})
                     .map(|outputs| outputs.into_iter().next().unwrap_or_default()),

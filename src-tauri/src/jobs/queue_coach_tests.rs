@@ -308,6 +308,7 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
         ],
         draft: None,
         suffix: "\nCurrent request: follow up.".into(),
+        grammar: None,
         validate: Box::new(|_, _| Ok(())),
     };
     let generation = prompt.budget(model.as_ref(), "").unwrap();
@@ -408,13 +409,15 @@ fn session_coach_completion_reports_model_load_failure() {
 #[test]
 fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     use crate::{
-        audio::{AudioCapCli, CpalMicrophone},
+        audio::Format,
         coach::session::{session_coach_start, SessionCoach},
-        engines::fake::{FakeLoader, FakeSummarizer},
+        engines::fake::{
+            FakeLoader, FakeMicrophone, FakeSource, FakeSummarizer, FakeSystemAudio,
+            FakeTranscriber, FakeTranscriberLoader,
+        },
         jobs::Recorder,
         license::{api::FakeLicenseApi, Licensing, ManualClock},
         models::{ModelManager, SummaryAvailability},
-        stt::whisper::WhisperLoader,
     };
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -447,13 +450,20 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     let queue = Arc::new(JobQueue::new(store.clone(), loader.clone(), events.clone()));
     let models = Arc::new(ModelManager::new(db.0.with_extension("models"), vec![]));
     models.set_summary_availability(SummaryAvailability::Ready);
+    let source = Arc::new(FakeSource::new(Format {
+        sample_rate: 48_000,
+        channels: 2,
+    }));
     let recorder = Recorder::new(
         store.clone(),
         queue.clone(),
-        Arc::new(WhisperLoader::new(models.clone())),
+        Arc::new(FakeTranscriberLoader(Arc::new(FakeTranscriber::new(Vec::new())))),
         events,
-        Arc::new(CpalMicrophone),
-        Arc::new(AudioCapCli::bundled().unwrap()),
+        Arc::new(FakeMicrophone(source.clone())),
+        Arc::new(FakeSystemAudio {
+            source,
+            app: String::new(),
+        }),
     );
     let licensing = Licensing::init(
         store.clone(),
@@ -477,8 +487,11 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     assert!(queue.wait_idle(WAIT));
     let calls = loader.summarizer.calls();
     let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
-    assert!(prompt.contains(request));
+    assert!(prompt.ends_with(request));
     assert!(prompt.contains(transcript));
+    assert!(prompt.contains("answer briefly from the transcript and note"));
+    assert!(prompt.contains("MODE: REPLY\nThe transcript does not mention sleep.\n<<END_OF_REPLY>>"));
+    assert!(prompt.contains("MODE: EDIT\nThe client said they slept well.\n<<END_OF_NOTE>>"));
 }
 
 #[test]
