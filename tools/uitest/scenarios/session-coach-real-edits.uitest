@@ -40,6 +40,8 @@ click "Send" in "Session Coach"
 expect "Candidate note" timeout 400s
 click "After" in "Candidate note"
 expect-not-within "Discuss ways to raise workload concerns with the supervisor. Explore ways to set boundaries around new projects." in "Candidate note"
+expect-within "workload" in "Candidate note"
+expect-within "boundaries" in "Candidate note"
 expect-within "working a lot of overtime" in "Candidate note"
 expect-within "worried about my job if I push back" in "Candidate note"
 dump-fictional-text in "Candidate note"
@@ -49,6 +51,8 @@ expect-not "Candidate note"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What did the client say about how their boss distributes work? Quote their exact words." in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect-within "boss keeps giving me more projects" in "Coach conversation" timeout 400s
+expect-not "Thinking…" timeout 400s
+expect-within "boss keeps giving me more projects" in "Coach conversation"
+expect-not "Candidate note"
 dump-fictional-text in "Coach conversation"
 quit

@@ -5,7 +5,7 @@ expect "Welcome to Scribular"
 key escape
 click "Continue"
 expect "Start recording" timeout 120s
-key cmd+option+down
+click-child 1 in "Session history"
 expect "This is an example."
 expect "Ask Coach to change the note"
 expect-disabled "Send"
@@ -27,7 +27,7 @@ click "Before" in "Candidate note"
 click "After" in "Candidate note"
 click "Changes" in "Candidate note"
 expect-within "Plan:" in "Candidate note"
-expect-not-within "Assessment:" in "Candidate note"
+expect-within "Assessment:" in "Candidate note"
 screenshot "sc-16"
 
 click "Use This" in "Candidate note" timeout 400s
@@ -36,9 +36,10 @@ expect "Updated this session note."
 quit
 launch --keep-data
 expect "Search sessions" timeout 120s
-key cmd+option+down
+click-child 1 in "Session history"
 expect "Restore chat history" timeout 120s
 expect-not "What was making work stressful"
+screenshot "sc-restore-chat-button"
 click "Restore chat history" in "Session Coach"
 expect-within "overtime" in "Coach conversation"
 expect-disabled "Ask Coach to change the note"
@@ -47,7 +48,7 @@ expect-disabled "Use This" index 1
 screenshot "sc-history"
 click "Close chat history" in "Session Coach"
 expect "Restore chat history"
-expect-not-within "What was making work stressful" in "Coach conversation"
+expect-not-within "What was making work stressful" in "Session Coach"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach" timeout 90s

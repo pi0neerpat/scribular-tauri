@@ -471,10 +471,12 @@ fn section_body(note: &str, heading: &str) -> Option<Range<usize>> {
 enum SectionEdit {
     Bullets(String),
     Shorten(String),
+    Concise(String),
     AddQuote {
         heading: String,
         choices: Vec<(String, String)>,
     },
+    QuoteReply(Vec<(String, String)>),
 }
 
 impl SectionEdit {
@@ -482,6 +484,32 @@ impl SectionEdit {
         let request = request.to_lowercase();
         let request = request.trim().trim_end_matches(['.', '!']);
         let request = request.strip_prefix("also ").unwrap_or(request);
+        if let Some((question, follow_up)) = request.split_once("? ") {
+            if !question.is_empty()
+                && matches!(
+                    follow_up,
+                    "quote their exact words" | "quote the exact words" | "quote them verbatim"
+                )
+            {
+                return Some(Self::QuoteReply(Vec::new()));
+            }
+        }
+        if let Some((heading, constraint)) = request
+            .strip_prefix("make ")
+            .and_then(|request| request.split_once(" more concise"))
+        {
+            let heading = heading.strip_prefix("the ").unwrap_or(heading);
+            let heading = heading.strip_suffix(" a little").unwrap_or(heading);
+            let heading = heading.strip_suffix(" section").unwrap_or(heading);
+            if (constraint.is_empty()
+                || constraint.starts_with(" while keeping ")
+                || constraint.starts_with(" while preserving "))
+                && !constraint.contains(". ")
+                && section_body(draft, heading).is_some()
+            {
+                return Some(Self::Concise(heading.into()));
+            }
+        }
         let quote_request = match request.split_once(". ") {
             Some((edit, keep))
                 if keep.starts_with("keep ")
@@ -522,17 +550,25 @@ impl SectionEdit {
         })
     }
 
-    fn heading(&self) -> &str {
+    fn heading(&self) -> Option<&str> {
         match self {
-            Self::Bullets(heading) | Self::Shorten(heading) | Self::AddQuote { heading, .. } => heading,
+            Self::Bullets(heading)
+            | Self::Shorten(heading)
+            | Self::Concise(heading)
+            | Self::AddQuote { heading, .. } => Some(heading),
+            Self::QuoteReply(_) => None,
         }
     }
 }
 
 fn revise_section(draft: &str, edit: &SectionEdit, output: &str) -> Option<String> {
-    let original = section_body(draft, edit.heading())?;
-    let proposed = section_body(output, edit.heading())?;
-    let replacement = &output[proposed];
+    let heading = edit.heading()?;
+    let original = section_body(draft, heading)?;
+    let replacement = if matches!(edit, SectionEdit::Concise(_)) {
+        output
+    } else {
+        &output[section_body(output, heading)?]
+    };
     let body = &draft[original.clone()];
     match edit {
         SectionEdit::Bullets(_) => {
@@ -561,7 +597,19 @@ fn revise_section(draft: &str, edit: &SectionEdit, output: &str) -> Option<Strin
             return None;
         }
         SectionEdit::Shorten(_) => {}
-        SectionEdit::AddQuote { .. } => return None,
+        SectionEdit::Concise(_) => {
+            let invalid = replacement.split_whitespace().count() >= body.split_whitespace().count()
+                || replacement.contains("\n\n")
+                || replacement.lines().any(|line| {
+                    super::extract::split_heading(line).is_some_and(|(name, inline)| {
+                        inline.is_empty() || section_body(draft, &name.to_lowercase()).is_some()
+                    })
+                });
+            if replacement != body && invalid {
+                return None;
+            }
+        }
+        SectionEdit::AddQuote { .. } | SectionEdit::QuoteReply(_) => return None,
     }
     Some(format!(
         "{}{replacement}{}",
@@ -685,26 +733,36 @@ fn resolve_output(
     shortening: Option<&[Range<usize>]>,
 ) -> Result<(bool, String), &'static str> {
     let quote_choice = match section_edit {
-        Some(SectionEdit::AddQuote { heading, choices }) if !choices.is_empty() => output
-            .trim()
-            .parse::<usize>()
-            .ok()
-            .map(|number| (heading, choices, number)),
+        Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices))
+            if !choices.is_empty() =>
+        {
+            output.trim().parse::<usize>().ok().map(|number| (choices, number))
+        }
         _ => None,
     };
+    let invalid_choice = "Answer with a matching number from the list, or 0 if none matches.";
     let revised = if let Some(options) = shortening {
         remove_sentence(draft, options, output)
             .ok_or("Answer with only REMOVE and one of the listed sentence numbers.")?
-    } else if let Some((heading, choices, number)) = quote_choice {
+    } else if let Some((choices, number)) = quote_choice {
         if number == 0 {
-            return Ok((false, "I couldn’t find a matching new quote in the transcript.".into()));
+            return Ok((false, "I couldn’t find a matching quote in the transcript.".into()));
         }
-        number.checked_sub(1)
-            .and_then(|index| choices.get(index))
-            .and_then(|(_, passage)| append_quote(draft, heading, &format!("\"{passage}\""), transcript))
-            .ok_or("Answer with a matching number from the list, or 0 if none matches.")?
+        let (_, passage) = choices.get(number - 1).ok_or(invalid_choice)?;
+        let quote = format!("\"{passage}\"");
+        if let Some(SectionEdit::AddQuote { heading, .. }) = section_edit {
+            append_quote(draft, heading, &quote, transcript).ok_or(invalid_choice)?
+        } else {
+            return Ok((false, quote));
+        }
     } else {
+        if matches!(section_edit, Some(SectionEdit::QuoteReply(choices)) if !choices.is_empty()) {
+            return Err(invalid_choice);
+        }
         let parsed = parse_output(output).ok_or("Use the exact output format, including its end marker.")?;
+        if matches!(section_edit, Some(SectionEdit::QuoteReply(_))) && matches!(parsed, ModelOutput::Edit(_)) {
+            return Err("Answer the question in chat using MODE: REPLY.");
+        }
         if matches!(parsed, ModelOutput::Edit(text) if echoes_chat(draft, text)) {
             return Err("Include only the revised note. Leave out earlier chat turns and their labels.");
         }
@@ -869,8 +927,14 @@ pub fn session_coach_start<R: Runtime>(
         let candidate_id = commands::opaque_id()?;
         let draft = prior_note.as_deref().unwrap_or(&session.summary);
         let mut section_edit = SectionEdit::from_request(draft, &request);
-        if let Some(SectionEdit::AddQuote { choices, .. }) = &mut section_edit {
-            *choices = quote_choices(&session.transcript, draft);
+        match &mut section_edit {
+            Some(SectionEdit::AddQuote { choices, .. }) => {
+                *choices = quote_choices(&session.transcript, draft);
+            }
+            Some(SectionEdit::QuoteReply(choices)) => {
+                *choices = quote_choices(&session.transcript, "");
+            }
+            _ => {}
         }
         let shortening = match &section_edit {
             Some(SectionEdit::Shorten(heading)) => {
@@ -884,8 +948,12 @@ pub fn session_coach_start<R: Runtime>(
                 .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
                 .collect::<Vec<_>>().join("\n");
             format!("\nCurrent request:\n{request}\nWhich sentence is less important to keep when shortening this section? Preserve context needed by the remaining sentences.\n\n{choices}\n\nAnswer with only REMOVE followed by the selected number.")
-        } else if let Some(SectionEdit::AddQuote { choices, .. }) = &section_edit {
-            if choices.is_empty() {
+        } else if let Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) = &section_edit {
+            if choices.is_empty() && matches!(&section_edit, Some(SectionEdit::QuoteReply(_))) {
+                format!(
+                    "\nCurrent request:\n{request}\n\nAnswer in chat with the exact words from the transcript. If the transcript does not answer the question, say so. Write MODE: REPLY on its own line, the answer, then {END_REPLY}."
+                )
+            } else if choices.is_empty() {
                 format!(
                 "\nCurrent request:\n{request}\n\nFind one new passage in the transcript matching the requested speaker and topic. Ignore quotes already in the note. Return MODE: EDIT followed by only the exact words spoken, inside double quotation marks, then {END_NOTE}. The app inserts the quote into the requested section and leaves all other text intact. If there is no matching passage, use MODE: REPLY, explain briefly, and end with {END_REPLY}."
                 )
@@ -898,6 +966,11 @@ pub fn session_coach_start<R: Runtime>(
                     .collect::<Vec<_>>().join("\n");
                 format!("\nFind the sentence that best answers the request. Select among the literal transcript lines below.\n\n{options}\n\nCurrent request:\n{request}\n\nRespond with only the number of the matching line, or 0 if none matches.")
             }
+        } else if let Some(SectionEdit::Concise(heading)) = &section_edit {
+            let body = &draft[section_body(draft, heading).ok_or(FAILED)?];
+            format!(
+                "\nCurrent request:\n{request}\n\nRewrite only this section in fewer words while retaining its main points and the requested details. Combine related points where possible.\n\nSection: {heading}\n{body}\n\nWrite MODE: EDIT on its own line, then only the rewritten section text without a heading, then {END_NOTE}. If you cannot make the revision, use MODE: REPLY and end with {END_REPLY}."
+            )
         } else {
             format!(
                 "\nAnswer the current request in one of these two formats.\n\
@@ -1280,11 +1353,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exact_quote_question_replies_without_editing_the_note() {
+        let note = "Data:\nClient described taking on more projects.";
+        let passage = "My boss keeps giving me more projects.";
+        let transcript = format!("Client: {passage}");
+        let request = "What did the client say about work? Quote their exact words.";
+        let mut edit = SectionEdit::from_request(note, request).unwrap();
+        let SectionEdit::QuoteReply(choices) = &mut edit else {
+            panic!("expected a quote reply");
+        };
+        *choices = quote_choices(&transcript, "");
+        assert_eq!(
+            resolve_output("1", note, note, &transcript, Some(&edit), None),
+            Ok((false, format!("\"{passage}\"")))
+        );
+        for invalid in ["2", "MODE: EDIT\nA replacement note\n<<END_OF_NOTE>>"] {
+            assert!(resolve_output(invalid, note, note, &transcript, Some(&edit), None).is_err());
+        }
+        let fallback = SectionEdit::QuoteReply(Vec::new());
+        let reply = format!("MODE: REPLY\n\"{passage}\"\n{END_REPLY}");
+        assert_eq!(
+            resolve_output(&reply, note, note, &transcript, Some(&fallback), None),
+            Ok((false, format!("\"{passage}\"")))
+        );
+    }
+
+    #[test]
+    fn concise_section_rewrite_preserves_accepted_edits() {
+        let note = "Data:\nClient said \"I worked overtime.\"\n\nPlan:\nDiscuss ways to raise workload concerns. Explore ways to set boundaries.";
+        let request = "Make the plan a little more concise while keeping the workload and boundary-setting goals.";
+        let edit = SectionEdit::from_request(note, request).unwrap();
+        let body = "Discuss raising workload concerns and setting boundaries.";
+        let output = format!("MODE: EDIT\n{body}\n{END_NOTE}");
+        assert_eq!(
+            resolve_output(&output, note, note, "", Some(&edit), None),
+            Ok((
+                true,
+                format!("Data:\nClient said \"I worked overtime.\"\n\nPlan:\n{body}")
+            ))
+        );
+        for invalid in ["Discuss \"invented words\".", "Data: Workload and boundaries."] {
+            let output = format!("MODE: EDIT\n{invalid}\n{END_NOTE}");
+            assert!(resolve_output(&output, note, note, "", Some(&edit), None).is_err());
+        }
+        assert!(
+            SectionEdit::from_request(note, "Make the plan more concise and rewrite Data.")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn shortening_a_section_keeps_earlier_edits_and_removes_only_a_source_sentence() {
         let draft = "Assessment:\n* Client felt tired.\n\nPlan:\nReview the sleep diary. Try a consistent bedtime.\n\nFollow-Up:\nMeet again next week.";
         let edit = SectionEdit::from_request(draft, "Also shorten Plan").unwrap();
         let options =
-            shortening_options(draft, section_body(draft, edit.heading()).unwrap()).unwrap();
+            shortening_options(draft, section_body(draft, edit.heading().unwrap()).unwrap()).unwrap();
         let keep_first = draft.replace(" Try a consistent bedtime.", "");
         let keep_second = draft.replace("Review the sleep diary. ", "");
         assert_eq!(
@@ -1322,7 +1445,7 @@ mod tests {
             "Shorten only the Plan section by removing one sentence",
         )
         .unwrap();
-        assert_eq!(explicit.heading(), "plan");
+        assert_eq!(explicit.heading(), Some("plan"));
         assert!(SectionEdit::from_request(draft, "Shorten the note").is_none());
     }
 
@@ -1776,7 +1899,7 @@ mod tests {
         let draft = "Plan:\nReview the sleep diary. Try a consistent bedtime.";
         let edit = SectionEdit::from_request(draft, "Shorten Plan").unwrap();
         let options =
-            shortening_options(draft, section_body(draft, edit.heading()).unwrap()).unwrap();
+            shortening_options(draft, section_body(draft, edit.heading().unwrap()).unwrap()).unwrap();
         assert_eq!(
             resolve_output("REMOVE 2", note, draft, "", Some(&edit), Some(&options)),
             Ok((false, NO_CHANGE.into()))
