@@ -471,6 +471,7 @@ fn section_body(note: &str, heading: &str) -> Option<Range<usize>> {
 enum SectionEdit {
     Bullets(String),
     Shorten(String),
+    AddQuote(String),
 }
 
 impl SectionEdit {
@@ -478,6 +479,27 @@ impl SectionEdit {
         let request = request.to_lowercase();
         let request = request.trim().trim_end_matches(['.', '!']);
         let request = request.strip_prefix("also ").unwrap_or(request);
+        let quote_request = match request.split_once(". ") {
+            Some((edit, keep))
+                if keep.starts_with("keep ")
+                    && super::extract::words(keep).any(|word| word == "quote")
+                    && !keep.contains(". ") =>
+            {
+                edit
+            }
+            None => request,
+            _ => "",
+        };
+        if let Some((instruction, heading)) = quote_request.rsplit_once(" to ") {
+            let heading = heading.strip_prefix("the ").unwrap_or(heading);
+            let heading = heading.strip_suffix(" section").unwrap_or(heading);
+            if instruction.starts_with("add ")
+                && super::extract::words(instruction).any(|word| word == "quote")
+                && section_body(draft, heading).is_some()
+            {
+                return Some(Self::AddQuote(heading.into()));
+            }
+        }
         let (heading, bullets) = match request.strip_prefix("use bullet points in ") {
             Some(heading) => (heading, true),
             None => (request.strip_prefix("shorten ")?, false),
@@ -499,7 +521,7 @@ impl SectionEdit {
 
     fn heading(&self) -> &str {
         match self {
-            Self::Bullets(heading) | Self::Shorten(heading) => heading,
+            Self::Bullets(heading) | Self::Shorten(heading) | Self::AddQuote(heading) => heading,
         }
     }
 }
@@ -536,12 +558,29 @@ fn revise_section(draft: &str, edit: &SectionEdit, output: &str) -> Option<Strin
             return None;
         }
         SectionEdit::Shorten(_) => {}
+        SectionEdit::AddQuote(_) => return None,
     }
     Some(format!(
         "{}{replacement}{}",
         &draft[..original.start],
         &draft[original.end..]
     ))
+}
+
+fn append_quote(draft: &str, heading: &str, output: &str, transcript: &str) -> Option<String> {
+    let passage = output.strip_prefix('"')?.strip_suffix('"')?;
+    if passage.trim() != passage
+        || !passage.chars().any(char::is_alphanumeric)
+        || passage.contains(['\n', '\r', '"', '“', '”'])
+        || !transcript.contains(passage)
+        || super::extract::quotes(draft)
+            .chain(super::extract::curly_double_quotes(draft))
+            .any(|quote| quote.contains(passage))
+    {
+        return None;
+    }
+    let end = section_body(draft, heading)?.end;
+    Some(format!("{}\n{output}{}", &draft[..end], &draft[end..]))
 }
 
 fn shortening_options(draft: &str, body_range: Range<usize>) -> Option<Vec<Range<usize>>> {
@@ -628,6 +667,8 @@ fn resolve_output(
         match checked_output(parsed, note, transcript)? {
             ModelOutput::Reply(text) => return Ok((false, text.into())),
             ModelOutput::Edit(text) => match section_edit {
+                Some(SectionEdit::AddQuote(heading)) => append_quote(draft, heading, text, transcript)
+                    .ok_or("Choose a different exact passage from the transcript and return only that passage in double quotes.")?,
                 Some(edit) => revise_section(draft, edit, text)
                     .ok_or("Make the requested section edit while following the formatting rules.")?,
                 None => text.into(),
@@ -792,6 +833,10 @@ pub fn session_coach_start<R: Runtime>(
                 .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
                 .collect::<Vec<_>>().join("\n");
             format!("\nCurrent request:\n{request}\nWhich sentence is less important to keep when shortening this section? Preserve context needed by the remaining sentences.\n\n{choices}\n\nAnswer with only REMOVE followed by the selected number.")
+        } else if matches!(&section_edit, Some(SectionEdit::AddQuote(_))) {
+            format!(
+                "\nCurrent request:\n{request}\n\nFind one new passage in the transcript matching the requested speaker and topic. Ignore quotes already in the note. Return MODE: EDIT followed by only the exact words spoken, inside double quotation marks, then {END_NOTE}. The app inserts the quote into the requested section and leaves all other text intact. If there is no matching passage, use MODE: REPLY, explain briefly, and end with {END_REPLY}."
+            )
         } else {
             format!(
                 "\nAnswer the current request in one of these two formats.\n\
@@ -1583,6 +1628,37 @@ mod tests {
             Ok((true, _))
         ));
         assert!(validate_output(&raw, note, note, transcript, None, None, false).is_ok());
+    }
+
+    #[test]
+    fn targeted_quote_appends_a_new_grounded_passage_to_the_requested_section() {
+        let note = "Data:\nClient said \"I worked overtime.\"\n\nAssessment:\nClient described worries.\n\nPlan:\nDiscuss boundaries.";
+        let transcript = "Client: I worked overtime. I am worried about my job.";
+        let edit = SectionEdit::from_request(
+            note,
+            "Add another direct quote about my job to Assessment. Keep the overtime quote in Data.",
+        )
+        .unwrap();
+        let output = "MODE: EDIT\n\"I am worried about my job.\"\n<<END_OF_NOTE>>";
+        let expected = note.replace(
+            "Client described worries.",
+            "Client described worries.\n\"I am worried about my job.\"",
+        );
+        assert_eq!(
+            resolve_output(output, note, note, transcript, Some(&edit), None),
+            Ok((true, expected))
+        );
+        for passage in ["I worked overtime.", "I was diagnosed with anxiety."] {
+            let output = format!("MODE: EDIT\n\"{passage}\"\n{END_NOTE}");
+            assert!(resolve_output(&output, note, note, transcript, Some(&edit), None).is_err());
+        }
+        assert!(
+            SectionEdit::from_request(
+                note,
+                "Add a quote to Assessment. Rewrite Data in a warmer tone.",
+            )
+            .is_none()
+        );
     }
 
     #[test]
