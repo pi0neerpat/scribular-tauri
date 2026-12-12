@@ -1,4 +1,4 @@
-# Supersedes w5b-note-style-coach.uitest.
+# Supersedes w5a-note-style-coach.uitest and w5b-note-style-coach.uitest.
 # W5b AS1 — sample intake, chat, comparison, choice, and saved-style adjustment.
 launch
 expect "Welcome to Scribular"
@@ -41,20 +41,20 @@ expect "Choose one:"
 expect-not-within "Struck-through text is removed." in "Practice note"
 expect-not "Reply to the coach"
 expect-disabled "Continue"
-click "Before"
+click "Before" index 1 in "Compare the notes"
 expect-checked "Before"
 screenshot "08-before"
-click "After"
+click "After" index 1 in "Compare the notes"
 expect-checked "After"
 screenshot "08-after"
-click "Changes"
+click "Changes" index 1 in "Compare the notes"
 expect-checked "Changes"
 expect-within "Note changes" in "Practice note"
 screenshot "08-change"
 click "Keep the Old One"
 expect "I’ll keep the earlier version"
 expect-disabled "Changes" index 1
-click "Make it shorter" index 2
+press "Make it shorter" in "Coach conversation"
 expect "Choose one:" timeout 300s
 click "Use This"
 expect "Done. I’ll use that change. Anything else?"

@@ -63,7 +63,7 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
-Use `note-style-invitation.uitest` for the creation actions and persistent Hide. The `note-styles-polish-*.uitest` scenarios cover save and deletion, default style selection, dirty close, availability, Coach comparison and saving, themes, and recording interruption. Each identifies the historical scenario it supersedes.
+Use `note-style-invitation.uitest` for the creation actions and persistent Hide. The `note-styles-polish-*.uitest` scenarios cover all four example notes, save and deletion, default style selection, dirty close, availability, Coach comparison and saving, themes, and recording interruption.
 
 ### Sonora AEC acceptance
 

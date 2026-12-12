@@ -26,9 +26,7 @@ click "Use it for my next sessions"
 press "Save" in "Note Style Coach"
 click "Edit My note style"
 click "Name" index 2
-wait 1s
-key cmd+a
-type "UITest Recap"
+paste-verified "UITest Recap" in "Scribular"
 press-unscoped "Save"
 expect "Show UITest Recap in style menu"
 click "New Recording"
