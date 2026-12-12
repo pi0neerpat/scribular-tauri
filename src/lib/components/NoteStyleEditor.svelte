@@ -23,7 +23,7 @@
   } = $props();
 </script>
 
-<div class="editor">
+<div class="editor" role="group" aria-label="Note style editor">
   <label>Name <input data-style-name bind:value={name} {readonly} /></label>
   <label>Note Style Text <textarea bind:value={text} {readonly} rows="10"></textarea></label>
   <div class="actions">

@@ -25,9 +25,9 @@ click "Continue"
 click "Use it for my next sessions"
 press "Save" in "Note Style Coach"
 click "Edit My note style"
-click "Name" index 2
-paste-verified "UITest Recap" in "Scribular"
-press-unscoped "Save"
+click "My note style" in "Note style editor"
+paste-verified "UITest Recap" in "Note style editor"
+press "Save" in "Note style editor"
 expect "Show UITest Recap in style menu"
 click "New Recording"
 # "Make default" became the record view's Note style menu: the chosen style is the one used for new recordings.
