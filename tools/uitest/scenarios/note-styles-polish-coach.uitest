@@ -1,5 +1,5 @@
-# Supersedes w5a-note-style-coach.uitest and w5b-note-style-coach.uitest.
 # W5b AS1 — sample intake, chat, comparison, choice, and saved-style adjustment.
+# Coach polish AS1 and AS4 — keyboard intake and a named save. Run at 780 and 670 points.
 launch
 expect "Welcome to Scribular"
 key escape
@@ -13,8 +13,25 @@ click "+ New Note Style" in "Note Styles actions" timeout 300s
 expect-not "characters"
 expect-not "Scribular reads how the note is laid out"
 screenshot "02-example-note"
-click "Use an Example Note"
+expect-disabled "Build My Style"
+# Coach focuses the textarea when the draft is ready. Tab reaches Open File.
+key-while-button tab "Open File…" in "Note Style Coach"
+key space
+expect "Recents" timeout 30s
+expect "Open"
+screenshot "02-keyboard-open-file"
+key escape
+expect-not "Recents"
+# Escape can also dismiss the intake sheet on macOS. Reopen from Note Styles.
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+expect-disabled "Build My Style"
+key-while-button tab "Open File…" in "Note Style Coach"
+key tab
+key space
+expect-within "DAP" in "Fictional sample notes"
+screenshot "02-keyboard-example-menu"
 click "DAP"
+expect-within "Data:" in "Note Style Coach"
 click "Build My Style"
 expect-within "Reading your example" in "Coach conversation"
 screenshot "03-reading-example"
@@ -73,9 +90,12 @@ click "Continue"
 expect "Use it for my next sessions"
 paste-verified "Practice DAP" in "Note Style Coach"
 expect-in-window-bounds "Practice DAP"
+expect-in-window-bounds "Save" button
 screenshot "11-save"
 press "Save" in "Note Style Coach"
 expect "Made with the coach"
+expect "Edit Practice DAP"
+screenshot "11-saved-style"
 click "Adjust with the Coach…"
 expect "Adjust “Practice DAP”"
 expect "Practice note ready" timeout 300s

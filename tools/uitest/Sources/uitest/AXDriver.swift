@@ -358,8 +358,8 @@ final class AXDriver: Driver {
             let found = allElements(from: scope).dropFirst().contains { matches($0, substring: label) }
             guard found == present else { throw .retryable(present ? "not found" : "still visible") }
             return nil
-        case .expectInWindowBounds(let label):
-            let element = try resolveScope(label)
+        case .expectInWindowBounds(let label, let buttonOnly):
+            let element = try resolveScope(label, role: buttonOnly ? kAXButtonRole : nil)
             guard let elementFrame = frame(of: element),
                   let app = appElement(),
                   let window = axElement(attribute(element, kAXWindowAttribute))
@@ -370,7 +370,7 @@ final class AXDriver: Driver {
             guard windowFrame.contains(elementFrame) else {
                 throw .retryable("element frame \(elementFrame) extends beyond window frame \(windowFrame)")
             }
-            return "\(label) fits within the window"
+            return "\(label) fits within the \(Int(windowFrame.width)) × \(Int(windowFrame.height)) point window"
         case .expectAlert(let text):
             let found = allElements().contains { element in
                 attribute(element, kAXSubroleAttribute) as? String == "AXApplicationAlert" &&
@@ -963,8 +963,10 @@ final class AXDriver: Driver {
     }
 
     /// The outermost element labelled `within`, as `click ... in` scopes it.
-    private func resolveScope(_ within: String) throws(DriverError) -> AXUIElement {
-        let labelled = allElements().filter { matches($0, exact: within) }
+    private func resolveScope(_ within: String, role: String? = nil) throws(DriverError) -> AXUIElement {
+        let labelled = allElements().filter {
+            matches($0, exact: within) && (role == nil || attribute($0, kAXRoleAttribute) as? String == role)
+        }
         let scopes = labelled.filter { scope in
             !labelled.contains { other in !CFEqual(other, scope) && allElements(from: other).contains { CFEqual($0, scope) } }
         }
