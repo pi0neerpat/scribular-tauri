@@ -167,7 +167,7 @@ public func runSteps(_ steps: [Step], driver: Driver, options: RunOptions, out: 
         options.onStep?(step, completedAt)
         let changed = switch step.command {
         case .backgroundStatusItemClick, .openStatusMenu: true
-        case .hover: true
+        case .hover, .scrollDown: true
         case .reopenApp: true
         case .typeVerified, .pasteVerified, .keyWhileButton: true
         case .click, .clickChild, .press, .pickApp, .pickCallApp, .type, .key, .closeWindow, .handleKeychain, .statusItemClick, .statusItemMouseClick, .dockClick: true

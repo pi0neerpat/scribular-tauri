@@ -1,0 +1,54 @@
+# Sidebar AS1 and session AS2. Build at minimum width and prepare the audio per README.
+launch-with-env "SCRIBULAR_UITEST_RECORDING_TITLE=Neighborhood garden planning session with volunteers, seed suppliers, and community partners" "SCRIBULAR_UITEST_RECORDING_PROGRESS=Processing the fixture audio and preparing a detailed garden planning summary for all of the volunteers"
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
+expect "Sample session"
+screenshot "sidebar-before-recording"
+
+click "New Recording"
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+press "On a call" in "Recording source"
+expect "App audio access: Granted" timeout 60s
+press "Choose an app to try recording" in "App audio access"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "runs/visual-polish-transcript.m4a"
+click "Start recording"
+expect "Recording · 0:"
+expect-within "for all of the volunteers" in "Session history"
+expect-stable-button-frame "Neighborhood garden planning session" in "Session history"
+expect-stable-button-frame "Sample session" in "Session history"
+screenshot "sidebar-long-recording"
+
+wait 125s
+press-unscoped "Stop"
+stop-audio
+expect "Preparing your transcript" timeout 60s
+# Focus the sidebar before summarization so the writing checks can read its AX rows immediately.
+click "Search sessions" timeout 30s
+expect "Writing your note" timeout 400s
+expect-within "for all of the volunteers" in "Session history" timeout 45s
+expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s
+expect-stable-button-frame "Sample session" in "Session history" timeout 45s
+screenshot "sidebar-long-writing"
+
+expect "Ask Coach to change the note" timeout 400s
+expect-within "Session ready." in "Session history" timeout 45s
+expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s
+expect-stable-button-frame "Sample session" in "Session history" timeout 45s
+screenshot "sidebar-long-complete"
+
+press-unscoped "Dismiss tip"
+press "Transcript" in "Session"
+expect "Silver kites" timeout 30s
+hover "Copy Transcript"
+screenshot "transcript-before-scroll"
+scroll-down "Copy Transcript"
+wait 1s
+screenshot "transcript-after-scroll"
+quit

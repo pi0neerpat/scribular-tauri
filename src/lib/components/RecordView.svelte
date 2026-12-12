@@ -1,6 +1,7 @@
 <script lang="ts">
   // Records with the source chosen here and the remaining saved preferences.
   import { onMount, tick, type Snippet } from 'svelte';
+  import scribularIcon from '../../../src-tauri/icons/32x32.png';
   import {
     accessDenied,
     cancelTrayStart,
@@ -648,14 +649,6 @@
     }
   }
 
-  async function continueWithApp() {
-    try {
-      await setRecordingSource(source);
-      firstCall = false;
-      if (!recording && callPermissionStatus !== 'granted') await start();
-    } catch (e) { explainerError = String(e); }
-  }
-
   function chooseCallApp() {
     firstCall = false;
     void openPicker();
@@ -874,7 +867,7 @@
     <Card>
       <div class="settings-preview" aria-hidden="true" inert>
         <strong>System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording</strong>
-        <div class="settings-row">{@render appTile('Scribular')} Scribular <Switch checked={callPermissionStatus === 'granted'} disabled /></div>
+        <div class="settings-row"><img src={scribularIcon} alt="" width="18" height="18" /> Scribular <Switch checked={callPermissionStatus === 'granted'} disabled /></div>
         {#if selectedApp}<div class="settings-row">{@render appTile(selectedApp)} {selectedApp} <Switch disabled /></div>{/if}
       </div>
     </Card>
@@ -894,15 +887,6 @@
         {explainerError ?? helperError ?? statusError}
         <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : helperError ? () => refreshApps(false, true) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
       </Callout>
-    {/if}
-    {#if callPermissionStatus !== 'granted'}
-      {#if selectedApp}
-        <Button variant="link" disabled={!explainerShown} onclick={continueWithApp}>Try recording</Button>
-      {:else}
-        <Button variant="link" disabled={!explainerShown} onclick={chooseCallApp}>Choose an app to try recording</Button>
-      {/if}
-    {:else}
-      <p aria-hidden="true">Choose an app to try recording</p>
     {/if}
     <div class="sheet-actions">
       <Button onclick={notNow}>Not Now</Button>

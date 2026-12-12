@@ -40,6 +40,8 @@ public enum Command: Equatable {
     case expectNot(String)
     case expectWithin(String, within: String, present: Bool)
     case expectInWindowBounds(String)
+    case expectStableButtonFrame(String, within: String)
+    case scrollDown(String)
     case expectAlert(String)
     case expectReadOnlyText(String)
     case expectClipboardMatches(String)
@@ -290,6 +292,18 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
                 throw fail("usage: expect-in-window-bounds \"label\"")
             }
             command = .expectInWindowBounds(label)
+        case "expect-stable-button-frame":
+            guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
+                  !args[1].quoted, args[1].text == "in",
+                  let scope = quoted(args[2]), !scope.isEmpty else {
+                throw fail("usage: expect-stable-button-frame \"label fragment\" in \"Scope\"")
+            }
+            command = .expectStableButtonFrame(label, within: scope)
+        case "scroll-down":
+            guard args.count == 1, let label = quoted(args.first), !label.isEmpty else {
+                throw fail("usage: scroll-down \"label\"")
+            }
+            command = .scrollDown(label)
         case "expect-alert":
             guard args.count == 1, let text = quoted(args.first), !text.isEmpty else { throw fail("usage: expect-alert \"text\"") }
             command = .expectAlert(text)
@@ -419,7 +433,7 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
         if timeout != nil {
             let retrying = [
                 "launch", "click", "pick-app", "pick-call-app", "expect", "expect-not",
-                "expect-alert", "expect-in-window-bounds", "expect-unchecked",
+                "expect-alert", "expect-in-window-bounds", "expect-unchecked", "expect-stable-button-frame", "scroll-down",
                 "expect-clipboard-matches", "expect-status-item", "expect-notification",
                 "expect-frontmost", "expect-active-app", "expect-checked", "expect-dock-item", "expect-no-dock-item", "close-window",
                 "launch-with-env", "launch-with-license-checks", "click-child", "expect-playhead", "expect-disabled", "wait-for-app-exit",

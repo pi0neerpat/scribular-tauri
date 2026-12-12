@@ -5,6 +5,7 @@
   import type { SummaryAvailability } from '../types/SummaryAvailability';
   import type { Session } from '../types/Session';
   import type { SessionProgress } from '../types/SessionProgress';
+  import type { ModelProgress } from '../types/ModelProgress';
   import type { SessionCoachStylePreview } from '../types/SessionCoachStylePreview';
   import { sessionCoachStyleDiscard, sessionCoachStylePreview, sessionCoachStyleSave } from '../api';
   import type { NoteTab } from './note-tabs';
@@ -31,9 +32,17 @@
     management = false,
     prompts: promptList = null,
     progress = undefined,
+    summaryModelProgress,
     onUpdate,
     onCopied,
-  }: { session: Session; active?: boolean; management?: boolean; prompts?: PromptList | null; progress?: SessionProgress; onUpdate?: (session: Session) => void; onCopied?: (id: string) => void } = $props();
+  }: { session: Session; active?: boolean; management?: boolean; prompts?: PromptList | null; progress?: SessionProgress; summaryModelProgress?: ModelProgress; onUpdate?: (session: Session) => void; onCopied?: (id: string) => void } = $props();
+  const downloadPercent = $derived(
+    session.status === 'awaitingModel' && summaryModelProgress?.state === 'downloading' &&
+    Number.isFinite(summaryModelProgress.totalBytes) && summaryModelProgress.totalBytes > 0 &&
+    Number.isFinite(summaryModelProgress.downloadedBytes)
+      ? Math.round(100 * Math.min(1, Math.max(0, summaryModelProgress.downloadedBytes / summaryModelProgress.totalBytes)))
+      : undefined,
+  );
   let prompts = $state<PromptList | null>(null);
   let selectedPrompt = $state<string | null>(null);
   let copied = $state(false);
@@ -411,30 +420,10 @@
         </Popover>
       </div>
     {/if}
-    {#if prompts || showTip}
-      <div class="style-pill" class:dimmed={working || unavailable || !writable} class:has-tip={showTip} class:unanchored={!prompts}>
-        {#if prompts}
-          <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
-            onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
-        {/if}
-        {#if coach && showTip}
-          <Popover open class="first-note-tip">
-            <aside class="tip" aria-label="Note style tip">
-              <span class="tip-icon"><Sparkles size={22} /></span>
-              <div>
-                <strong>Want notes that look like yours?</strong>
-                <p>Paste a note you like and Scribular learns its layout.{prompts ? ' You can also switch to another style here.' : ''}</p>
-                <CoachEntry {availability} variant="link" onOpen={(opener) => coach.open({}, opener, coach.dismissTip)} showRetry />
-                {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
-              </div>
-              <IconButton class="tip-close" aria-label="Dismiss tip" disabled={coach.tipSaving()} onclick={coach.dismissTip}>
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
-                  <path d="m2 2 8 8M10 2l-8 8" />
-                </svg>
-              </IconButton>
-            </aside>
-          </Popover>
-        {/if}
+    {#if prompts}
+      <div class="style-pill" class:dimmed={working || unavailable || !writable}>
+        <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
+          onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
       </div>
     {/if}
     {#snippet newStyle()}
@@ -470,6 +459,25 @@
       {/snippet}
     </SpeakersCard>
 
+    {#if coach && showTip}
+      <Popover open class={prompts ? 'first-note-tip anchored' : 'first-note-tip'}>
+        <aside class="tip" aria-label="Note style tip">
+          <span class="tip-icon"><Sparkles size={22} /></span>
+          <div>
+            <strong>Want notes that look like yours?</strong>
+            <p>Paste a note you like and Scribular learns its layout.{prompts ? ' You can also switch to another style here.' : ''}</p>
+            <CoachEntry {availability} variant="link" onOpen={(opener) => coach.open({}, opener, coach.dismissTip)} showRetry />
+            {#if coach.tipSaveFailed()}<p role="alert">Couldn’t save the dismissal. Try Dismiss tip again.</p>{/if}
+          </div>
+          <IconButton class="tip-close" aria-label="Dismiss tip" disabled={coach.tipSaving()} onclick={coach.dismissTip}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+              <path d="m2 2 8 8M10 2l-8 8" />
+            </svg>
+          </IconButton>
+        </aside>
+      </Popover>
+    {/if}
+
     <div class="session-tabs" role="tablist" aria-label="Session">
       {#each tabs as [id, label] (id)}
         {@const unavailableAudio = id === 'audio' && noAudio}
@@ -499,11 +507,17 @@
                 <Button class="writing-stop" onclick={stop}>{session.status === 'summarizing' ? 'Stop' : 'Cancel'}</Button>
               {/if}
             </div>
-            <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
-              value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
+            {#if downloadPercent !== undefined}
+              <ProgressBar aria-label="Summary model download" max={100} value={downloadPercent} />
+            {:else}
+              <ProgressBar aria-label="Note progress" max={progress?.stepCount || 1}
+                value={progress && progress.stepCount > 1 ? Math.max(0, progress.stepIndex - 1) : undefined} />
+            {/if}
             <p class="writing-status" role="status">
               {#if session.transcript}<span class="transcribed">✓ Transcribed</span>{/if}
-              {#if session.status === 'summarizing'}
+              {#if downloadPercent !== undefined}
+                {#if session.transcript}{' · '}{/if}<span class="current-step">{downloadPercent}% downloaded</span>
+              {:else if session.status === 'summarizing'}
                 {#if session.transcript}{' · '}{/if}<span class="current-step">Writing note</span>{' · About a minute left'}
               {:else if progress?.message}
                 {#if session.transcript}{' · '}{/if}<span class="current-step">{progress.message}</span>
@@ -555,9 +569,11 @@
         {/if}
       </div>
     {:else if tab === 'transcript'}
-      <div role="tabpanel" aria-label="Transcript">
+      <div class="transcript-panel" role="tabpanel" aria-label="Transcript">
         {#if !unavailable || session.summary}
-          <Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
+          <div class="transcript-actions">
+            <Button onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
+          </div>
         {/if}
         {#if session.diarizationState === 'confirmed'}
           <SpeakersCard {session} part="transcript" />
@@ -620,20 +636,20 @@
 {/snippet}
 
 <style>
-  .session-page { display: flex; flex-direction: column; height: 100%; }
-  .session-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
+  .session-page { position: relative; display: flex; flex-direction: column; height: 100%; container-type: inline-size; }
+  .session-scroll { --session-content-inset: 8px; flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
   header { margin-block: 12px; }
   h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); overflow-wrap: anywhere; }
-  /* The first-note tip (290px, right-aligned with the header) overlays the top of the note; keep the title clear of it. */
-  .tip-open header { padding-inline-end: calc(290px + 12px); }
   .tip-open h1 { font-size: var(--font-size-page-title); }
   .metadata { margin-top: 4px; color: var(--theme-secondary-text); }
   .metadata :global(.edit-speakers) { margin-inline-start: 4px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .transcript-panel > :is(.transcript-actions, pre, p) { padding-inline: var(--session-content-inset); }
   .note-editor { display: grid; margin-block: 8px; }
   .note-editor > * { grid-area: 1 / 1; min-width: 0; }
   .note-text, textarea {
     box-sizing: border-box; margin: 0; padding: 8px; border: 1px solid transparent;
+    padding-inline: calc(var(--session-content-inset) - 1px);
     font: inherit; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
   }
   textarea { width: 100%; height: 100%; min-height: 6em; resize: none; border-radius: var(--radius-control); background: transparent; color: transparent; }
@@ -681,7 +697,7 @@
   .writing-status { margin: 4px 0 0; }
   .writing-status, .secondary { color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
   .writing-status .transcribed { color: var(--theme-switch-on); }
-  .current-step { color: var(--theme-accent); font-weight: 600; }
+  .current-step { color: var(--theme-info); font-weight: 600; }
   .skeleton { display: grid; gap: 7px; margin-block: 14px; }
   .skeleton span { height: 7px; width: 93%; border-radius: 999px; background: var(--theme-card); }
   .skeleton span:nth-child(3) { width: 78%; }
@@ -696,19 +712,30 @@
   .session-scroll :global(.note-unavailable button) { margin-top: 6px; }
   .info-icon { flex: none; color: var(--theme-secondary-text); }
   .undo { padding: 4px 8px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)); }
-  .style-pill.has-tip { position: relative; }
-  .style-pill.unanchored { display: contents; }
-  .has-tip :global(details:not([open]) > summary) { box-shadow: 0 0 0 2px var(--theme-selected-bg); }
-  .has-tip :global(details[open] ~ .first-note-tip) { display: none; }
-  .has-tip :global(.first-note-tip) {
-    inset-inline: auto 0;
+  .tip-open .style-pill :global(details:not([open]) > summary) { box-shadow: 0 0 0 2px var(--theme-selected-bg); }
+  .tip-open:has(.style-pill :global(details[open])) :global(.first-note-tip) { display: none; }
+  .session-scroll :global(.first-note-tip) {
+    position: relative;
+    inset: auto;
+    z-index: auto;
     box-sizing: border-box;
-    width: 290px;
+    width: min(100%, 290px);
+    margin-block-end: 12px;
     padding: 12px 30px 12px 14px;
     border-radius: var(--radius-sheet);
   }
-  .has-tip :global(.first-note-tip::before) { inset-inline: auto 44px; }
-  .unanchored :global(.first-note-tip::before) { display: none; }
+  .session-scroll :global(.first-note-tip::before) { display: none; }
+  @container (min-width: 500px) {
+    .tip-open header { padding-inline-end: 302px; }
+    .session-scroll :global(.first-note-tip) {
+      position: absolute;
+      inset-block-start: calc(var(--control-height) + 8px);
+      inset-inline-end: 4px;
+      z-index: 1;
+      margin-block-end: 0;
+    }
+    .session-scroll :global(.first-note-tip.anchored::before) { display: block; inset-inline: auto 44px; }
+  }
   .tip { display: flex; gap: 10px; }
   .tip-icon { flex: none; color: var(--theme-info); }
   .tip strong { font-weight: var(--font-weight-headline); }

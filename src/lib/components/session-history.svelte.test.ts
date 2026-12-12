@@ -71,16 +71,50 @@ it('refreshes the list when a progress event names an unknown session', async ()
   unmount(app);
 });
 
-it('shows why a queued note is waiting alongside the writing badge', async () => {
-  api.listSessions.mockResolvedValue([row('Queued', 'awaitingModel')]);
+it('preserves sidebar rows, status details and actions across session transitions', async () => {
+  const item = { ...row('Current'), title: 'A long title for the current recording and its completed session' };
+  const neighbor = row('Neighbor');
+  api.listSessions.mockResolvedValue([item, neighbor]);
+  api.getSession.mockResolvedValue(item);
   const target = document.createElement('div');
   const app = mount(SessionHistory, { target });
-  const button = () => target.querySelector('[data-session-id="Queued"]');
-  await vi.waitFor(() => expect(button()).not.toBeNull());
-  const message = 'Waiting for the summary model download…';
-  api.progress!({ sessionId: 'Queued', state: 'awaitingModel', stepIndex: 0, stepCount: 1, message });
-  await vi.waitFor(() => expect(button()?.textContent).toContain(message));
-  expect(button()?.querySelector('[role="progressbar"][aria-label="Writing note…"]')).not.toBeNull();
+  await vi.waitFor(() => expect(target.querySelectorAll('.session')).toHaveLength(2));
+  const [button, next] = target.querySelectorAll('.session');
+  app.openSession(item.id);
+  await vi.waitFor(() => expect(button.getAttribute('aria-current')).toBe('page'));
+  const status = button.querySelector('.row-status');
+  expect(status?.textContent?.trim()).toBe('');
+  const transitions = [
+    ['recording', 'Recording started', []],
+    ['finalizing', 'Preparing your transcript', ['Stop']],
+    ['summarizing', 'Writing your note', ['Stop', 'Delete']],
+    ['awaitingModel', 'Waiting for the summary model download…', ['Cancel', 'Delete']],
+    ['failed', 'A long error message that cannot fit in a narrow sidebar row', ['Delete']],
+    ['done', 'Note saved', ['Delete']],
+  ] as const;
+  for (const [state, message, actions] of transitions) {
+    api.listSessions.mockResolvedValue([{ ...item, status: state }, neighbor]);
+    api.progress!({ sessionId: item.id, state, stepIndex: 0, stepCount: 1, message });
+    await tick();
+    expect([...target.querySelectorAll('.session')]).toEqual([button, next]);
+    expect(button.querySelector('.row-status')).toBe(status);
+    expect(status?.textContent).toContain(message);
+    expect(button.getAttribute('aria-label')).toContain(message);
+    if (state === 'awaitingModel' || state === 'summarizing') {
+      const ring = status?.querySelector('[role="progressbar"][aria-label="Writing note…"]');
+      expect(button.getAttribute('aria-current')).toBe('page');
+      expect(ring?.getAttribute('aria-valuenow')).toBe('0');
+      api.progress!({ sessionId: item.id, state, stepIndex: 1, stepCount: 2, message });
+      await tick();
+      expect(ring?.getAttribute('aria-valuenow')).toBe('50');
+      expect(ring?.querySelector('circle + circle')?.getAttribute('stroke-dasharray')).toBe('50 100');
+    }
+    button.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await tick();
+    expect([...target.querySelectorAll('[role="menuitem"]')].map((action) => action.textContent)).toEqual(actions);
+    target.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await tick();
+  }
   unmount(app);
 });
 
@@ -376,7 +410,11 @@ it('shows the active recording clock in the sidebar and holds it while paused', 
   const state = { sessionId: 'live', status: 'recording', activeElapsedMs: 61_000 };
   api.recordingState.mockResolvedValue(state);
   const target = document.createElement('div');
-  const app = mount(SessionHistory, { target, props: { recording: true } });
+  const props = $state({ recording: false });
+  const app = mount(SessionHistory, { target, props });
+  const record = target.querySelector('button[aria-label="New Recording"]');
+  expect(record?.hasAttribute('aria-describedby')).toBe(false);
+  props.recording = true;
   await vi.waitFor(() => expect(target.textContent).toContain('Recording · 1:01'));
   expect(target.querySelector('button[aria-label="New Recording"]')?.getAttribute('aria-describedby')).toBe('sidebar-recording-status');
   expect(target.querySelector('#sidebar-recording-status')?.closest('button')).toBeNull();
@@ -387,6 +425,11 @@ it('shows the active recording clock in the sidebar and holds it while paused', 
   api.onSessionLevels.mock.calls[0][0]({ sessionId: 'live', source: 'mic', activeElapsedMs: 80_000 });
   await tick();
   expect(target.textContent).toContain('Recording · 1:11');
+  props.recording = false;
+  await tick();
+  expect(target.querySelector('button[aria-label="New Recording"]')).toBe(record);
+  expect(record?.hasAttribute('aria-describedby')).toBe(false);
+  expect(target.querySelector('#sidebar-recording-status')).toBeNull();
   unmount(app);
 });
 

@@ -98,6 +98,7 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
   const accent = palette === 'scribularV1' && values.accent === 'blue' ? '#057dcd'
     : palette === 'sage' && values.accent === 'green' ? (dark ? '#59a682' : '#467c63')
     : typeof values.accent === 'string' ? accents[values.accent] || systemAccent : values.accent.custom;
+  const onAccent = accentText(accent);
   const tint = values.tint === 'none'
     ? palette === 'scribularV1' && dark ? '#000000' : (dark ? '#1c1c1e' : '#ffffff')
     : tints[values.tint][dark ? 'dark' : 'light'];
@@ -117,7 +118,8 @@ export function resolveAppearance(state: Appearance, systemDark: boolean, system
     selectedBorder: accent,
     separator,
     card: v1 ? '#1a1a1a' : tintSurfaces ? mixTint(3) : dark ? '#2c2c2e' : '#f5f5f7',
-    onAccent: accentText(accent),
+    onAccent,
+    sidebarSelectionFill: `color-mix(in srgb, ${accent} 72%, ${onAccent === '#000' ? '#fff' : '#000'})`,
     info: dark ? '#4da3ff' : '#005ec4',
     background: values.background,
     blur: values.blur, brightness: values.brightness, starsMotion: values.starsMotion,

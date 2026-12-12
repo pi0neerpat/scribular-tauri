@@ -105,7 +105,7 @@ beforeEach(() => {
       case 'get_prompt_list': return buildPrompts();
       case 'get_coach_availability': return readyCoach;
       case 'coach_open': return { id: 'draft', name: '', isAdjustment: false };
-      case 'list_summary_models': return [];
+      case 'list_summary_models': return [{ selected: true, spec: { id: 'summary' } }];
       case 'locked_state':
       case 'current_recording':
       case 'get_recording_state': return null;
@@ -172,7 +172,7 @@ describe('AS6 first-note tip', () => {
     firstNoteId = realNote.id;
     emit('session://progress', { sessionId: realNote.id, state: 'done' });
     await openSession(realNote.id, realNote.summary);
-    await vi.waitFor(() => expect(tip()?.closest('.style-pill')?.querySelector('summary[aria-label^="Note style"]')).toBeTruthy());
+    await vi.waitFor(() => expect(tip()?.closest('.session-page')?.querySelector('summary[aria-label^="Note style"]')).toBeTruthy());
     expect(tip()?.textContent).toContain('Paste a note you like and Scribular learns its layout. You can also switch to another style here.');
     expect(calls('dismiss_first_note_tip')).toHaveLength(0);
 
@@ -367,6 +367,70 @@ describe('AS2 Help and usage-data consent', () => {
 });
 
 describe('AS3 Record model download', () => {
+  it('uses the selected summary model snapshot and live progress across waiting sessions', async () => {
+    completed = true;
+    const model = (downloadedBytes: number, totalBytes: number, state: ModelProgress['state'] = 'downloading'): ModelProgress =>
+      ({ modelId: 'selected-summary', downloadedBytes, totalBytes, state, error: null });
+    snapshot = Promise.resolve([speech('ready', 100), model(25, 100)]);
+    const waiting = (id: string): Session => ({ ...realNote, id, title: id, status: 'awaitingModel', summary: '' });
+    let first = waiting('Waiting one');
+    const second = waiting('Waiting two');
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command, args) => {
+      switch (command) {
+        case 'list_sessions': return [first, second];
+        case 'get_session': return (args as { id?: string })?.id === first.id ? first : second;
+        case 'list_summary_models': return [{ selected: true, spec: { id: 'selected-summary' } }];
+        case 'get_summary_availability': return 'downloading';
+      }
+      return original(command, args);
+    });
+    launch();
+    const open = async (id: string) => {
+      const row = await vi.waitFor(() => {
+        const element = target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]:enabled`);
+        expect(element).not.toBeNull();
+        return element!;
+      });
+      row.click();
+      await vi.waitFor(() => expect(target.querySelector('article h1')?.textContent).toBe(id));
+    };
+    const progress = () => target.querySelector('progress[aria-label="Summary model download"]');
+    const expectPercent = async (percent: number) => {
+      await vi.waitFor(() => expect(progress()?.getAttribute('value')).toBe(String(percent)));
+      expect(progress()?.getAttribute('max')).toBe('100');
+      expect(target.textContent).toContain(`${percent}% downloaded`);
+    };
+
+    await open(first.id);
+    await expectPercent(25);
+    emit('models://progress', model(71, 100));
+    await expectPercent(71);
+    await open(second.id);
+    await expectPercent(71);
+    await open(first.id);
+    emit('models://progress', speech('ready', 88));
+    emit('models://progress', { ...model(65, 100), modelId: 'speaker-model' });
+    await vi.waitFor(() => expect(button('New Recording').disabled).toBe(true));
+    await expectPercent(71);
+
+    for (const update of [model(71, 0), model(71, NaN), model(100, 100, 'verifying'), model(100, 100, 'failed')]) {
+      emit('models://progress', update);
+      await vi.waitFor(() => expect(progress()).toBeNull());
+      expect(target.textContent).toContain('Waiting for the summary model download…');
+      emit('models://progress', model(71, 100));
+      await expectPercent(71);
+    }
+    emit('summary-model://changed', 'replacement-summary');
+    await vi.waitFor(() => expect(progress()).toBeNull());
+    emit('models://progress', { ...model(140, 100), modelId: 'replacement-summary' });
+    await expectPercent(100);
+    first = { ...first, status: 'summarizing' };
+    emit('session://progress', { sessionId: first.id, state: first.status, stepIndex: 1, stepCount: 2 });
+    await vi.waitFor(() => expect(target.textContent).toContain('Writing your note'));
+    expect(progress()).toBeNull();
+  });
+
   it('keeps speech progress ahead of a stale snapshot and lets a summary download run quietly', async () => {
     completed = true;
     let reply!: (status: ModelProgress[]) => void;
@@ -392,7 +456,7 @@ describe('AS3 Record model download', () => {
     emit('models://progress', speech('ready', 100));
     await vi.waitFor(() => expect(start().disabled).toBe(false));
     expect(ring.querySelector('[role="progressbar"]')).toBeNull();
-    expect(button('New Recording').disabled).toBe(true);
+    await vi.waitFor(() => expect(button('New Recording').disabled).toBe(false));
     expect(start().hasAttribute('aria-describedby')).toBe(false);
     expect(dialog()).toBeNull();
   });

@@ -182,5 +182,9 @@
   .color-2 { --speaker-ink: var(--theme-switch-on); }
   .color-3 { --speaker-ink: var(--theme-warning); }
   .color-4 { --speaker-ink: var(--theme-info); }
-  .transcript p { border-inline-start: 3px solid var(--speaker-ink); padding-inline-start: .5rem; white-space: pre-wrap; }
+  .transcript p {
+    border-inline-start: 3px solid var(--speaker-ink);
+    padding-inline: calc(var(--session-content-inset, 8px) - 3px) var(--session-content-inset, 8px);
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
 </style>
