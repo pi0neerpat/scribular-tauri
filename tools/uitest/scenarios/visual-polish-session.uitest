@@ -56,8 +56,8 @@ screenshot "session-note"
 press "Transcript" in "Session"
 expect "seed packets" timeout 60s
 screenshot "session-transcript"
+# summary-panel.test.ts asserts the clipboard contents without waiting on the temporary badge.
 click "Copy Transcript"
-expect "Copied"
 press "Audio" in "Session"
 expect "Timed transcript" timeout 30s
 screenshot "session-audio"
