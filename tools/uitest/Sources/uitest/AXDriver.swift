@@ -30,6 +30,14 @@ final class AXDriver: Driver {
     }
 
     func perform(_ command: Command) throws(DriverError) -> String? {
+        try perform(command, deadline: nil)
+    }
+
+    func perform(_ command: Command, deadline: Date?) throws(DriverError) -> String? {
+        func remaining(_ cap: TimeInterval) -> TimeInterval {
+            min(cap, max(0, deadline?.timeIntervalSinceNow ?? cap))
+        }
+
         switch command {
         case .launch(let keepData):
             let detail = try lifecycle.launch(keepData: keepData, runDir: runDir)
@@ -167,46 +175,52 @@ final class AXDriver: Driver {
             return nil
         case .pickApp(let app):
             if allElements().contains(where: { matches($0, exact: "Choose a call app") }) {
-                return try perform(.pickCallApp(app))
+                return try perform(.pickCallApp(app), deadline: deadline)
             }
             if popupMenuOpen() {
                 _ = try perform(.key(KeyCombo(modifiers: [], key: "escape")))
-                let closed = waitUntil(timeout: 2) { !popupMenuOpen() }
-                Thread.sleep(forTimeInterval: 1)
+                let closed = waitUntil(timeout: remaining(2)) { !popupMenuOpen() }
+                Thread.sleep(forTimeInterval: remaining(1))
                 guard closed && !popupMenuOpen() else { throw .retryable("a menu is still open") }
             }
             if let picker = try appPicker(), (attribute(picker, kAXValueAttribute) as? String) == app { return nil }
+            guard remaining(1) > 0 else { throw .retryable("app selection timed out") }
             _ = try perform(.click(label: "Refresh", index: nil, within: nil))
-            Thread.sleep(forTimeInterval: 2.5)
+            Thread.sleep(forTimeInterval: remaining(2.5))
+            guard remaining(1) > 0 else { throw .retryable("app selection timed out") }
             guard let picker = try appPicker() else { throw .retryable("picker not found") }
             guard let frame = frame(of: picker) else { throw .retryable("picker not visible") }
             try click(at: CGPoint(x: frame.midX, y: frame.midY))
-            guard waitUntil(timeout: 3, { popupMenuOpen() }) else { throw .retryable("picker menu did not open") }
-            Thread.sleep(forTimeInterval: 0.3)
+            guard waitUntil(timeout: remaining(3), { popupMenuOpen() }) else { throw .retryable("picker menu did not open") }
+            Thread.sleep(forTimeInterval: remaining(0.3))
             _ = try perform(.type(app))
-            Thread.sleep(forTimeInterval: 0.3)
+            Thread.sleep(forTimeInterval: remaining(0.3))
             _ = try perform(.key(KeyCombo(modifiers: [], key: "enter")))
-            var closed = waitUntil(timeout: 2) { !popupMenuOpen() }
+            var closed = waitUntil(timeout: remaining(2)) { !popupMenuOpen() }
             if !closed {
                 _ = try perform(.key(KeyCombo(modifiers: [], key: "escape")))
-                closed = waitUntil(timeout: 2) { !popupMenuOpen() }
+                closed = waitUntil(timeout: remaining(2)) { !popupMenuOpen() }
             }
-            Thread.sleep(forTimeInterval: 1)
+            Thread.sleep(forTimeInterval: remaining(1))
             guard closed && !popupMenuOpen() else { throw .retryable("a menu is still open") }
             let value = attribute(picker, kAXValueAttribute) as? String ?? "(unavailable)"
             guard value == app else { throw .retryable("picker shows \"\(value)\"") }
             return nil
         case .pickCallApp(let app):
             let picker = "Choose a call app"
+            guard remaining(1) > 0 else { throw .retryable("app selection timed out") }
             do {
                 return try perform(.click(label: app, index: nil, within: picker))
             } catch .retryable("not found") {
                 let timeout = "Listing app audio sources timed out."
                 let listTimedOut = { self.allElements().contains { self.matches($0, substring: timeout) } }
                 guard listTimedOut() else { throw .retryable("call app \"\(app)\" not found") }
+                guard remaining(1) > 0 else { throw .retryable("app selection timed out") }
                 _ = try perform(.click(label: "Refresh", index: nil, within: picker))
-                // The previous error stays visible until the list request finishes (3s timeout).
-                guard waitUntil(timeout: 4, interval: 0.25, { !listTimedOut() }) else {
+                // Allow one second for the AX update after the 45-second backend deadline.
+                let refreshDeadline = Date().addingTimeInterval(remaining(46))
+                guard waitUntil(timeout: refreshDeadline.timeIntervalSinceNow, interval: 0.25, { !listTimedOut() }),
+                      Date() < refreshDeadline else {
                     throw .retryable("call app \"\(app)\": app list timed out after Refresh")
                 }
                 return try perform(.click(label: app, index: nil, within: picker))

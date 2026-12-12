@@ -1,0 +1,6 @@
+session a26b08fa
+mic 49.4 s, system 49.4 s
+lag ms start/mid/end: 1000 / 1000 / 998 (corr 0.58/0.25/0.33)
+drift: -185.7 ms/min, ratio 0.996905 (unreliable: lag pinned at +-1000 ms search bound)
+mic level far-end-active -38.7 dBFS (397 frames), floor -41.0
+transcript: 9 mic(You), 11 client, 7 You-dup

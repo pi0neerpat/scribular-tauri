@@ -4,8 +4,20 @@
 
 ## Cutting a release
 
+For the 2.0.0 installer, dispatch from the feature branch with publication disabled.
+
 ```sh
-gh workflow run release-mac.yml -f bump=patch -f publish=true -f notes="What changed"
+gh workflow run release-mac.yml --ref feat/release-2-0-0 -f mode=installer-only -f version=2.0.0 -f publish=false
+```
+
+The Actions artifact contains only `Scribular_2.0.0_aarch64.dmg`. The job summary records its SHA-256. After merge and Patrick's approval, dispatch the same mode and version from `main` with `publish=true`. The job verifies the draft asset, tags the prepared source commit, publishes the installer outside the latest updater feed, and checks the public download against the verified checksum.
+
+Before switching the website download, record the successful public URL check and install, launch, and relaunch the DMG on a clean Apple Silicon Mac. Confirm About reports 2.0.0. Use the [versioned DMG URL](https://github.com/pi0neerpat/scribular-tauri-releases/releases/download/v2.0.0/Scribular_2.0.0_aarch64.dmg) for the website.
+
+For updater releases, use the updater mode.
+
+```sh
+gh workflow run release-mac.yml -f mode=updater -f bump=patch -f publish=true -f notes="What changed"
 ```
 
 Use `-f publish=false` for a dry run (builds and verifies, uploads only Actions artifacts). Releases are arm64 only (`darwin-aarch64` in `latest.json`). Releases are CI-only: the host Mac has no Developer ID identity or notary profile, so local builds cannot be notarized.

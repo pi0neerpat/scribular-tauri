@@ -64,6 +64,8 @@ final class AppLifecycle {
                     configuration.environment["SCRIBULAR_SKIP_LICENSE"] = skip
                 }
                 configuration.environment.merge(aecLaunchEnvironment(ProcessInfo.processInfo.environment)) { _, new in new }
+                // Cold icon cache makes AudioCapCLI --list-sources take ~18 s in the VM; debug builds only.
+                configuration.environment["SCRIBULAR_UITEST_SLOW_AUDIO_LIST"] = "1"
                 if unavailableHotkey {
                     configuration.environment["SCRIBULAR_UITEST_UNAVAILABLE_HOTKEY"] = "1"
                 }

@@ -238,3 +238,39 @@ private func step(_ line: Int, _ command: Command, source: String) -> Step {
     #expect(driver.calls == [.pickApp("afplay"), .pickApp("afplay")])
     #expect(sleeps == [2.5])
 }
+
+@Test(arguments: [false, true])
+func appSelectionReceivesOneDeadlineAcrossRetries(_ useCallPicker: Bool) {
+    final class DeadlineDriver: Driver {
+        var deadlines: [Date] = []
+
+        func perform(_ command: Command) throws(DriverError) -> String? { nil }
+
+        func perform(_ command: Command, deadline: Date?) throws(DriverError) -> String? {
+            guard let deadline else {
+                Issue.record("app selection did not receive a deadline")
+                return nil
+            }
+            deadlines.append(deadline)
+            if deadlines.count == 1 { throw .retryable("waiting for app list") }
+            Thread.sleep(forTimeInterval: max(0, deadline.timeIntervalSinceNow) + 0.01)
+            return nil
+        }
+
+        func visibleLabels() -> [String] { [] }
+        func screenshot(to url: URL) throws {}
+    }
+
+    let driver = DeadlineDriver()
+    let started = Date()
+    let command: Command = useCallPicker ? .pickCallApp("afplay") : .pickApp("afplay")
+    let selection = Step(line: 1, source: "select app", command: command, timeout: 0.2)
+    var output: [String] = []
+    #expect(!runSteps([selection], driver: driver,
+                      options: RunOptions(poll: 0, runDir: URL(fileURLWithPath: "/tmp/run"), recordingPath: "no recording"),
+                      out: { output.append($0) }))
+    #expect(driver.deadlines.count == 2)
+    #expect(Set(driver.deadlines).count == 1)
+    #expect(abs((driver.deadlines.first?.timeIntervalSince(started) ?? 0) - 0.2) < 0.1)
+    #expect(output.first?.contains("app selection timed out after 0.2s") == true)
+}

@@ -1,0 +1,41 @@
+waiting for uitest run pid 53334
+waiting for uitest run pid 60008
+waiting for uitest run pid 65889
+WARN host llama-server unreachable at 192.168.64.1:5801; summaries run on the VM CPU (see README "Host llama-server (VM)")
+✓ 3 launch /Users/Shared/scribular-uitest/echo-hw/Scribular.app (built 2026-12-11T04:03:31Z)
+  already trusted: com.app.scribular.tauri/database-key cdhash:fff88acd7e120559e8467fb675089b802d5dc8c5
+  already trusted: com.app.scribular.tauri/license cdhash:fff88acd7e120559e8467fb675089b802d5dc8c5
+✓ 4 expect "Welcome to Scribular"
+✓ 5 key escape
+✓ 6 click "Continue"
+✓ 7 expect "Start recording" timeout 60s
+✓ 8 expect-not "Downloading the speech model" timeout 120s
+✓ 9 expect-not "Verifying the speech model" timeout 120s
+✓ 10 key cmd+,
+✓ 11 press "Recording" in "Settings categories"
+✓ 12 click "Keep audio after the transcript is ready" in "Recording preferences"
+✓ 13 expect "Recordings are removed with the session if you delete it."
+✓ 14 close-window
+✓ 15 expect-not "Recording settings"
+✓ 16 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop /Users/Shared/scribular-uitest/src/src-tauri/tests/fixtures/audio/2-speakers-12s.wav
+✓ 17 press "On a call" in "Recording source"
+✓ 18 press "Choose an app to try recording" in "App audio access"
+✓ 20 press "afplay" in "Choose a call app" timeout 60s
+✓ 21 expect "App: afplay"
+✓ 22 play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a" /Users/Shared/scribular-uitest/src/tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a
+✓ 23 click "Start recording"
+✓ 24 expect "Stop"
+✓ 26 wait 48s
+✓ 28 press-unscoped "Stop"
+✓ 29 expect-not "Microphone level"
+✓ 30 stop-audio
+✓ 31 expect "Ask Coach to change the note" timeout 400s
+✓ 32 press "Transcript" in "Session"
+✓ 33 expect "Client:"
+✓ 34 press "Audio" in "Session"
+✓ 35 expect "Playback position" timeout 30s
+✓ 36 press "Play" in "Audio player"
+✓ 37 expect "Pause"
+✓ 38 quit
+PASS 33/33 steps — recording: no recording
+PASS --expect-aec aligned (/Users/Shared/scribular-uitest/src/runs/2026-12-11-090652-485/app.log)

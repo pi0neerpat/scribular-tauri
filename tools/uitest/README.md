@@ -21,12 +21,13 @@ Failed steps save the existing cropped `fail-<line>.png` plus a full-display `fa
 
 - Before a run, check `pgrep -fl "Scribular.app|codex"`, make sure no unrelated GUI automation covers Scribular, and trust the exact app build with `bash tools/uitest/trust-build.sh /path/to/Scribular.app`.
 - Use `play "fixture.wav" loop` only to make `afplay` available in the App picker. Stop or supersede it with a one-shot `play "fixture.wav"` immediately before each `Start recording` action.
-- Do not assert live transcript phrases while recording. After Stop, assert only phrases stable across Whisper runs (for example, `neighborhood` from `keyboard-pr3-synthetic-speech.m4a`; Whisper writes both "library" and "libraries" after it).
+- Do not assert live transcript phrases while recording. After Stop, assert phrases stable across Whisper runs and spoken after capture attaches, such as `seed packets` in [the 57 s app-audio smoke scenario](scenarios/system-audio-smoke-57s-post-attach.uitest).
 - On a slow VM, allow at least 400 seconds for the summary.
 - Concurrent uitest runs queue on the desktop lock; do not run other GUI automation at the same time.
 
 For current builds, use these scenarios in place of the historical versions:
 
+- `system-audio-smoke-57s.uitest` is the legacy baseline. Use [the post-attach smoke scenario](scenarios/system-audio-smoke-57s-post-attach.uitest) for recordings and routine smoke checks on the VM.
 - `w7a-settings-palette.uitest` targeted the former Appearance mode control. The current scenario checks the disabled Dark radio. [w7a-settings-palette-radio.uitest](scenarios/w7a-settings-palette-radio.uitest)
 - `recording-pr3-as11-variants.uitest` and `recording-pr3-as11-variants-menu.uitest` use the previous session copy. Use the W3 scenarios below for current availability and lapsed-license checks.
 - For the W3 session states, run [the note and rewrite scenario](scenarios/session-w3-note.uitest), [unavailable notes](scenarios/session-w3-unavailable.uitest), [speaker naming](scenarios/session-w3-speakers.uitest), [playback and sample](scenarios/session-w3-audio.uitest), and [themes and lapsed access](scenarios/session-w3-themes.uitest). The W3 audio scenario uses the current tooltip copy and replaces `recording-pr3-as15-playhead.uitest`.
@@ -46,7 +47,7 @@ TAURI_CONFIG='{"bundle":{"macOS":{"frameworks":[]}}}' cargo build --locked --rel
 APPLE_SIGNING_IDENTITY="Scribular Local Dev" npm run tauri -- build --debug --bundles app --config tools/uitest/tauri-debug-overlay.json
 export SCRIBULAR_SKIP_LICENSE=1
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/as11-note-style-default.uitest --app /path/to/Scribular.app
-swift run --package-path tools/uitest uitest tools/uitest/scenarios/system-audio-smoke-57s.uitest --record 04-system-audio-happy-path --app /path/to/Scribular.app
+swift run --package-path tools/uitest uitest tools/uitest/scenarios/system-audio-smoke-57s-post-attach.uitest --record 04-system-audio-happy-path --app /path/to/Scribular.app
 ```
 
 Use `--record <name>` only for a happy path or an issue that cannot be reproduced reliably. The recorder uses libx264's ultrafast preset to keep CPU free for the app (files are larger). Use names like `04-system-audio-happy-path`; recordings are written as `<record-dir>/<name>.mp4` with a matching JSON metadata file. Failed recorded runs use `<name>-FAILED.mp4`. `--record-dir <dir>` overrides `CWF_RECORDINGS_DIR`; otherwise a clone with a sibling `scribular-tauri` checkout writes there, falling back to `./runs/`. Recordings are not committed.
@@ -95,6 +96,7 @@ Summaries on the VM's CPU are slow. A `remote-llm` test build sends summary gene
 When `~/.config/scribular-uitest/isolated.env` exists (and `SCRIBULAR_UITEST_LOCAL=1` is not set), `uitest` transparently dispatches scenarios and `uitest doctor` into a second macOS user's headless virtual-display Aqua session (`gui/<uid>`) without touching the caller's console display, cursor, frontmost app, or clipboard. No `cwf` changes are needed.
 
 - **How it works:** Outer `uitest` acquires the caller's home lock (`~/Library/Caches/scribular-uitest/uitest.lock`), stages the binary, `.app` bundle, `trust-build.sh`, scenario, and referenced fixtures via APFS copy-on-write into `/Users/Shared/scribular-uitest/run-<pid>-<id>/<checkout>/`, cold-boots `gui/<uid>` via `tools/uitest/scripts/boot-aqua-session.py` (RFB `003.889` Type-30 DH over `127.0.0.1:5900`) if not yet running after a reboot, executes inner `uitest` inside `gui/<uid>` (which acquires `uitest`'s home lock and `/Users/Shared/scribular-uitest/uitest.lock`), streams output with paths rewritten back to the caller's workspace, syncs `runs/` and `--record` outputs back chowned to the caller, and deletes the per-run staging directory.
+- **Terminal launch:** the inner driver is started via `open -a Terminal` as `uitest` (a `.command` file under the shared root, output tailed from its `.log`/`.exit` files), so Terminal.app's Accessibility/Screen Recording grants apply; a `uitest` Terminal profile closes the window on clean exit.
 - **Opt out / override:** Set `SCRIBULAR_UITEST_LOCAL=1` to run directly on the caller's console session. Set `SCRIBULAR_UITEST_CONFIG=/path/to/file` to point at an alternate config file.
 - **One-time VM provisioning:**
   1. Create a local admin user (e.g. `uitest`) with Screen Sharing enabled and passwordless `sudo` for the caller (`admin`).
@@ -118,15 +120,15 @@ Clear it with `rm -rf ~/Library/Caches/scribular-uitest` only to free disk space
 
 ### Recording tests
 
-Use a recording only for a happy path or an issue that cannot be reproduced reliably. Record a fixture file through App audio, never the microphone. `system-audio-smoke-57s.uitest` (57 s fixture) is the template:
+Use a recording only for a happy path or an issue that cannot be reproduced reliably. Record a fixture file through App audio, never the microphone. Follow [the 57 s smoke scenario](scenarios/system-audio-smoke-57s-post-attach.uitest).
 
 1. Pass onboarding (`key escape`, `click "Continue"`) and wait for the speech model, then `play "fixture.wav" loop` so `afplay` is playing and appears in the App picker.
 2. On the Record screen, `click "On a call" index 1`, `click "Choose an app to try recording"`, then `pick-call-app "afplay" timeout 60s` and `expect "App: afplay"`.
 3. Run `play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"` (no `loop`) immediately before `Start recording`. Use a clip long enough to transcribe at least 10 words: this 57 s fixture is what the smoke test uses; the 12 s clip can end in "Audio capture insufficient". Capture follows the `afplay` process running at Start, and each loop restart is a new process, so recording a loop captures only the rest of the current pass. Capture attaches a few seconds after Start (app source enumeration), so speech in the first seconds is lost: `neighborhood` from the 57 s clip and "since we last met" from the 12 s clip both go missing on this VM. Scenarios that assert opening words, or need every word of the 12 s clip, play `tools/uitest/fixtures/2-speakers-12s-lead-in.wav` (the 12 s clip after 4 s of silence) instead.
 4. Wait a little longer than the clip, then click `Stop` and run `stop-audio`.
-5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM); it renders only once the summary is saved. `Copy Note` renders earlier, disabled, so it does not prove a summary exists. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions of the fixture (`neighborhood` for the 57 s fixture). Do not assert summary wording, which varies.
+5. Wait for the saved note with `expect "Ask Coach to change the note" timeout 400s` (longer on an 8 GB VM). It renders once the summary is saved. `Copy Note` renders earlier in a disabled state. Then `click "Transcript"` and `expect` a phrase that appeared identically in several transcriptions. The 57 s smoke scenario asserts `seed packets`, which is spoken after capture attaches and survives the clipped opening. Do not assert summary wording, which varies.
 
-`theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 12 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. It is opt-in for debug builds; the normal deadline is 10 seconds.
+`theme-pr3-as9-as12-live-recording.uitest` uses `SCRIBULAR_UITEST_SLOW_AUDIO_LIST=1` to give the real AudioCapCLI 45 seconds to enumerate sources on a slow VM. This also applies when Start checks the chosen source again. uitest sets it for every debug launch; the normal deadline is 10 seconds.
 
 `launch-with-env "SCRIBULAR_UITEST_APP_AUDIO_PERMISSION=denied"` simulates denied app audio access in a debug build. It leaves macOS privacy settings alone and exercises the sheet and app picker in the running app.
 
