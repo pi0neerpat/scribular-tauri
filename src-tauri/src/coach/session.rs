@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 use ts_rs::TS;
 
 use super::{commands, session_style::StyleRule};
@@ -624,7 +624,7 @@ fn append_stopped(chat: &mut SavedChat) {
     chat.append(SessionCoachMessage::coach(text));
 }
 
-fn available(app: &AppHandle) -> Result<(), &'static str> {
+fn available(app: &AppHandle<impl Runtime>) -> Result<(), &'static str> {
     let state = commands::available(app);
     if let Some(message) = state.message {
         return Err(message);
@@ -705,8 +705,8 @@ pub fn session_coach_close(window: WebviewWindow, panel_id: String) -> Result<()
 }
 
 #[tauri::command]
-pub fn session_coach_start(
-    window: WebviewWindow,
+pub fn session_coach_start<R: Runtime>(
+    window: WebviewWindow<R>,
     session_id: String,
     request: String,
     prior_candidate_id: Option<String>,

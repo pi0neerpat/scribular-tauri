@@ -400,6 +400,82 @@ fn session_coach_completion_reports_model_load_failure() {
 }
 
 #[test]
+fn session_coach_start_sends_an_open_ended_question_to_the_model() {
+    use crate::{
+        audio::{AudioCapCli, CpalMicrophone},
+        coach::session::{session_coach_start, SessionCoach},
+        engines::fake::{FakeLoader, FakeSummarizer},
+        jobs::Recorder,
+        license::{api::FakeLicenseApi, Licensing, ManualClock},
+        models::{ModelManager, SummaryAvailability},
+        stt::whisper::WhisperLoader,
+    };
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let (db, store) = TestStore::new();
+    let session = store
+        .create_session(&NewSession {
+            title: "Fixture".into(),
+            input_mode: InputMode::Mic,
+            prompt_id: None,
+            model_id: None,
+        })
+        .unwrap();
+    let transcript = "Client reported trouble falling asleep.";
+    store
+        .update_session(
+            &session.id,
+            &SessionPatch {
+                transcript: Some(transcript.into()),
+                summary: Some("Discussed sleep.".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    store
+        .set_status(&session.id, SessionStatus::Done, None)
+        .unwrap();
+
+    let loader = Arc::new(FakeLoader::new(FakeSummarizer::new(2048)));
+    let events = Arc::new(Silent);
+    let queue = Arc::new(JobQueue::new(store.clone(), loader.clone(), events.clone()));
+    let models = Arc::new(ModelManager::new(db.0.with_extension("models"), vec![]));
+    models.set_summary_availability(SummaryAvailability::Ready);
+    let recorder = Recorder::new(
+        store.clone(),
+        queue.clone(),
+        Arc::new(WhisperLoader::new(models.clone())),
+        events,
+        Arc::new(CpalMicrophone),
+        Arc::new(AudioCapCli::bundled().unwrap()),
+    );
+    let licensing = Licensing::init(
+        store.clone(),
+        Arc::new(MemoryKeyStore::default()),
+        Arc::new(FakeLicenseApi::default()),
+        Arc::new(ManualClock::at(1_800_000_000_000)),
+    );
+    let app = tauri::test::mock_app();
+    assert!(app.manage(store));
+    assert!(app.manage(queue.clone()));
+    assert!(app.manage(models));
+    assert!(app.manage(Arc::new(recorder)));
+    assert!(app.manage(Arc::new(licensing)));
+    assert!(app.manage(Arc::new(SessionCoach::default())));
+    let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+        .build()
+        .unwrap();
+
+    let request = "What did the client say about sleep?";
+    session_coach_start(window, session.id, request.into(), None, "panel".into()).unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
+    assert!(prompt.contains(request));
+    assert!(prompt.contains(transcript));
+}
+
+#[test]
 fn session_coach_job_leaves_saved_session_unchanged() {
     let _log_guard = crate::diag::log::TEST_LOG_LOCK
         .lock()
