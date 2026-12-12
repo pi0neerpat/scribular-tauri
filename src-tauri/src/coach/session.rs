@@ -471,7 +471,10 @@ fn section_body(note: &str, heading: &str) -> Option<Range<usize>> {
 enum SectionEdit {
     Bullets(String),
     Shorten(String),
-    AddQuote(String),
+    AddQuote {
+        heading: String,
+        choices: Vec<(String, String)>,
+    },
 }
 
 impl SectionEdit {
@@ -497,7 +500,7 @@ impl SectionEdit {
                 && super::extract::words(instruction).any(|word| word == "quote")
                 && section_body(draft, heading).is_some()
             {
-                return Some(Self::AddQuote(heading.into()));
+                return Some(Self::AddQuote { heading: heading.into(), choices: Vec::new() });
             }
         }
         let (heading, bullets) = match request.strip_prefix("use bullet points in ") {
@@ -521,7 +524,7 @@ impl SectionEdit {
 
     fn heading(&self) -> &str {
         match self {
-            Self::Bullets(heading) | Self::Shorten(heading) | Self::AddQuote(heading) => heading,
+            Self::Bullets(heading) | Self::Shorten(heading) | Self::AddQuote { heading, .. } => heading,
         }
     }
 }
@@ -558,7 +561,7 @@ fn revise_section(draft: &str, edit: &SectionEdit, output: &str) -> Option<Strin
             return None;
         }
         SectionEdit::Shorten(_) => {}
-        SectionEdit::AddQuote(_) => return None,
+        SectionEdit::AddQuote { .. } => return None,
     }
     Some(format!(
         "{}{replacement}{}",
@@ -581,6 +584,35 @@ fn append_quote(draft: &str, heading: &str, output: &str, transcript: &str) -> O
     }
     let end = section_body(draft, heading)?.end;
     Some(format!("{}\n{output}{}", &draft[..end], &draft[end..]))
+}
+
+fn quote_choices(transcript: &str, draft: &str) -> Vec<(String, String)> {
+    // Keep the full transcript in the prompt. Only add a compact list for short sources.
+    if transcript.len() > 2_000 {
+        return Vec::new();
+    }
+    let mut choices = Vec::new();
+    for line in transcript.lines() {
+        let mut speaker = "";
+        for chunk in line.split_inclusive(['.', '!', '?']) {
+            let mut passage = chunk.trim();
+            if let Some((label, body)) = passage.split_once(": ") {
+                if label.len() <= 36 && label.split_whitespace().count() <= 4 {
+                    speaker = label;
+                    passage = body;
+                }
+            }
+            if passage.split_whitespace().count() >= 3
+                && !passage.contains(['"', '“', '”'])
+                && !super::extract::quotes(draft)
+                    .chain(super::extract::curly_double_quotes(draft))
+                    .any(|quote| quote.contains(passage))
+            {
+                choices.push((speaker.into(), passage.into()));
+            }
+        }
+    }
+    choices
 }
 
 fn shortening_options(draft: &str, body_range: Range<usize>) -> Option<Vec<Range<usize>>> {
@@ -652,9 +684,25 @@ fn resolve_output(
     section_edit: Option<&SectionEdit>,
     shortening: Option<&[Range<usize>]>,
 ) -> Result<(bool, String), &'static str> {
+    let quote_choice = match section_edit {
+        Some(SectionEdit::AddQuote { heading, choices }) if !choices.is_empty() => output
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .map(|number| (heading, choices, number)),
+        _ => None,
+    };
     let revised = if let Some(options) = shortening {
         remove_sentence(draft, options, output)
             .ok_or("Answer with only REMOVE and one of the listed sentence numbers.")?
+    } else if let Some((heading, choices, number)) = quote_choice {
+        if number == 0 {
+            return Ok((false, "I couldn’t find a matching new quote in the transcript.".into()));
+        }
+        number.checked_sub(1)
+            .and_then(|index| choices.get(index))
+            .and_then(|(_, passage)| append_quote(draft, heading, &format!("\"{passage}\""), transcript))
+            .ok_or("Answer with a matching number from the list, or 0 if none matches.")?
     } else {
         let parsed = parse_output(output).ok_or("Use the exact output format, including its end marker.")?;
         if matches!(parsed, ModelOutput::Edit(text) if echoes_chat(draft, text)) {
@@ -667,7 +715,7 @@ fn resolve_output(
         match checked_output(parsed, note, transcript)? {
             ModelOutput::Reply(text) => return Ok((false, text.into())),
             ModelOutput::Edit(text) => match section_edit {
-                Some(SectionEdit::AddQuote(heading)) => append_quote(draft, heading, text, transcript)
+                Some(SectionEdit::AddQuote { heading, .. }) => append_quote(draft, heading, text, transcript)
                     .ok_or("Choose a different exact passage from the transcript and return only that passage in double quotes.")?,
                 Some(edit) => revise_section(draft, edit, text)
                     .ok_or("Make the requested section edit while following the formatting rules.")?,
@@ -820,7 +868,10 @@ pub fn session_coach_start<R: Runtime>(
         let job_id = commands::opaque_id()?;
         let candidate_id = commands::opaque_id()?;
         let draft = prior_note.as_deref().unwrap_or(&session.summary);
-        let section_edit = SectionEdit::from_request(draft, &request);
+        let mut section_edit = SectionEdit::from_request(draft, &request);
+        if let Some(SectionEdit::AddQuote { choices, .. }) = &mut section_edit {
+            *choices = quote_choices(&session.transcript, draft);
+        }
         let shortening = match &section_edit {
             Some(SectionEdit::Shorten(heading)) => {
                 section_body(draft, heading).and_then(|body| shortening_options(draft, body))
@@ -833,10 +884,20 @@ pub fn session_coach_start<R: Runtime>(
                 .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
                 .collect::<Vec<_>>().join("\n");
             format!("\nCurrent request:\n{request}\nWhich sentence is less important to keep when shortening this section? Preserve context needed by the remaining sentences.\n\n{choices}\n\nAnswer with only REMOVE followed by the selected number.")
-        } else if matches!(&section_edit, Some(SectionEdit::AddQuote(_))) {
-            format!(
+        } else if let Some(SectionEdit::AddQuote { choices, .. }) = &section_edit {
+            if choices.is_empty() {
+                format!(
                 "\nCurrent request:\n{request}\n\nFind one new passage in the transcript matching the requested speaker and topic. Ignore quotes already in the note. Return MODE: EDIT followed by only the exact words spoken, inside double quotation marks, then {END_NOTE}. The app inserts the quote into the requested section and leaves all other text intact. If there is no matching passage, use MODE: REPLY, explain briefly, and end with {END_REPLY}."
-            )
+                )
+            } else {
+                let options = choices.iter().enumerate()
+                    .map(|(index, (speaker, text))| {
+                        let label = if speaker.is_empty() { String::new() } else { format!("{speaker}: ") };
+                        format!("{}. {label}{text}", index + 1)
+                    })
+                    .collect::<Vec<_>>().join("\n");
+                format!("\nFind the sentence that best answers the request. Select among the literal transcript lines below.\n\n{options}\n\nCurrent request:\n{request}\n\nRespond with only the number of the matching line, or 0 if none matches.")
+            }
         } else {
             format!(
                 "\nAnswer the current request in one of these two formats.\n\
@@ -1634,7 +1695,7 @@ mod tests {
     fn targeted_quote_appends_a_new_grounded_passage_to_the_requested_section() {
         let note = "Data:\nClient said \"I worked overtime.\"\n\nAssessment:\nClient described worries.\n\nPlan:\nDiscuss boundaries.";
         let transcript = "Client: I worked overtime. I am worried about my job.";
-        let edit = SectionEdit::from_request(
+        let mut edit = SectionEdit::from_request(
             note,
             "Add another direct quote about my job to Assessment. Keep the overtime quote in Data.",
         )
@@ -1644,10 +1705,17 @@ mod tests {
             "Client described worries.",
             "Client described worries.\n\"I am worried about my job.\"",
         );
-        assert_eq!(
-            resolve_output(output, note, note, transcript, Some(&edit), None),
-            Ok((true, expected))
-        );
+        if let SectionEdit::AddQuote { choices, .. } = &mut edit {
+            *choices = quote_choices(transcript, note);
+            assert_eq!(choices, &[("Client".into(), "I am worried about my job.".into())]);
+        }
+        for selection in [output, "1"] {
+            assert_eq!(
+                resolve_output(selection, note, note, transcript, Some(&edit), None),
+                Ok((true, expected.clone()))
+            );
+        }
+        assert!(resolve_output("2", note, note, transcript, Some(&edit), None).is_err());
         for passage in ["I worked overtime.", "I was diagnosed with anxiety."] {
             let output = format!("MODE: EDIT\n\"{passage}\"\n{END_NOTE}");
             assert!(resolve_output(&output, note, note, transcript, Some(&edit), None).is_err());
