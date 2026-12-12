@@ -12,6 +12,7 @@
   import SummaryPanel from './SummaryPanel.svelte';
   import SampleBadge from './SampleBadge.svelte';
   import { accessState, allows } from '../license';
+  import { effectiveAppearance } from '../appearance-store';
   import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Trash } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
 
@@ -251,7 +252,7 @@
 <div class="shell" class:sidebar-hidden={!sidebarVisible} data-tauri-drag-region>
   <aside bind:this={sidebar} aria-label="Sidebar" data-tour="sessions" hidden={!sidebarVisible}>
     <div data-tauri-drag-region></div>
-    <div class="sidebar">
+    <div class="sidebar" style:--sidebar-selected-fill={$effectiveAppearance.sidebarSelectionFill}>
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
         <div class="record-entry" class:selected={view === 'record'}>
@@ -410,6 +411,9 @@
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; gap: 1px; }
   .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }
+  .sidebar :global(button.session[aria-current='page']), .record-entry > :global(button[aria-current='page']) {
+    background: var(--sidebar-selected-fill); border-color: var(--sidebar-selected-fill);
+  }
   .sidebar :global(button.session), nav :global(button) { padding: 5px 9px; border-radius: 8px; }
   nav strong, .row-title strong { font-weight: 500; }
   .styles-icon { display: flex; color: var(--theme-accent); }
@@ -434,7 +438,7 @@
   .sidebar :global([aria-current='page'] .row-details),
   .sidebar :global([aria-current='page'] .row-status),
   .record-entry.selected .recording-status {
-    color: color-mix(in srgb, var(--theme-on-accent) 88%, var(--theme-accent));
+    color: color-mix(in srgb, var(--theme-on-accent) 88%, var(--sidebar-selected-fill));
   }
   .row-title :global(.recover-badge) {
     color: var(--theme-warning);

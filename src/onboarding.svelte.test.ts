@@ -172,7 +172,7 @@ describe('AS6 first-note tip', () => {
     firstNoteId = realNote.id;
     emit('session://progress', { sessionId: realNote.id, state: 'done' });
     await openSession(realNote.id, realNote.summary);
-    await vi.waitFor(() => expect(tip()?.closest('.style-pill')?.querySelector('summary[aria-label^="Note style"]')).toBeTruthy());
+    await vi.waitFor(() => expect(tip()?.closest('.session-page')?.querySelector('summary[aria-label^="Note style"]')).toBeTruthy());
     expect(tip()?.textContent).toContain('Paste a note you like and Scribular learns its layout. You can also switch to another style here.');
     expect(calls('dismiss_first_note_tip')).toHaveLength(0);
 
