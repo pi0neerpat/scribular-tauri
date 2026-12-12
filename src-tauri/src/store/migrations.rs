@@ -19,7 +19,27 @@ const MIGRATIONS: &[Migration] = &[
     v8_style_spec,
     v9_note_redo,
     samples::refresh_legacy_sample,
+    v11_note_style_intro,
 ];
+
+fn v11_note_style_intro(tx: &Transaction) -> Result<()> {
+    let key = settings::NOTE_STYLE_INTRO_COMPLETED;
+    // Session history can still reference a custom style that was deleted.
+    tx.execute_batch(&format!(
+        "INSERT OR IGNORE INTO settings (key, value)
+         SELECT '{key}', '1'
+         WHERE EXISTS (SELECT 1 FROM prompts WHERE is_default = 0)
+            OR EXISTS (SELECT 1 FROM sessions
+                       WHERE prompt_id GLOB 'custom-*'
+                          OR previous_prompt_id GLOB 'custom-*'
+                          OR redo_prompt_id GLOB 'custom-*');
+         CREATE TRIGGER complete_note_style_intro AFTER INSERT ON prompts
+         WHEN NEW.is_default = 0 BEGIN
+             INSERT OR IGNORE INTO settings (key, value) VALUES ('{key}', '1');
+         END;"
+    ))?;
+    Ok(())
+}
 
 fn v9_note_redo(tx: &Transaction) -> Result<()> {
     tx.execute_batch(
@@ -185,6 +205,31 @@ mod tests {
         assert_eq!(text, "style text");
         assert!(shown);
         assert!(json.is_none());
+        assert_eq!(
+            super::settings::select(&conn, super::settings::NOTE_STYLE_INTRO_COMPLETED)
+                .unwrap()
+                .as_deref(),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn v11_counts_a_deleted_custom_style_referenced_by_a_session() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in &super::MIGRATIONS[..10] {
+            migration(&tx).unwrap();
+        }
+        tx.execute(
+            "INSERT INTO sessions (id, title, created_at, input_mode, status, previous_prompt_id)
+             VALUES ('historical', 'Past session', 1, 'mic', 'complete', 'custom-removed')",
+            [],
+        )
+        .unwrap();
+        super::v11_note_style_intro(&tx).unwrap();
+        assert!(super::settings::select(&tx, super::settings::NOTE_STYLE_INTRO_COMPLETED)
+            .unwrap()
+            .is_some());
     }
 
     #[test]

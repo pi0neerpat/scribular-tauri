@@ -1,0 +1,30 @@
+# Note style creation and onboarding AS1–AS3: separate fresh profile for Hide.
+launch
+expect "Welcome to Scribular"
+click "Continue"
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect "Note style invitation"
+expect-not "New Blank Style"
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+expect-within "Use an Example Note" in "Note Style Coach"
+click "Cancel" in "Note Style Coach"
+expect "Note style invitation"
+click "+ New Note Style" in "Note style invitation"
+expect-within "Use an Example Note" in "Note Style Coach"
+click "Cancel" in "Note Style Coach"
+expect "Note style invitation"
+click "File"
+expect-within "+ New Note Style" in "File"
+expect-not-within "New Blank Style" in "File"
+key escape
+click "Hide" in "Note style invitation"
+expect-not "Note style invitation"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect-within "+ New Note Style" in "Note Styles actions"
+expect-not "Note style invitation"
+quit

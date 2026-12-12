@@ -734,14 +734,11 @@ pub struct PromptList {
     pub active_id: Option<String>,
     /// The style the call created, for create and duplicate.
     pub created_id: Option<String>,
+    pub note_style_intro_completed: bool,
 }
 
 pub(crate) fn prompt_list(store: &Store, created_id: Option<String>) -> Result<PromptList, String> {
-    Ok(PromptList {
-        prompts: store.list_prompts().map_err(|e| e.to_string())?,
-        active_id: store.get_active_prompt_id().map_err(|e| e.to_string())?,
-        created_id,
-    })
+    store.prompt_list(created_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -750,18 +747,8 @@ pub fn get_prompt_list(store: State<Arc<Store>>) -> Result<PromptList, String> {
 }
 
 #[tauri::command]
-pub fn create_prompt(
-    store: State<Arc<Store>>,
-    licensing: State<Arc<Licensing>>,
-    name: String,
-    text: String,
-    show_in_style_menu: Option<bool>,
-) -> Result<PromptList, String> {
-    licensing.require_access()?;
-    let p = store
-        .create_prompt_with_visibility(&name, &text, show_in_style_menu.unwrap_or(true))
-        .map_err(|e| e.to_string())?;
-    prompt_list(&store, Some(p.id))
+pub fn dismiss_note_style_intro(store: State<Arc<Store>>) -> Result<(), String> {
+    store.dismiss_note_style_intro().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2135,7 +2122,6 @@ mod tests {
                 "update_session",
                 "undo_summary",
                 "redo_summary",
-                "create_prompt",
                 "duplicate_prompt",
                 "update_prompt",
                 "set_prompt_visibility",

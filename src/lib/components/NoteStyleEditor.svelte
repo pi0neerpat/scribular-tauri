@@ -1,13 +1,10 @@
 <script lang="ts">
   import { Button } from '../ui';
-  import StyleVisibility from './StyleVisibility.svelte';
 
   // Inline editor for one style. Built-ins are read-only.
   let {
     name = $bindable(),
     text = $bindable(),
-    showInStyleMenu = $bindable(),
-    showVisibility = false,
     readonly,
     dirty,
     saving = false,
@@ -17,8 +14,6 @@
   }: {
     name: string;
     text: string;
-    showInStyleMenu: boolean;
-    showVisibility?: boolean;
     readonly: boolean;
     dirty: boolean;
     saving?: boolean;
@@ -31,7 +26,6 @@
 <div class="editor">
   <label>Name <input data-style-name bind:value={name} {readonly} /></label>
   <label>Note Style Text <textarea bind:value={text} {readonly} rows="10"></textarea></label>
-  {#if showVisibility}<div><StyleVisibility checked={showInStyleMenu} disabled={readonly || saving} label="Show in style menu" onChange={(value) => (showInStyleMenu = value)} /> Show in style menu</div>{/if}
   <div class="actions">
     {#if readonly}
       {#if onDuplicate}<Button onclick={(event) => onDuplicate(event.currentTarget)}>Duplicate to edit</Button>{/if}

@@ -139,7 +139,10 @@
     coachOpener = null;
     coachDraftId = null;
     coachOpened = undefined;
-    if (restoreFocus) void tick().then(() => { if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus(); });
+    if (restoreFocus) void tick().then(() => {
+      if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus();
+      else if (view === 'styles') noteStyles?.focusNewStyle();
+    });
   }
 
   function coachCancelled(id: string, interrupted: boolean) {
@@ -242,7 +245,6 @@
         case 'shell-next': history?.moveSession(1); break;
         case 'shell-sidebar': history?.toggleSidebar(); break;
         case 'shell-manage-styles': navigate('styles'); break;
-        case 'shell-blank-style': if (!recording && allows($accessState)) navigate('styles', undefined, () => { void tick().then(() => noteStyles?.newBlank()); }); break;
         case 'shell-new-recording': if (!recording && allows($accessState)) navigate('record'); break;
         case 'shell-delete-all': if (!recording) void history?.confirmDeleteAll(); break;
         case 'shell-delete-session': if (!recording) navigate('history', undefined, () => history?.confirmDeleteSelected()); break;

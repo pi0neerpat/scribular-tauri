@@ -1,5 +1,3 @@
-FICTIONAL SAMPLE NOTE — written for this demo. Not about a real person.
-
 Client Discussed:
 The client reported feeling worn down after a family gathering and described a familiar sense of "not measuring up." The client explored how this story tends to show up most around holidays. The client expressed hope about "taking up a little more space" this year.
 

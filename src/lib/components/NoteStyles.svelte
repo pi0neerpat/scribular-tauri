@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import {
-    createPrompt,
     deletePrompt,
+    dismissNoteStyleIntro,
     duplicatePrompt,
     getPromptList,
     setPromptVisibility,
@@ -17,7 +17,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import StyleVisibility from './StyleVisibility.svelte';
   import LicenseGate from './LicenseGate.svelte';
-  import { Badge, Button, Callout, Card, Doc, LicenseCard, SectionHeader, Sparkles } from '../ui';
+  import { Badge, Button, Callout, Card, Doc, LicenseCard, SectionHeader } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
   import { accessState, allows, deniedReason, PRICING_URL } from '../license';
   import { getCoachContext } from '../coach-context';
@@ -25,10 +25,9 @@
   const coach = getCoachContext();
   const availability = $derived(coach?.availability() ?? null);
 
-  // `openId` of a new style not yet saved.
-  const DRAFT = '';
-
   let list = $state<PromptList | null>(null);
+  let introCompleted = $state<boolean>();
+  let hidingIntro = $state(false);
   let openId = $state<string | null>(null);
   let name = $state('');
   let text = $state('');
@@ -59,7 +58,10 @@
 
   $effect(() => {
     const updated = coach?.styles();
-    if (updated) list = updated;
+    if (updated) {
+      list = updated;
+      if (updated.noteStyleIntroCompleted) introCompleted = true;
+    }
   });
 
   $effect(() => {
@@ -81,12 +83,28 @@
   async function call(fn: () => Promise<PromptList>, broadcast = true): Promise<boolean> {
     try {
       list = await fn();
+      introCompleted ||= list.noteStyleIntroCompleted;
       if (broadcast) coach?.updateStyles(list);
       error = null;
       return true;
     } catch (e) {
       error = String(e);
       return false;
+    }
+  }
+
+  async function hideIntro() {
+    hidingIntro = true;
+    try {
+      await dismissNoteStyleIntro();
+      introCompleted = true;
+      error = null;
+      await tick();
+      focusNewStyle();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      hidingIntro = false;
     }
   }
 
@@ -128,7 +146,9 @@
     heading?.focus();
   }
 
-  export function newBlank() { if (allows($accessState)) guard(() => { edit(DRAFT); void tick().then(() => document.querySelector<HTMLElement>('[data-style-name]')?.focus()); }); }
+  export function focusNewStyle() {
+    (heading?.closest('header')?.querySelector<HTMLElement>('.coach-entry') ?? heading)?.focus();
+  }
 
   let savePromise: Promise<boolean> | null = null;
 
@@ -138,11 +158,6 @@
     saving = true;
     savePromise = (async () => {
       try {
-        if (openId === DRAFT) {
-          if (!(await call(() => createPrompt(name, text, showInStyleMenu)))) return false;
-          edit(list!.createdId);
-          return true;
-        }
         const id = openId!;
         const detaches = !!open?.styleSpec && text !== open.text;
         if (detaches && !(await new Promise<boolean>((resolve) => (detachDecision = resolve)))) return false;
@@ -221,16 +236,17 @@
   }
 </script>
 
+{#snippet newStyle()}
+  {#if coach}
+    <CoachEntry {availability} label="+ New Note Style" variant="primary" onOpen={(opener) => coach.open({}, opener)} />
+  {/if}
+{/snippet}
+
 <section class="styles-page theme-paper">
   <div inert={!!(pending || deleting || detachDecision)}>
     <SectionHeader label="Note Styles" level="h1" bind:heading>
-      {#if list}
-        <div class="actions">
-          <Button data-new-blank-style disabled={!allows($accessState)} onclick={(event) => guard(() => edit(DRAFT), event.currentTarget)}>New Blank Style</Button>
-          {#if coach}
-            <CoachEntry {availability} label="New from Example Note…" variant="primary" icon="plus" onOpen={(opener) => coach.open({}, opener)} />
-          {/if}
-        </div>
+      {#if list && coach}
+        <div role="group" aria-label="Note Styles actions">{@render newStyle()}</div>
       {/if}
     </SectionHeader>
     <p class="intro">Choose a style from the style menu on New Recording. Styles with “Show in style menu” switched on appear in each note’s style menu.</p>
@@ -261,26 +277,16 @@
     {/if}
 
     {#if list}
-      {#if coach && !groups[0][1].length}
-        <aside class="invitation">
-          <span class="sparkle"><Sparkles size={20} /></span>
-          <div>
-            <h3>Make notes that look like yours</h3>
-            <p>Paste a note you already like. Scribular learns its sections, length and voice, then shows you a practice note before anything changes. Everything stays on this Mac.</p>
-            <div class="actions">
-              <CoachEntry {availability} variant="primary" onOpen={(opener) => coach.open({}, opener)} />
-              <CoachEntry {availability} label="Use a Sample Note" onOpen={(opener) => coach.open({ samples: true }, opener)} />
-            </div>
-          </div>
+      {#if coach && introCompleted === false}
+        <aside class="invitation" aria-label="Note style invitation">
+          {@render newStyle()}
+          <Button disabled={hidingIntro} onclick={hideIntro}>Hide</Button>
         </aside>
       {/if}
-      {#if openId === DRAFT}
-        <NoteStyleEditor bind:name bind:text bind:showInStyleMenu showVisibility readonly={!allows($accessState)} {dirty} {saving} onSave={save} />
-      {/if}
-      {#each groups as [heading, prompts] (heading)}
+      {#each groups as [groupName, prompts] (groupName)}
         {#if prompts.length}
           <div class="group-heading">
-            <h3>{heading}</h3>
+            <h3>{groupName}</h3>
             <span>Show in style menu</span>
           </div>
           <Card>
@@ -309,7 +315,6 @@
                     <NoteStyleEditor
                       bind:name
                       bind:text
-                      bind:showInStyleMenu
                       readonly={p.isDefault || !allows($accessState)}
                       {dirty}
                       {saving}
@@ -317,7 +322,7 @@
                       onDuplicate={allows($accessState) ? (opener) => guard(() => duplicate(p.id), opener) : undefined}
                       onDelete={p.isDefault ? undefined : (opener) => guard(() => {
                         dialogOpener = opener.closest('li')?.querySelector<HTMLElement>('button[aria-expanded]') ?? opener;
-                        dialogFallback = opener.closest('section')?.querySelector<HTMLElement>('[data-new-blank-style]:enabled, [data-renew-license]') ?? null;
+                        dialogFallback = heading?.closest('header')?.querySelector<HTMLElement>('.coach-entry') ?? heading ?? null;
                         edit(null);
                         deleting = p;
                       }, opener)}
@@ -392,9 +397,6 @@
   .style-copy p { color: var(--theme-secondary-text); margin: 1px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .style-row + :global(.editor) { margin-top: 8px; }
   .invitation { display: flex; gap: 10px; margin-block: 12px; padding: 14px; background: color-mix(in srgb, var(--theme-info) 10%, var(--theme-surface)); border: 1px solid color-mix(in srgb, var(--theme-info) 20%, var(--theme-surface)); border-radius: var(--radius-card); }
-  .invitation h3 { margin: 0; font-size: var(--font-size-title); }
-  .invitation p { margin: 4px 0 10px; }
-  .sparkle { color: var(--theme-info); }
   .styles-page .veil { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--theme-scrim); }
   .alert-card { display: grid; gap: 7px; width: min(230px, calc(100vw - 54px)); padding: 16px; border-radius: var(--radius-sheet); background: var(--theme-surface); color: var(--theme-text); text-align: center; box-shadow: var(--shadow-sheet); }
   .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-accent); color: var(--theme-on-accent); }

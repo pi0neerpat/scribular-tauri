@@ -1,0 +1,37 @@
+# Supersedes record-w2-as14-coach-dismiss.uitest.
+# AS14. Starting a recording interrupts a Note Style Coach draft. Dismissing the notice keeps recording.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+click "Settings"
+click "Keyboard Shortcuts"
+click "Enable background shortcut" index 1
+expect "Active: ⌃⌥⌘R"
+close-window
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+stop-audio
+click "Note Styles"
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+click "Use an Example Note"
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+key ctrl+option+cmd+r
+expect "Pause" timeout 30s
+# Reset synthetic modifier state before clicking the notice.
+key escape
+expect "The note style coach closed because a recording started."
+click "Dismiss"
+expect-not "The note style coach closed because a recording started."
+expect "Pause"
+click "Stop"
+quit

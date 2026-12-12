@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import narrative from '../../../src-tauri/src/coach/samples/narrative-three-part.md?raw';
+import dap from '../../../src-tauri/src/coach/samples/dap-concise.md?raw';
+import soap from '../../../src-tauri/src/coach/samples/soap-structured.md?raw';
+import cbt from '../../../src-tauri/src/coach/samples/cbt-brief.md?raw';
 import type { CoachTarget } from '../coach-context';
 import type { CoachDraft } from '../types/CoachDraft';
 import type { CoachQuestion } from '../types/CoachQuestion';
@@ -15,6 +19,13 @@ const rpc = vi.hoisted(() => ({
 }));
 vi.mock('../api', () => rpc);
 const { default: NoteStyleCoach } = await import('./NoteStyleCoach.svelte');
+
+const exampleFixtures = [
+  { name: 'Narrative', text: narrative },
+  { name: 'DAP', text: dap },
+  { name: 'SOAP', text: soap },
+  { name: 'Brief CBT', text: cbt },
+];
 
 const original: CoachDraft = {
   id: 'draft', name: 'My note style', isAdjustment: false, acceptedChange: false,
@@ -84,6 +95,35 @@ afterEach(() => {
   target.remove();
 });
 
+it('opens files and selects fictional examples from keyboard-focusable controls', async () => {
+  rpc.coachSamples.mockResolvedValue(exampleFixtures);
+  await start();
+  const file = vi.spyOn(target.querySelector<HTMLInputElement>('input[type=file]')!, 'click');
+  const openFile = button('Open File…');
+  openFile.focus();
+  expect(document.activeElement).toBe(openFile);
+  openFile.click();
+  expect(file).toHaveBeenCalledOnce();
+
+  const picker = button('Use an Example Note');
+  for (const [index, example] of exampleFixtures.entries()) {
+    picker.focus();
+    expect(document.activeElement).toBe(picker);
+    picker.click();
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Fictional sample notes"]')).not.toBeNull());
+    const items = target.querySelectorAll<HTMLButtonElement>('[role=menuitem]');
+    expect(items).toHaveLength(4);
+    expect(document.activeElement).toBe(items[0]);
+    for (let i = 0; i < index; i++) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    }
+    expect(document.activeElement).toBe(items[index]);
+    items[index].click();
+    flushSync();
+    expect(target.querySelector('textarea')?.value).toBe(example.text);
+  }
+});
+
 it('validates intake, asks in order, and only shows formatting results in the conversation', async () => {
   const reply = () => target.querySelector<HTMLInputElement>('input[aria-label="Reply to the coach"]')!;
   let finishReading!: (draft: CoachDraft) => void;
@@ -91,10 +131,16 @@ it('validates intake, asks in order, and only shows formatting results in the co
   rpc.coachAnswer.mockResolvedValue({ kind: 'answer', draft: { ...original, spec }, message: 'I’ll allow up to two exact quotes.' });
   await start();
   expect(button('Build My Style').disabled).toBe(true);
+  expect(target.textContent).not.toMatch(/\d+ characters/);
+  textInput(target.querySelector('textarea')!, 'Too short');
+  button('Build My Style').click();
+  flushSync();
+  expect(target.querySelector('[role=alert]')?.textContent).toContain('at least 100 characters');
   expect(rpc.coachBuild).not.toHaveBeenCalled();
   const example = 'é'.repeat(100);
   textInput(target.querySelector('textarea')!, example);
-  expect(target.textContent).toContain('100 characters');
+  expect(target.textContent).not.toContain('Scribular reads how the note is laid out');
+  expect(button('Build My Style').disabled).toBe(false);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   button('Build My Style').click();
   await vi.waitFor(() => expect(rpc.coachBuild).toHaveBeenCalledWith(example, 'draft'));
@@ -124,7 +170,8 @@ it('validates intake, asks in order, and only shows formatting results in the co
   expect(target.querySelector('[role=log] [role=status]')?.textContent).toContain('Practice note ready');
   expect(target.querySelector('[role=log]')?.textContent).toContain('8 of 9 formatting checks passed');
   const paper = target.querySelector('[aria-label="Practice note"]')!;
-  expect(paper.textContent).toContain('Practice session, not a real client');
+  expect(paper.textContent).not.toContain('Practice session, not a real client');
+  expect(paper.textContent).toContain('The client found a routine.');
   expect(paper.textContent).not.toContain('formatting checks');
   expect(button('Continue').disabled).toBe(false);
 });
@@ -147,7 +194,8 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   rpc.coachOpen.mockResolvedValue({ ...adjusted, note: null });
   rpc.coachInterpret.mockResolvedValue({ kind: 'writing', jobId: 'revision' });
   rpc.coachChoose.mockResolvedValueOnce(adjusted).mockResolvedValueOnce(accepted);
-  rpc.coachSave.mockResolvedValue({ prompts: [], activeId: null, createdId: 'existing' });
+  rpc.coachSave.mockRejectedValueOnce('Couldn’t save the style.');
+  rpc.coachSave.mockResolvedValue({ prompts: [], activeId: null, createdId: 'existing', noteStyleIntroCompleted: true });
   await start({ styleId: 'existing' });
   expect(target.querySelector('[aria-current=step]')?.textContent).toBe('Check and adjust');
   expect(target.querySelector('li.complete')?.textContent?.trim()).toBe('Your example note');
@@ -164,16 +212,14 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   expect(target.querySelector('[role=group][aria-label="Choose one:"]')).not.toBeNull();
   const comparison = (name: string) => target.querySelector<HTMLInputElement>(`input[type=radio][value="${name}"]`)!;
   const practiceText = () => [...target.querySelectorAll('.paper .note > div')].map((line) => line.textContent).join('\n');
-  const status = () => target.querySelector('.practice-status')?.textContent?.trim();
-  const comparisonKey = 'Struck-through text is removed. Nothing changes until you choose in the chat.';
-  expect(status()).toBe(comparisonKey);
+  expect(target.querySelector('.practice-status')).toBeNull();
+  expect(target.textContent).not.toContain('Struck-through text is removed.');
   comparison('Before').click();
   flushSync();
   expect(practiceText()).toBe(before.text);
   comparison('After').click();
   flushSync();
   expect(practiceText()).toBe(after.text);
-  expect(status()).toBe(comparisonKey);
   comparison('Changes').click();
   flushSync();
   expect(edits('del')).toEqual(['found', 'routine.']);
@@ -181,11 +227,11 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   await vi.waitFor(() => expect(practiceText()).toBe(before.text));
   expect(button('Continue').disabled).toBe(true);
   expect(comparison('Changes').matches(':disabled')).toBe(true);
-  expect(status()).toBe('Practice session, not a real client');
   expect(target.querySelector('input[aria-label="Reply to the coach"]')).not.toBeNull();
   button('Make it shorter').click();
   emitNote(adjusted, 'I couldn’t write the practice note. Try again.');
   expect(practiceText()).toBe(before.text);
+  expect(target.textContent).toContain('I couldn’t write the practice note. Try again.');
 
   button('Make it shorter').click();
   emitNote(revision);
@@ -197,9 +243,16 @@ it('keeps the accepted adjustment until Use This and preserves it after a failed
   expect(target.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
   expect(target.textContent).toContain('1 section: Assessment');
   expect(target.textContent).toContain('1–3 sentences in each · About the client in the third person · No quotes');
+  const name = target.querySelector<HTMLInputElement>('label.name input')!;
+  await vi.waitFor(() => expect(document.activeElement).toBe(name));
+  textInput(name, 'Practice DAP');
+  button('Save').click();
+  await vi.waitFor(() => expect(target.querySelector('[role=alert]')?.textContent).toBe('Couldn’t save the style.'));
+  expect(name.value).toBe('Practice DAP');
+  expect(onSaved).not.toHaveBeenCalled();
   button('Save').click();
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(rpc.coachSave).toHaveBeenCalledWith('draft', 'My note style', true);
+  expect(rpc.coachSave).toHaveBeenLastCalledWith('draft', 'Practice DAP', true);
 });
 
 it.each(['', ' \n\t '])('closes intake without asking to discard for %j', async (example) => {

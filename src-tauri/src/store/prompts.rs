@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    settings::{self, ACTIVE_PROMPT_ID},
+    settings::{self, ACTIVE_PROMPT_ID, NOTE_STYLE_INTRO_COMPLETED},
     Result, Store, StoreError,
 };
 
@@ -95,6 +95,15 @@ fn list(c: &Connection) -> Result<Vec<Prompt>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+fn snapshot(c: &Connection, created_id: Option<String>) -> Result<PromptList> {
+    Ok(PromptList {
+        prompts: list(c)?,
+        active_id: settings::select(c, ACTIVE_PROMPT_ID)?,
+        created_id,
+        note_style_intro_completed: settings::select(c, NOTE_STYLE_INTRO_COMPLETED)?.is_some(),
+    })
+}
+
 fn get(c: &Connection, id: &str) -> Result<Option<Prompt>> {
     Ok(c.query_row(
         &format!("SELECT {COLUMNS} FROM prompts WHERE id = ?1"),
@@ -105,6 +114,14 @@ fn get(c: &Connection, id: &str) -> Result<Option<Prompt>> {
 }
 
 impl Store {
+    pub(crate) fn prompt_list(&self, created_id: Option<String>) -> Result<PromptList> {
+        self.with(|c| snapshot(c, created_id))
+    }
+
+    pub(crate) fn dismiss_note_style_intro(&self) -> Result<()> {
+        self.set_setting(NOTE_STYLE_INTRO_COMPLETED, "1")
+    }
+
     /// All prompts in insertion order, so the defaults keep Electron's order.
     pub fn list_prompts(&self) -> Result<Vec<Prompt>> {
         self.with(|c| list(c))
@@ -118,8 +135,7 @@ impl Store {
         self.get_setting(ACTIVE_PROMPT_ID)
     }
 
-    /// A custom style (R3). The editor only calls this on first
-    /// Save, so `text` is checked like an update.
+    /// A custom style with the same text validation as an edit.
     pub fn create_prompt(&self, name: &str, text: &str) -> Result<Prompt> {
         self.create_prompt_with_visibility(name, text, true)
     }
@@ -312,7 +328,7 @@ impl Store {
                 tx.execute("UPDATE prompts SET text = ?2 WHERE id = ?1 AND is_default = 0", params![original.id, text])?;
                 None
             };
-            let result = PromptList { prompts: list(&tx)?, active_id: settings::select(&tx, ACTIVE_PROMPT_ID)?, created_id };
+            let result = snapshot(&tx, created_id)?;
             tx.commit()?;
             Ok(Some(result))
         })
@@ -619,6 +635,46 @@ mod tests {
             .save_session_coach_style(&builtin, &rules, accepted_snapshot(&session))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn note_style_intro_completes_only_when_hide_or_creation_commits() {
+        let mut c = Connection::open_in_memory().unwrap();
+        super::super::migrations::migrate(&mut c).unwrap();
+        let store = Store {
+            conn: std::sync::Mutex::new(c),
+        };
+        let completed = || store.prompt_list(None).unwrap().note_style_intro_completed;
+        assert!(!completed());
+        let builtin = store.get_active_prompt_id().unwrap().unwrap();
+        store.set_active_prompt(&builtin).unwrap();
+        assert!(!completed());
+
+        let spec = crate::coach::test_style();
+        store
+            .with(|c| {
+                c.execute_batch(
+                    "CREATE TRIGGER reject_activation BEFORE INSERT ON settings
+                 WHEN NEW.key = 'active_prompt_id' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(store.save_coach_style(None, "New style", &spec, true).is_err());
+        assert!(!completed());
+        assert!(store.list_prompts().unwrap().iter().all(|p| p.is_default));
+        store
+            .with(|c| Ok(c.execute_batch("DROP TRIGGER reject_activation")?))
+            .unwrap();
+
+        let id = store.save_coach_style(None, "New style", &spec, true).unwrap();
+        assert!(completed());
+        store.delete_prompt(&id).unwrap();
+        assert!(completed());
+
+        store.delete_setting(NOTE_STYLE_INTRO_COMPLETED).unwrap();
+        store.dismiss_note_style_intro().unwrap();
+        assert!(completed());
     }
 
     #[test]
