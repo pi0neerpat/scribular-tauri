@@ -7,14 +7,15 @@ click "Continue"
 expect "Start recording" timeout 60s
 expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
-click "Settings"
+key cmd+,
 click "Keyboard Shortcuts"
 click "Enable background shortcut" index 1
 expect "Active: ⌃⌥⌘R"
-close-window
+key cmd+w
+expect-not "Scribular Settings"
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 click "On a call" index 1
-click "Choose an app to try recording"
+press "Choose an app to try recording" in "App audio access"
 pick-call-app "afplay" timeout 60s
 expect "App: afplay"
 stop-audio
