@@ -505,6 +505,11 @@ mod tests {
             vec!["Session Focus", "Interventions", "Homework"],
         ];
         for (sample, headings) in SAMPLES.iter().zip(layouts) {
+            assert_eq!(
+                sample.text.lines().next().unwrap(),
+                format!("{}:", headings[0])
+            );
+            assert!(!sample.text.contains("FICTIONAL SAMPLE NOTE"));
             let (spec, questions) = extract(sample.text).unwrap();
             assert_eq!(
                 spec.sections

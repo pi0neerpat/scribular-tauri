@@ -1,0 +1,39 @@
+# Note style creation and onboarding AS1: saving and deleting a first custom style.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 300s
+expect-not "Verifying the speech model" timeout 120s
+expect "Click to record" timeout 60s
+click "Note Styles"
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+click "Use an Example Note"
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+click "Skip, use your best guess"
+expect "Should Plan appear only when discussed?"
+click "Only when discussed"
+expect "Practice note ready" timeout 300s
+click "Continue"
+expect "Use it for my next sessions"
+paste-verified "Onboarding DAP" in "Note Style Coach"
+press "Save" in "Note Style Coach"
+expect "Made with the coach"
+expect "Onboarding DAP"
+expect-not "Note style invitation"
+click "Edit Onboarding DAP"
+press-unscoped "Delete"
+press "Delete" in "Delete style"
+expect-not "Onboarding DAP"
+expect-not "Note style invitation"
+quit
+wait-for-app-exit timeout 15s
+launch --keep-data
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect-within "+ New Note Style" in "Note Styles actions"
+expect-not "Note style invitation"
+quit

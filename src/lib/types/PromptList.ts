@@ -9,4 +9,4 @@ export type PromptList = { prompts: Array<Prompt>, activeId: string | null,
 /**
  * The style the call created, for create and duplicate.
  */
-createdId: string | null, };
+createdId: string | null, noteStyleIntroCompleted: boolean, };

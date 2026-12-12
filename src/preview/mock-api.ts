@@ -243,6 +243,7 @@ export async function copyText(_text: string): Promise<void> {}
 
 export async function listPrompts(): Promise<Prompt[]> { return structuredClone(promptList.prompts); }
 export async function getPromptList(): Promise<PromptList> { return structuredClone(promptList); }
+export async function dismissNoteStyleIntro(): Promise<void> { promptList.noteStyleIntroCompleted = true; }
 export async function createPrompt(name: string, text: string, showInStyleMenu = true): Promise<PromptList> {
   const created: Prompt = {
     id: `custom-${nextPromptSeq++}`,
@@ -253,7 +254,7 @@ export async function createPrompt(name: string, text: string, showInStyleMenu =
     showInStyleMenu,
     styleSpec: null,
   };
-  promptList = { ...promptList, prompts: [...promptList.prompts, created], createdId: null };
+  promptList = { ...promptList, prompts: [...promptList.prompts, created], createdId: null, noteStyleIntroCompleted: true };
   return { ...structuredClone(promptList), createdId: created.id };
 }
 export async function duplicatePrompt(id: string): Promise<PromptList> {
@@ -267,7 +268,7 @@ export async function duplicatePrompt(id: string): Promise<PromptList> {
     showInStyleMenu: true,
     styleSpec: null,
   };
-  promptList = { ...promptList, prompts: [...promptList.prompts, copy], createdId: null };
+  promptList = { ...promptList, prompts: [...promptList.prompts, copy], createdId: null, noteStyleIntroCompleted: true };
   return { ...structuredClone(promptList), createdId: copy.id };
 }
 export async function updatePrompt(
@@ -425,7 +426,7 @@ export async function sessionCoachStyleSave(previewId: string): Promise<PromptLi
     showInStyleMenu: true,
   };
   clearAcceptedStyleEdit();
-  promptList = { activeId: created.id, createdId: null, prompts: [...promptList.prompts, created] };
+  promptList = { activeId: created.id, createdId: null, prompts: [...promptList.prompts, created], noteStyleIntroCompleted: true };
   return { ...structuredClone(promptList), createdId: created.id };
 }
 export async function sessionCoachStyleDiscard(acceptedEditId: string): Promise<void> {

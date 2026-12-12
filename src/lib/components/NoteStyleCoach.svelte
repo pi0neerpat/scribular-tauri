@@ -27,7 +27,7 @@
   let ready = $state(false);
   let example = $state('');
   let samples = $state<CoachSample[] | null>(null);
-  let showSamples = $state(untrack(() => !!target.samples));
+  let showSamples = $state(false);
   let loadingFile = $state(false);
   let name = $state('');
   let useNext = $state(true);
@@ -70,7 +70,6 @@
   let stepTitle = $state<HTMLHeadingElement>();
   let fileInput = $state<HTMLInputElement>();
   let nameInput = $state<HTMLInputElement>();
-  let characterCount = $derived([...example].length);
   const saveForm = $props.id();
 
   // The event can arrive before the launch request resolves, especially with a fake engine.
@@ -110,7 +109,6 @@
     } else {
       await tick();
       if (!confirmStop) pasteArea?.focus();
-      if (showSamples) void loadSamples();
     }
   }
 
@@ -367,10 +365,10 @@
           <textarea bind:this={pasteArea} bind:value={example} aria-label="Example note" disabled={!ready || loadingFile} placeholder="Paste an example note…"></textarea>
           <div class="input-actions">
             <input type="file" hidden bind:this={fileInput} accept=".txt,.md" disabled={!ready || loadingFile} onchange={(event) => void loadFile(event.currentTarget)} />
-            <Button class="intake-button" disabled={!ready || loadingFile} onclick={() => fileInput?.click()}><Doc size={14} /> Open File…</Button>
+            <Button class="intake-button open-file" disabled={!ready || loadingFile} onclick={() => fileInput?.click()}><Doc size={16} /> Open File…</Button>
             <div class="sample-action">
               <Button class="intake-button" aria-haspopup="menu" aria-expanded={showSamples && !!samples} disabled={!ready || loadingFile}
-                onclick={() => showSamples ? (showSamples = false) : void loadSamples()}>Use a Sample Note <ChevronDown size={14} /></Button>
+                onclick={() => showSamples ? (showSamples = false) : void loadSamples()}>Use an Example Note <ChevronDown size={14} /></Button>
               <Popover open={showSamples && !!samples} class="sample-menu">
                 <Menu label="Fictional sample notes" items={(samples ?? []).map((sample) => ({
                   label: sample.name,
@@ -378,14 +376,7 @@
                 }))} onDismiss={() => (showSamples = false)} />
               </Popover>
             </div>
-            <span class="count">{characterCount.toLocaleString()} {characterCount === 1 ? 'character' : 'characters'}</span>
           </div>
-          <p class="privacy">
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-              <path d="M5 7V5a3 3 0 1 1 6 0v2M8 9v3"/><rect x="3.5" y="6.5" width="9" height="7" rx="1"/>
-            </svg>
-            Scribular reads how the note is laid out: its headings, length and voice. Names and details in it aren’t kept or used in your notes. Everything stays on this Mac.
-          </p>
         </div>
       {:else if step === 2}
         <h2 class:sr-only={!target.styleId} class="adjust-title" bind:this={stepTitle} tabindex="-1">
@@ -454,9 +445,6 @@
                   <strong>Your practice note will appear here {work === 'writing' || target.styleId ? 'when it’s written' : 'after a few questions'}</strong>
                 </div>
               {/if}
-            </div>
-            <div class="practice-status">
-              {proposal ? 'Struck-through text is removed. Nothing changes until you choose in the chat.' : 'Practice session, not a real client'}
             </div>
           </section>
         </div>
@@ -530,18 +518,19 @@
   .steps .complete span { color: var(--theme-switch-thumb); background: var(--theme-switch-on); }
   h2 { margin: 0 0 3px; font-size: var(--font-size-page-title); }
   .intake, .save { box-sizing: border-box; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 24px; }
+  .intake { padding-top: 28px; }
   .intake textarea, .name input { box-sizing: border-box; border: 1px solid var(--theme-separator); background: var(--theme-card); border-radius: var(--radius-card); color: var(--theme-text); }
-  .intake textarea { min-height: 90px; flex: 1; resize: none; font-size: calc(var(--font-size-body) + 2px); padding: 14px 16px; }
+  .intake textarea { flex: 0 0 clamp(90px, 38vh, 220px); resize: none; font-size: calc(var(--font-size-body) + 2px); padding: 14px 16px; }
   .intake p, .save p { margin: 0; }
-  .intake p, .save > div:first-child p, .save small, .adjust-hint, .count { color: var(--theme-secondary-text); }
+  .intake p, .save > div:first-child p, .save small, .adjust-hint { color: var(--theme-secondary-text); }
   .input-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sample-action { position: relative; }
   .sample-action :global(.sample-menu) { inset-block: auto calc(100% + 8px); }
   .sample-action :global(.sample-menu::before) { top: auto; bottom: -5px; rotate: 225deg; }
   .intake :global(.intake-button) { display: inline-flex; align-items: center; gap: 4px; }
-  .count { margin-inline-start: auto; font-size: var(--font-size-caption); }
-  .privacy, .adjust-hint { display: flex; align-items: start; gap: 6px; }
-  .privacy :global(svg), .adjust-hint :global(svg) { flex: none; }
+  .intake :global(.open-file) { min-height: calc(var(--control-height) + 10px); padding-inline: 14px; font-size: var(--font-size-body); }
+  .adjust-hint { display: flex; align-items: start; gap: 6px; }
+  .adjust-hint :global(svg) { flex: none; }
   .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
   .adjust-title:focus { outline: none; }
   .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; color: var(--theme-text); }
@@ -567,10 +556,9 @@
   .skeleton i:nth-child(1), .skeleton i:nth-child(4) { width: 34%; }
   .skeleton i:nth-child(3), .skeleton i:nth-child(6) { width: 60%; }
   .skeleton i:nth-child(4) { margin-top: 4px; }
-  .practice-status { flex: 0 0 3.5em; box-sizing: border-box; padding: 6px 2px 0; overflow: auto; border-top: 1px solid var(--theme-separator); color: var(--theme-secondary-text); }
   .save { margin-inline: auto; width: min(100%, 480px); }
-  .name { display: grid; gap: 4px; }
-  .name input { padding: 7px 9px; background: var(--theme-surface); }
+  .name { display: grid; gap: 6px; padding-block: 10px; }
+  .name input { padding: 12px; font-size: calc(var(--font-size-body) + 2px); background: var(--theme-surface); }
   .use-next { display: flex; align-items: center; gap: 5px; }
   .save small { margin-inline-start: 1.55rem; }
   .style-summary { padding: 10px 12px; border-radius: var(--radius-card); background: var(--theme-card); }

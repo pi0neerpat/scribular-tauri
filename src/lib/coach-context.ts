@@ -4,7 +4,6 @@ import type { PromptList } from './types/PromptList';
 
 export interface CoachTarget {
   styleId?: string;
-  samples?: boolean;
 }
 
 export interface CoachContext {

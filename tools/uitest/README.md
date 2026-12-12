@@ -32,6 +32,7 @@ For current builds, use these scenarios in place of the historical versions:
 - `recording-pr3-as11-variants.uitest` and `recording-pr3-as11-variants-menu.uitest` use the previous session copy. Use the W3 scenarios below for current availability and lapsed-license checks.
 - For the W3 session states, run [the note and rewrite scenario](scenarios/session-w3-note.uitest), [unavailable notes](scenarios/session-w3-unavailable.uitest), [speaker naming](scenarios/session-w3-speakers.uitest), [playback and sample](scenarios/session-w3-audio.uitest), and [themes and lapsed access](scenarios/session-w3-themes.uitest). The W3 audio scenario uses the current tooltip copy and replaces `recording-pr3-as15-playhead.uitest`.
 - For the W6 Session Coach composer, run [the on-device conversation scenario](scenarios/session-coach-w6.uitest) and [the unavailable Coach scenario](scenarios/session-coach-w6-unavailable.uitest). The older `session-coach-pr3-*` input steps target the former textarea.
+- For Note Styles, run [default style selection](scenarios/w5a-as11-note-style-default.uitest), [Coach quick flow](scenarios/w5a-note-style-coach.uitest), [Coach comparison and adjustment](scenarios/w5b-note-style-coach.uitest), and [Coach keyboard intake and named save](scenarios/note-styles-polish-coach.uitest).
 
 ## Build and run
 
@@ -63,8 +64,7 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
-For the redesigned Note Styles and coach screens, use `w5a-as11-note-style-default.uitest`, `w5a-as13-dirty-close-cancel.uitest`, and `w5a-note-style-coach.uitest`.
-Use `w5a-as2-unavailable.uitest` to check unsupported summaries, model load failure, and lapsed-license access on those screens.
+Use `note-style-invitation.uitest` for the creation actions and persistent Hide. The `note-styles-polish-*.uitest` scenarios cover all four example notes, save and deletion, dirty close, availability, Coach comparison and saving, themes, and recording interruption.
 
 ### Sonora AEC acceptance
 
@@ -168,6 +168,7 @@ When several elements have the same label, an unindexed `click` can use the sole
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-read-only-text "Label"` | Require static text under the exact accessible label and fail if a text input has that label. |
 | `expect-in-window-bounds "label" [timeout 5s]` | Wait until the exact accessible element fits entirely inside its window. |
+| `expect-in-window-bounds "Save" button [timeout 5s]` | Check a button's bounds when it shares its label with another element. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
 | `wait-for-app-exit [timeout 15s]` | After `quit`, wait for macOS to remove Scribular from its running-app list before touching fixture files. |

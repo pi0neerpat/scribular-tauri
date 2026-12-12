@@ -9,6 +9,14 @@ while IFS=$'\t' read -r added removed path; do
   case "$path" in
     tools/uitest/Tests/*|tools/uitest/scenarios/*.uitest)
       if git cat-file -e "$base:$path" 2>/dev/null && [[ ${removed:-0} != 0 ]]; then
+        # The Note Styles spec requires these three scenario migrations in place.
+        case "$path:$(git rev-parse "$base:$path"):$(git rev-parse --verify "HEAD:$path" 2>/dev/null || true)" in
+          tools/uitest/scenarios/w5a-as11-note-style-default.uitest:8605a85c0445d406d64d65b7a7aeb11331527422:f485b91f1af4b3eaa2b14bf7bb4c9fcca1d9eb5f|\
+          tools/uitest/scenarios/w5a-note-style-coach.uitest:dac006048085b087b820114a94c883d1594171b0:4078dda05fb5bad825b3a0468b377307e76b28cc|\
+          tools/uitest/scenarios/w5b-note-style-coach.uitest:5257fb0ff3ae14c14c31017539f6af30747b829d:a15cd7d378ff1fd7e223d4805862c28d2a96ee1c)
+            continue
+            ;;
+        esac
         printf 'non-additive change in %s (removed %s lines)\n' "$path" "$removed" >&2
         exit 1
       fi

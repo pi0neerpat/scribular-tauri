@@ -237,9 +237,7 @@ export function getPromptList(): Promise<PromptList> {
   return invoke<PromptList>('get_prompt_list');
 }
 
-export function createPrompt(name: string, text: string, showInStyleMenu?: boolean): Promise<PromptList> {
-  return invoke<PromptList>('create_prompt', { name, text, showInStyleMenu });
-}
+export const dismissNoteStyleIntro = () => invoke<void>('dismiss_note_style_intro');
 
 export function duplicatePrompt(id: string): Promise<PromptList> {
   return invoke<PromptList>('duplicate_prompt', { id });

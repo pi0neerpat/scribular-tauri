@@ -1,0 +1,57 @@
+# Supersedes w5a-as11-note-style-default.uitest.
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+# wait for the first-run section to go (speech model re-downloads each run) so it cannot shift the layout mid-click
+expect-not "Getting Scribular ready" timeout 300s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+# Note styles moved from Settings to the main window's Note Styles view.
+click "Note Styles"
+expect "Note styles"
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+click "Use an Example Note"
+click "DAP"
+click "Build My Style"
+expect "Should each section have 2 sentences"
+click "Skip, use your best guess"
+expect "Should Plan appear only when discussed?"
+click "Only when discussed"
+expect "Practice note ready" timeout 300s
+click "Continue"
+# Keep the prior default until the style is selected in Record.
+click "Use it for my next sessions"
+press "Save" in "Note Style Coach"
+click "Edit My note style"
+click "My note style" in "Note style editor"
+paste-verified "UITest Recap" in "Note style editor"
+press "Save" in "Note style editor"
+expect "Show UITest Recap in style menu"
+click "New Recording"
+# "Make default" became the record view's Note style menu: the chosen style is the one used for new recordings.
+click "Therapy (DORA)" in "Record"
+wait 1s
+type "UITest"
+wait 1s
+key enter
+expect "UITest Recap"
+# Loop keeps afplay available while selecting the app, then supersede with a fresh one-shot fixture before Start.
+play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
+click "On a call" index 1
+press "Choose an app to try recording" in "App audio access"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+press "Start recording" in-window "Scribular"
+expect "Stop"
+wait 60s
+press "Stop" in-window "Scribular"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+expect "· UITest Recap"
+# The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.
+press "Transcript" in "Session"
+expect "neighborhood" timeout 60s
+quit

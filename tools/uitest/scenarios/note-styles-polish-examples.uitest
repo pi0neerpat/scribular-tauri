@@ -1,0 +1,24 @@
+# Note Style Coach polish AS2: all bundled examples still open with their original headings.
+launch
+expect "Welcome to Scribular"
+click "Continue"
+expect "Start recording" timeout 120s
+click "Note Styles"
+click "+ New Note Style" in "Note Styles actions" timeout 300s
+click "Use an Example Note"
+click "Narrative"
+expect-within "Therapist Contribution:" in "Note Style Coach"
+expect-not-within "FICTIONAL SAMPLE NOTE" in "Note Style Coach"
+click "Use an Example Note"
+click "DAP"
+expect-within "Data:" in "Note Style Coach"
+expect-not-within "FICTIONAL SAMPLE NOTE" in "Note Style Coach"
+click "Use an Example Note"
+click "SOAP"
+expect-within "Subjective:" in "Note Style Coach"
+expect-not-within "FICTIONAL SAMPLE NOTE" in "Note Style Coach"
+click "Use an Example Note"
+click "Brief CBT"
+expect-within "Interventions:" in "Note Style Coach"
+expect-not-within "FICTIONAL SAMPLE NOTE" in "Note Style Coach"
+quit

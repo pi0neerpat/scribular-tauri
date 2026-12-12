@@ -1,5 +1,3 @@
-FICTIONAL SAMPLE NOTE — written for this demo. Not about a real person.
-
 Subjective:
 The client reported low motivation since returning from medical leave. The client stated, "I keep waiting to feel ready." The client described skipping lunch with coworkers twice this week.
 
