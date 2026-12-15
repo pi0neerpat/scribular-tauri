@@ -1,2 +1,4 @@
 # macOS codesign CDHash identifying the app build in the hardware test log.
 4cd9138b214219837891e03397add1eac5fabecd:plans/evidence/2026-12-10-echo-hw/aec-on-official.log:generic-api-key:6
+# macOS codesign CDHash in the visual-polish UI test log.
+ac657633765ef133bf4b25baa1557b5e19bd84e1:plans/evidence/2026-12-11-visual-polish/scenario.log:generic-api-key:7
