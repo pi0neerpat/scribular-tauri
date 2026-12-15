@@ -16,6 +16,7 @@ click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
 expect-within "overtime" in "Coach conversation" timeout 400s
+expect-not "Candidate note"
 screenshot "sc-14"
 
 click "Ask Coach to change the note" in "Session Coach"
@@ -67,6 +68,7 @@ expect "Search sessions" timeout 120s
 key cmd+option+down
 expect "Restore chat history" timeout 120s
 expect-not "What was making work stressful"
+screenshot "sc-restore-button"
 click "Restore chat history" in "Session Coach"
 expect-within "overtime" in "Coach conversation"
 expect-within "Shorten Plan" in "Coach conversation"
@@ -81,6 +83,7 @@ click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What was making work stressful for the client?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach" timeout 90s
 expect-within "overtime" in "Coach conversation" timeout 400s
+expect-not "Candidate note"
 expect-not "Restore chat history"
 expect-not-within "Shorten Plan" in "Coach conversation"
 quit

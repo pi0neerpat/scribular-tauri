@@ -489,9 +489,9 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
     assert!(prompt.ends_with(request));
     assert!(prompt.contains(transcript));
-    assert!(prompt.contains("answer briefly from the transcript and note"));
-    assert!(prompt.contains("MODE: REPLY\nThe transcript does not mention sleep.\n<<END_OF_REPLY>>"));
-    assert!(prompt.contains("MODE: EDIT\nThe client said they slept well.\n<<END_OF_NOTE>>"));
+    assert!(prompt.contains("For a question about the session or an unsupported edit"));
+    assert!(prompt.contains("MODE: EDIT\nData:\nClient reported sleeping well.\n\nPlan:\nContinue current routine.\n<<END_OF_NOTE>>"));
+    assert!(prompt.contains("MODE: REPLY\nThe client said they slept well, and the transcript does not mention medication.\n<<END_OF_REPLY>>"));
 }
 
 #[test]

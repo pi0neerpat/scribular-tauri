@@ -374,7 +374,7 @@ enum ModelOutput<'a> {
 }
 
 const NOTE_OR_REPLY_GRAMMAR: &str = r#"
-root ::= "MODE: EDIT\n" body "\n<<END_OF_NOTE>>" | "MODE: REPLY\n" body "\n<<END_OF_REPLY>>"
+root ::= "MODE: REPLY\n" body "\n<<END_OF_REPLY>>" | "MODE: EDIT\n" body "\n<<END_OF_NOTE>>"
 body ::= [\t\n\r -\U0010FFFF]+
 "#;
 
@@ -981,10 +981,10 @@ pub fn session_coach_start<R: Runtime>(
             )
         } else {
             format!(
-                "\nFor a question or an unsupported edit, answer briefly from the transcript and note. If asked to add a diagnosis absent from the sources, explain that the sources do not establish it. Use plain prose unless a direct quote is requested.\n\
-                 For a supported edit, return the complete revised note. For tone or clarity, rewrite the relevant sentences in new words while keeping their meaning. For whole-note requests, revise each section. Keep headings, unrelated text, pending edits and existing quotes outside the requested change. Copy any new quotes verbatim from the transcript. When reformatting prose into bullets, keep the sentences and order.\n\n\
-                 Example reply format for a different session:\nMODE: REPLY\nThe transcript does not mention sleep.\n{END_REPLY}\n\n\
-                 Example edit format for a different session:\nMODE: EDIT\nThe client said they slept well.\n{END_NOTE}\n\n\
+                "\nFor a question about the session or an unsupported edit, answer briefly in chat using MODE: REPLY. If asked to add a diagnosis absent from the sources, explain that the sources do not establish it. Use plain prose unless a direct quote is requested.\n\
+                 For a supported edit, return the complete revised note using MODE: EDIT. For tone or clarity, rewrite the relevant sentences in new words while keeping their meaning. For whole-note requests, revise each section. Keep headings, unrelated text, pending edits and existing quotes outside the requested change. Copy any new quotes verbatim from the transcript. When reformatting prose into bullets, keep the sentences and order.\n\n\
+                 Example edit format for a different session:\nMODE: EDIT\nData:\nClient reported sleeping well.\n\nPlan:\nContinue current routine.\n{END_NOTE}\n\n\
+                 Example reply format for a different session:\nMODE: REPLY\nThe client said they slept well, and the transcript does not mention medication.\n{END_REPLY}\n\n\
                  Current request:\n{request}"
             )
         };
