@@ -1,0 +1,68 @@
+# Verify Coach on an actual recording of fictional speech, including a pending edit.
+requires on-device-llm
+launch-with-env "SCRIBULAR_UITEST_MUTE_MIC=1"
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 60s
+expect-not "Downloading the speech model" timeout 120s
+expect-not "Verifying the speech model" timeout 120s
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a" loop
+click "On a call" index 1
+click "Choose an app to try recording"
+pick-call-app "afplay" timeout 60s
+expect "App: afplay"
+play "tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a"
+click "Start recording"
+wait 60s
+click "Stop"
+stop-audio
+expect "Ask Coach to change the note" timeout 400s
+expect "Copy Note"
+click "Dismiss tip"
+expect-not "Want notes that look like yours?"
+expect-not "Audio capture insufficient" timeout 10s
+click "Transcript"
+expect "seed packets" timeout 60s
+expect-not "You:"
+screenshot "recorded-transcript"
+click "Note" in "Session"
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "What kind of packets were mentioned?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-within "seed" in "Coach conversation" timeout 400s
+expect-not "Candidate note"
+screenshot "recorded-answer"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Could you add a section called Materials and mention those packets there?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+expect-within "Materials" in "Candidate note"
+expect-within "seed" in "Candidate note"
+screenshot "recorded-materials"
+
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Why did you include those?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-within "Thinking…" in "Coach conversation" timeout 10s
+expect-not-within "Thinking…" in "Coach conversation" timeout 400s
+expect "Scroll to top of session"
+expect-not "Earlier proposal"
+expect-not-within "Try again." in "Coach conversation"
+dump-fictional-text in "Coach conversation"
+screenshot "recorded-followup"
+click "Use This" in "Candidate note"
+expect "Updated this session note."
+wait 500ms
+click "Scroll to top of session"
+wait 1s
+screenshot "recorded-top"
+press "Clear chat" in "Session Coach"
+expect-not "Clear chat"
+expect-not "Earlier proposal"
+expect "Materials"
+expect "Changed with the Coach"
+screenshot "recorded-cleared"
+quit

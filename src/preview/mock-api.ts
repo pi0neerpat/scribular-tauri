@@ -378,6 +378,7 @@ export async function sessionCoachChat(sessionId: string): Promise<SessionCoachC
   };
 }
 export async function sessionCoachPrefill(_sessionId: string, _panelId: string) {}
+export async function sessionCoachClear(sessionId: string, _panelId: string) { clearAcceptedStyleEditFor(sessionId); }
 export async function sessionCoachClose(_panelId: string) {}
 export async function sessionCoachKeep(_sessionId: string, _candidateId: string) {}
 export async function sessionCoachStop(_jobId: string): Promise<void> {}

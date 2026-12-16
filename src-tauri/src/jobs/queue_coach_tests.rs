@@ -307,6 +307,7 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
             "User: recent question.\nCoach: recent reply.\n".into(),
         ],
         draft: None,
+        edit_source: None,
         suffix: "\nCurrent request: follow up.".into(),
         grammar: None,
         validate: Box::new(|_, _| Ok(())),
@@ -317,7 +318,15 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
     assert!(generation.prompt.contains("recent reply"));
     assert!(!generation.prompt.contains("old turn"));
     prompt.draft = Some("oversized draft ".repeat(400));
-    assert_eq!(generation, prompt.budget(model.as_ref(), "").unwrap());
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+    prompt.draft = None;
+    prompt.edit_source = Some("word ".repeat(600));
+    prompt.prefix = "short session".into();
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+    prompt.edit_source = Some("word ".repeat(400));
+    assert_eq!(prompt.budget(model.as_ref(), "").unwrap().max_tokens, 912);
+    prompt.edit_source = None;
+    prompt.prefix = "fact ".repeat(555);
     prompt.prefix.push_str(&"more source ".repeat(70));
     assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
 }
@@ -410,7 +419,7 @@ fn session_coach_completion_reports_model_load_failure() {
 fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     use crate::{
         audio::Format,
-        coach::session::{session_coach_start, SessionCoach},
+        coach::session::{session_coach_clear, session_coach_start, SessionCoach},
         engines::fake::{
             FakeLoader, FakeMicrophone, FakeSource, FakeSummarizer, FakeSystemAudio,
             FakeTranscriber, FakeTranscriberLoader,
@@ -472,7 +481,7 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
         Arc::new(ManualClock::at(1_800_000_000_000)),
     );
     let app = tauri::test::mock_app();
-    assert!(app.manage(store));
+    assert!(app.manage(store.clone()));
     assert!(app.manage(queue.clone()));
     assert!(app.manage(models));
     assert!(app.manage(Arc::new(recorder)));
@@ -483,15 +492,38 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
         .unwrap();
 
     let request = "What did the client say about sleep?";
-    session_coach_start(window, session.id, request.into(), None, "panel".into()).unwrap();
+    session_coach_start(window.clone(), session.id.clone(), request.into(), None, "panel".into()).unwrap();
     assert!(queue.wait_idle(WAIT));
     let calls = loader.summarizer.calls();
     let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
     assert!(prompt.ends_with(request));
     assert!(prompt.contains(transcript));
-    assert!(prompt.contains("For a question about the session or an unsupported edit"));
-    assert!(prompt.contains("MODE: EDIT\nData:\nClient reported sleeping well.\n\nPlan:\nContinue current routine.\n<<END_OF_NOTE>>"));
-    assert!(prompt.contains("MODE: REPLY\nThe client said they slept well, and the transcript does not mention medication.\n<<END_OF_REPLY>>"));
+    assert!(prompt.contains("MODE: REPLY"));
+    assert!(!prompt.contains("MODE: EDIT"));
+
+    let sample_id = store.restore_samples().unwrap();
+    let sample = store.get_session(&sample_id).unwrap().unwrap();
+    assert!(sample.is_sample && sample.prompt_id.is_none());
+    let request = "Why was the client stressed?";
+    session_coach_start(window.clone(), sample_id.clone(), request.into(), None, "sample".into()).unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls.iter().find(|call| call[0].prompt.ends_with(request)).unwrap()[0].prompt;
+    assert!(prompt.contains(&sample.transcript));
+    assert!(prompt.contains(&sample.summary));
+    assert!(!prompt.contains("MODE: EDIT"));
+    assert!(store.coach_chat(&sample_id).unwrap().is_some());
+    session_coach_clear(window.clone(), sample_id.clone(), "sample".into()).unwrap();
+    assert!(store.coach_chat(&sample_id).unwrap().is_none());
+    assert_eq!(store.get_session(&sample_id).unwrap().unwrap(), sample);
+    assert!(store.coach_chat(&session.id).unwrap().is_some());
+    let edit = "Could you make it warmer and add a strengths section?";
+    session_coach_start(window, sample_id, edit.into(), None, "fresh".into()).unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls.iter().find(|call| call[0].prompt.ends_with(edit)).unwrap()[0].prompt;
+    assert!(prompt.contains("MODE: EDIT"));
+    assert!(!prompt.contains(request));
 }
 
 #[test]

@@ -584,7 +584,7 @@ impl Store {
         })
     }
 
-    pub(crate) fn save_coach_chat(&self, id: &str, chat: &str) -> Result<()> {
+    pub(crate) fn save_coach_chat(&self, id: &str, chat: Option<&str>) -> Result<()> {
         let changed = self.with(|c| Ok(c.execute(
             "UPDATE sessions SET coach_chat = ?2 WHERE id = ?1 AND status = 'done' AND summary <> ''",
             params![id, chat],

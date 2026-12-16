@@ -180,12 +180,19 @@ where
     T: SizedSample,
     f32: FromSample<T>,
 {
+    // Keep the capture clock running without mixing room speech into app-audio fixtures.
+    #[cfg(debug_assertions)]
+    let mute = std::env::var("SCRIBULAR_UITEST_MUTE_MIC").as_deref() == Ok("1");
     let mut buf = Vec::new();
     device.build_input_stream::<T, _, _>(
         config,
         move |data: &[T], _| {
             buf.clear();
             buf.extend(data.iter().map(|&s| s.to_sample::<f32>()));
+            #[cfg(debug_assertions)]
+            if mute {
+                buf.fill(0.0);
+            }
             sink.push(&buf);
         },
         move |e| {

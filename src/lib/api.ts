@@ -301,6 +301,7 @@ export async function sessionCoachStart(
 }
 export const sessionCoachChat = (sessionId: string) => invoke<SessionCoachChat | null>('session_coach_chat', { sessionId });
 export const sessionCoachPrefill = (sessionId: string, panelId: string) => invoke<void>('session_coach_prefill', { sessionId, panelId });
+export const sessionCoachClear = (sessionId: string, panelId: string) => invoke<void>('session_coach_clear', { sessionId, panelId });
 export const sessionCoachClose = (panelId: string) => invoke<void>('session_coach_close', { panelId });
 export const sessionCoachKeep = (sessionId: string, candidateId: string) => invoke<void>('session_coach_keep', { sessionId, candidateId });
 export const sessionCoachStop = (jobId: string) => invoke<void>('session_coach_stop', { jobId });

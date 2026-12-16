@@ -125,7 +125,7 @@ mod tests {
     fn deleting_the_note_or_session_removes_its_saved_coach_chat() {
         let store = store();
         let id = store.restore_samples().unwrap();
-        store.save_coach_chat(&id, "local chat").unwrap();
+        store.save_coach_chat(&id, Some("local chat")).unwrap();
         assert_eq!(
             store.coach_chat(&id).unwrap().as_deref(),
             Some("local chat")
@@ -143,10 +143,10 @@ mod tests {
         assert!(store.coach_chat(&id).unwrap().is_none());
 
         let id = store.restore_samples().unwrap();
-        store.save_coach_chat(&id, "another local chat").unwrap();
+        store.save_coach_chat(&id, Some("another local chat")).unwrap();
         assert!(store.delete_session(&id).unwrap());
         assert!(store.coach_chat(&id).unwrap().is_none());
-        assert!(store.save_coach_chat(&id, "late reply").is_err());
+        assert!(store.save_coach_chat(&id, Some("late reply")).is_err());
     }
 
     fn upgrade_from_v9(store: &Store) {

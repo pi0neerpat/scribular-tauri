@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import {
-    retrySummaryModel, sessionCoachAccept, sessionCoachChat, sessionCoachClose, sessionCoachKeep,
+    retrySummaryModel, sessionCoachAccept, sessionCoachChat, sessionCoachClear, sessionCoachClose, sessionCoachKeep,
     sessionCoachPrefill, sessionCoachStart, sessionCoachStop, sessionCoachStyleDiscard,
   } from '../api';
   import type { CoachAvailability } from '../types/CoachAvailability';
@@ -9,13 +9,14 @@
   import type { SessionCoachChat } from '../types/SessionCoachChat';
   import type { SessionCoachMessage } from '../types/SessionCoachMessage';
   import type { SessionCoachProposal } from '../types/SessionCoachProposal';
-  import { Button, ChatBubble, ChatComposer, DiffView, ReplyChips, SegmentedControl } from '../ui';
+  import { Button, ChatBubble, ChatComposer, DiffView, IconButton, ReplyChips, SegmentedControl } from '../ui';
 
-  let { session, availability, onUpdate, beforeAccept, beforeSend, styleOffer, styleOfferPrompt, children, visible = true }: {
+  let { session, availability, onUpdate, onClear, beforeAccept, beforeSend, styleOffer, styleOfferPrompt, children, visible = true }: {
     session: Session;
     availability: CoachAvailability | null;
     beforeAccept?: () => Promise<boolean>;
     beforeSend?: () => Promise<boolean>;
+    onClear?: () => void;
     onUpdate?: (session: Session, acceptedEditId: string) => void;
     styleOffer?: Snippet;
     styleOfferPrompt?: Snippet<[string]>;
@@ -31,13 +32,23 @@
   let proposalViews = $state<Record<string, string>>({});
   let chatLoading: Promise<void> | undefined;
   let panelId = '';
+  let chatGeneration = $state(0);
   let prefillReady: Promise<void> | undefined;
-  let candidate = $state<{ id: string; note: string; base: string; messageIndex: number } | null>(null);
+  let candidate = $state<{ id: string; base: string } | null>(null);
   let job = $state<string | null>(null);
   let pending = $state(false);
   let stopping = $state(false);
   let accepting = $state(false);
   let chatEnd = $state<HTMLDivElement>();
+  const userMessageCount = $derived(messages.filter(({ side, text }) =>
+    side === 'person' && text !== 'Use This' && text !== 'Keep the Old One').length);
+  const showTop = $derived(userMessageCount >= 3 && messages.some((message) => message.proposal));
+
+  function scrollToTop() {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    chatEnd?.closest('.session-scroll')?.scrollTo({ top: 0, behavior: reduced ? 'instant' : 'smooth' });
+  }
+
   const tabs = ['Changes', 'Before', 'After'].map((label) => ({ value: label, label }));
   function noteHeadings(...notes: string[]) {
     return [...new Set(notes.flatMap((note) => {
@@ -80,9 +91,8 @@
     }
     history = [];
     messages = chat.messages;
-    const messageIndex = messages.findIndex((message) => message.proposal?.id === chat.candidateId);
-    const proposal = messages[messageIndex]?.proposal;
-    candidate = proposal && proposal.base === session.summary ? { ...proposal, messageIndex } : null;
+    const proposal = messages.find((message) => message.proposal?.id === chat.candidateId)?.proposal;
+    candidate = proposal && proposal.base === session.summary ? proposal : null;
     expiresAt = chat.expiresAt;
   }
 
@@ -119,7 +129,7 @@
     const summary = savedSummary;
     const transcript = savedTranscript;
     if (!summary || transcript == null) return;
-    const current = crypto.randomUUID();
+    const current = `${chatGeneration}-${crypto.randomUUID()}`;
     panelId = current;
     const prefill = sessionCoachPrefill(id, current).catch(() => {});
     prefillReady = prefill;
@@ -143,11 +153,19 @@
     expiresAt = Date.now() + chatLifetime;
   }
 
+  async function revealEnd() {
+    await tick();
+    chatEnd?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function selectView(id: string, value: string) {
+    proposalViews[id] = value;
+    // A taller diff can push the last proposal’s actions behind the composer.
+    if (!restoring && messages.at(-1)?.proposal?.id === id) void revealEnd();
+  }
+
   $effect(() => {
-    if ((messages.length || restoring) && chatEnd) {
-      const end = chatEnd;
-      void tick().then(() => end.scrollIntoView?.({ block: 'nearest' }));
-    }
+    if ((messages.length || restoring) && chatEnd) void revealEnd();
   });
 
   $effect(() => {
@@ -192,7 +210,7 @@
             side: 'coach', text: "Here's the change. Use it, or keep the old one?",
             proposal: { id: result.outcome.candidateId, note: result.outcome.note, base, section: '', accepted: false },
           });
-          candidate = { id: result.outcome.candidateId, note: result.outcome.note, base, messageIndex: messages.length - 1 };
+          candidate = { id: result.outcome.candidateId, base };
         } else reply(result.outcome.message);
       }, (stopped) => {
         if (current !== sequence || stopped.sessionId !== session.id || (job && job !== stopped.jobId)) return;
@@ -232,6 +250,25 @@
       reply(String(error));
     } finally {
       stopping = false;
+    }
+  }
+
+  async function clearChat() {
+    if (pending || stopping || accepting || restoring) return;
+    accepting = true;
+    const current = ++sequence;
+    try {
+      await sessionCoachClear(sessionId, panelId);
+      if (current !== sequence) return;
+      installChat(null);
+      chatGeneration++;
+      input = '';
+      proposalViews = {};
+      onClear?.();
+    } catch (error) {
+      if (current === sequence) reply(String(error));
+    } finally {
+      accepting = false;
     }
   }
 
@@ -294,17 +331,12 @@
 
 {#snippet turn(message: (typeof messages)[number], activeId?: string)}
   <ChatBubble side={message.side}>{message.text}{#if message.acceptedEditId && !restoring}{@render styleOfferPrompt?.(message.acceptedEditId)}{/if}</ChatBubble>
-  {#if message.proposal && message.proposal.id !== activeId}
-    <section class="candidate" aria-label="Earlier proposal">
+  {#if message.proposal}
+    {@const active = message.proposal.id === activeId}
+    <section class="candidate" aria-label={active ? 'Candidate note' : 'Earlier proposal'}>
       {@render comparison(message.proposal)}
-      {@render proposalActions(true)}
+      {@render proposalActions(!active || pending || stopping || accepting)}
     </section>
-  {/if}
-{/snippet}
-
-{#snippet preparing()}
-  {#if pending}
-    <ChatBubble>Thinking…</ChatBubble>
   {/if}
 {/snippet}
 
@@ -312,7 +344,7 @@
   {@const tab = proposalViews[proposal.id] ?? 'Changes'}
   <div class="proposal">
     <SegmentedControl label="Compare notes" options={tabs}
-      bind:value={() => tab, (value) => proposalViews[proposal.id] = value} fullWidth />
+      bind:value={() => tab, (value) => selectView(proposal.id, value)} fullWidth />
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The full note scrolls independently.) -->
     <div class="comparison" role="region" aria-label="Note comparison" tabindex="0">
       <DiffView before={tab === 'Changes' ? proposal.base : undefined}
@@ -328,27 +360,15 @@
 
 {#snippet conversation()}
   <div class="conversation">
+    {#if !restoring && messages.length}
+      <div><Button variant="link" disabled={pending || stopping || accepting} onclick={clearChat}>Clear chat</Button></div>
+    {/if}
     <div class="messages" role="log" aria-label="Coach conversation">
-      {#if restoring}
-        {#each history as message}
-          {@render turn(message)}
-        {/each}
-      {:else}
-        {#each candidate ? messages.slice(0, candidate.messageIndex + 1) : messages as message}
-          {@render turn(message, candidate?.id)}
-        {/each}
-        {#if candidate}
-          <section class="candidate" aria-label="Candidate note">
-            {@render comparison(candidate)}
-            {#each messages.slice(candidate.messageIndex + 1) as message}
-              {@render turn(message)}
-            {/each}
-            {@render preparing()}
-            {@render proposalActions(pending || stopping || accepting)}
-          </section>
-        {:else}
-          {@render preparing()}
-        {/if}
+      {#each restoring ? history : messages as message}
+        {@render turn(message, restoring ? undefined : candidate?.id)}
+      {/each}
+      {#if pending}
+        <ChatBubble><span role="status" class="thinking">Thinking…</span></ChatBubble>
       {/if}
     </div>
     {#if !restoring}{@render styleOffer?.()}{/if}
@@ -362,6 +382,9 @@
   {#if visible}
     <div class="coach-slot">
       {#if blocked}<span id={reasonId} hidden>{reason}</span>{/if}
+      {#if !restoring && showTop}
+        <IconButton aria-label="Scroll to top of session" onclick={scrollToTop}>↑</IconButton>
+      {/if}
       <ChatComposer bind:value={input} label="Ask Coach to change the note"
         placeholder={restoring ? 'Chat history is read-only' : blocked && !pending ? reason : 'Ask about this session or change the note…'}
         describedBy={blocked && !pending ? reasonId : undefined} hideValue={blocked && !pending}
@@ -386,6 +409,11 @@
   .coach-slot :global(form) { flex: 1; min-width: 0; }
   .coach-slot > :global(button) { flex: none; }
   .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
+  .thinking::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-inline-end: 6px; vertical-align: middle; }
+  @media (prefers-reduced-motion: no-preference) {
+    .thinking::before { animation: pulse 1.5s ease-in-out infinite alternate; }
+  }
+  @keyframes pulse { from { opacity: .25; } to { opacity: .9; } }
   /* The design's 16px gap between the last reply buttons and the composer line, scrolled to the end, is this 4px
      plus the 12px bottom padding of the scroll area (SummaryPanel's .session-scroll); .chat-end cancels its flex gap. */
   .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 8px 4px; }

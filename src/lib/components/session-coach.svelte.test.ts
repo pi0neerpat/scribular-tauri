@@ -7,6 +7,7 @@ import type { CoachAvailability } from '../types/CoachAvailability';
 const api = vi.hoisted(() => ({
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn().mockResolvedValue(undefined),
   sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
+  sessionCoachClear: vi.fn().mockResolvedValue(undefined),
   sessionCoachChat: vi.fn().mockResolvedValue(null),
   sessionCoachPrefill: vi.fn().mockResolvedValue(undefined),
   sessionCoachClose: vi.fn().mockResolvedValue(undefined),
@@ -246,9 +247,12 @@ it('shows moved and repeated lines in their actual order', async () => {
   ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="Before"]')!.dispatchEvent(new Event('change'));
   flushSync();
   expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'B', 'A']);
+  const end = ui.target.querySelector<HTMLElement>('.chat-end')!;
+  end.scrollIntoView = vi.fn();
   ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="After"]')!.dispatchEvent(new Event('change'));
   flushSync();
   expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'A', 'B']);
+  await vi.waitFor(() => expect(end.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' }));
   unmount(ui.app);
 });
 
@@ -311,6 +315,7 @@ it('restores read-only history and starts a fresh conversation after closing it'
     ui.button('Restore chat history').click();
     flushSync();
     expect(input.disabled).toBe(true);
+    expect(ui.button('Clear chat')).toBeUndefined();
     expect(ui.button('Use This').disabled).toBe(true);
     expect(ui.button('Keep the Old One').disabled).toBe(true);
     expect(ui.target.querySelector('[aria-label="Earlier proposal"] .comparison')?.textContent).toContain('Old revision');
@@ -349,6 +354,47 @@ it('shows the full note in Changes and highlights only the edited text', async (
     expect(changes.textContent).toContain('Review the sleep diary.');
     expect(changes.querySelector('ins')?.textContent).toBe('rested.');
     expect(changes.querySelector('del')?.textContent).toBe('tired.');
+  } finally {
+    await unmount(ui.app);
+  }
+});
+
+it('anchors decisions to the preview, scrolls after three requests, and clears the thread', async () => {
+  const callbacks: ((result: unknown) => void)[] = [];
+  api.sessionCoachStart.mockImplementation(async (_id, _request, result) => {
+    callbacks.push(result);
+    return { jobId: 'job', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  ui.target.className = 'session-scroll';
+  ui.target.scrollTo = vi.fn();
+  const top = () => ui.button('Scroll to top of session');
+  try {
+    for (const [index, request] of ['Shorten Plan', 'Why?', 'What else?'].entries()) {
+      ui.send(request);
+      await vi.waitFor(() => expect(callbacks).toHaveLength(index + 1));
+      expect(ui.target.querySelector('[role="status"]')?.textContent).toContain('Thinking…');
+      expect(ui.button('Clear chat').disabled).toBe(true);
+      callbacks[index]({ jobId: 'job', sessionId: 'one', outcome: index === 0
+        ? { kind: 'candidate', candidateId: 'a', note: 'A new note' }
+        : { kind: 'reply', message: 'A later reply.' } });
+      flushSync();
+      if (index < 2) expect(top()).toBeUndefined();
+    }
+    const preview = ui.target.querySelector('[aria-label="Candidate note"]')!;
+    expect(preview.textContent).not.toContain('A later reply.');
+    expect(ui.button('Use This', preview)).toBeDefined();
+    expect(ui.button('Keep the Old One', preview)).toBeDefined();
+    top().click();
+    expect(ui.target.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    ui.button('Clear chat').click();
+    await vi.waitFor(() => expect(ui.button('Clear chat')).toBeUndefined());
+    expect(api.sessionCoachClear).toHaveBeenCalledWith('one', expect.any(String));
+    expect(ui.target.querySelector('[role="log"]')?.textContent?.trim()).toBe('');
+    expect(top()).toBeUndefined();
+    ui.send('New question');
+    await vi.waitFor(() => expect(callbacks).toHaveLength(4));
+    expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
   } finally {
     await unmount(ui.app);
   }

@@ -216,6 +216,7 @@ pub fn run() {
             coach::commands::coach_save,
             coach::commands::coach_cancel,
             coach::session::session_coach_chat,
+            coach::session::session_coach_clear,
             coach::session::session_coach_prefill,
             coach::session::session_coach_close,
             coach::session::session_coach_keep,

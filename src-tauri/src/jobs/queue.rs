@@ -92,6 +92,7 @@ pub(crate) struct SessionCoachPrompt {
     pub prefix: String,
     pub turns: Vec<String>,
     pub draft: Option<String>,
+    pub edit_source: Option<String>,
     pub suffix: String,
     pub grammar: Option<&'static str>,
     pub validate: Box<dyn Fn(&str, bool) -> Result<(), &'static str> + Send>,
@@ -103,21 +104,16 @@ impl SessionCoachPrompt {
         model: &dyn Summarizer,
         retry: &str,
     ) -> Result<Generation, &'static str> {
-        let mut prompt = format!("{}{}{}", self.prefix, self.suffix, retry);
+        // A complete replacement needs room for the current note and the requested additions.
+        let max_tokens = match &self.edit_source {
+            Some(note) => COACH_OUTPUT_TOKENS + model.count_tokens(note).map_err(|_| COACH_FAILED)?,
+            None => COACH_OUTPUT_TOKENS,
+        };
+        let draft = self.draft.as_deref().unwrap_or_default();
+        let mut prompt = format!("{}{draft}{}{retry}", self.prefix, self.suffix);
         let minimum = model.prompt_tokens(&prompt).map_err(|_| COACH_FAILED)?;
-        if minimum + COACH_OUTPUT_TOKENS > model.context_tokens() {
+        if minimum + max_tokens > model.context_tokens() {
             return Err(COACH_LONG);
-        }
-        let mut draft = self.draft.as_deref().unwrap_or_default();
-        if !draft.is_empty() {
-            let with_draft = format!("{}{draft}{}{retry}", self.prefix, self.suffix);
-            if model.prompt_tokens(&with_draft).map_err(|_| COACH_FAILED)? + COACH_OUTPUT_TOKENS
-                <= model.context_tokens()
-            {
-                prompt = with_draft;
-            } else {
-                draft = "";
-            }
         }
         let mut context = String::new();
         for turn in self.turns.iter().rev() {
@@ -125,7 +121,7 @@ impl SessionCoachPrompt {
                 "{}\n\n<earlier_chat>\n{turn}{context}</earlier_chat>\n{draft}{}{}",
                 self.prefix, self.suffix, retry
             );
-            if model.prompt_tokens(&with_turn).map_err(|_| COACH_FAILED)? + COACH_OUTPUT_TOKENS
+            if model.prompt_tokens(&with_turn).map_err(|_| COACH_FAILED)? + max_tokens
                 > model.context_tokens()
             {
                 break;
@@ -135,7 +131,7 @@ impl SessionCoachPrompt {
         }
         Ok(Generation {
             prompt,
-            max_tokens: COACH_OUTPUT_TOKENS,
+            max_tokens,
         })
     }
 }
@@ -148,6 +144,7 @@ impl From<&str> for SessionCoachPrompt {
             prefix: String::new(),
             turns: Vec::new(),
             draft: None,
+            edit_source: None,
             suffix: prompt.into(),
             grammar: None,
             validate: Box::new(|_, _| Ok(())),
