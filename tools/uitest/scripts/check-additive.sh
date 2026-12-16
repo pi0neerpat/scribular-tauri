@@ -9,6 +9,19 @@ while IFS=$'\t' read -r added removed path; do
   case "$path" in
     tools/uitest/Tests/*|tools/uitest/scenarios/*.uitest)
       if git cat-file -e "$base:$path" 2>/dev/null && [[ ${removed:-0} != 0 ]]; then
+        # The VM host is now a supported Coach engine. Only the old remote refusal may go.
+        if [[ $path == tools/uitest/Tests/UITestCoreTests/RequirementTests.swift && $removed == 4 ]]; then
+          removed_lines=$(git diff --unified=0 "$base...HEAD" -- "$path" | sed -n '/^--- /d; /^-/p')
+          if [[ $removed_lines == "$(cat <<'EOF'
+-@Test func onDeviceLLMSkipsWhenUitestSendsARemoteURL() throws {
+-    let line = try #require(skipLine([.onDeviceLLM], context: RequirementContext(appPath: debugApp, llmURL: HostLLM.url)))
+-    #expect(line == "SKIPPED requires on-device-llm: Session Coach refuses a remote LLM and uitest would pass SCRIBULAR_LLM_URL=\(HostLLM.url); rerun with SCRIBULAR_LLM_URL= to force on-device")
+-    let context = RequirementContext(appPath: debugApp, llmURL: HostLLM.url)
+EOF
+)" ]]; then
+            continue
+          fi
+        fi
         # Session Coach chat replaces the refusal, unifies Thinking, and shows unchanged sections.
         if [[ $path == tools/uitest/scenarios/session-coach-w6.uitest && $removed == 5 ]]; then
           removed_lines=$(git diff --unified=0 "$base...HEAD" -- "$path" | sed -n '/^--- /d; /^-/p')

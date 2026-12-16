@@ -20,6 +20,13 @@ public enum LLMResolution: Equatable {
         }
     }
 
+    public var coachHostUnavailable: Bool {
+        if self == .hostDown { return true }
+        if self == .host(HostLLM.url) { return false }
+        if url == HostLLM.url { return !HostLLM.healthOK(URL(string: "\(HostLLM.url)/health")!) }
+        return url == nil && HostLLM.isVM()
+    }
+
     public var launchEnvironment: [String: String] {
         // An omitted key can inherit the desktop session's remote URL.
         ["SCRIBULAR_LLM_URL": url ?? ""]

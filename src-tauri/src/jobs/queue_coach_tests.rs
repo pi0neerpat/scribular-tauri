@@ -312,7 +312,8 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
         grammar: None,
         validate: Box::new(|_, _| Ok(())),
     };
-    let generation = prompt.budget(model.as_ref(), "").unwrap();
+    let (generation, tokens) = prompt.budget(model.as_ref(), "").unwrap();
+    assert_eq!(tokens, model.prompt_tokens(&generation.prompt).unwrap() + generation.max_tokens);
     assert!(generation.prompt.starts_with(&prompt.prefix));
     assert!(generation.prompt.ends_with(&prompt.suffix));
     assert!(generation.prompt.contains("recent reply"));
@@ -324,7 +325,7 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
     prompt.prefix = "short session".into();
     assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
     prompt.edit_source = Some("word ".repeat(400));
-    assert_eq!(prompt.budget(model.as_ref(), "").unwrap().max_tokens, 912);
+    assert_eq!(prompt.budget(model.as_ref(), "").unwrap().0.max_tokens, 912);
     prompt.edit_source = None;
     prompt.prefix = "fact ".repeat(555);
     prompt.prefix.push_str(&"more source ".repeat(70));

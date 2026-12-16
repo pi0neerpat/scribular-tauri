@@ -1,7 +1,7 @@
 //! Summarization jobs (KTD7): an in-memory FIFO queue with one worker, the
 //! session state machine, and the progress events the UI listens to.
 
-mod queue;
+pub(crate) mod queue;
 mod retention;
 mod session;
 pub mod state;

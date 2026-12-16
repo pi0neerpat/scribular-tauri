@@ -86,6 +86,10 @@ private func runCLI() -> Int32 {
     }
 
     let requiredLLM = requirements.contains(.onDeviceLLM) ? HostLLM.resolve() : nil
+    if requiredLLM?.coachHostUnavailable == true {
+        print("Session Coach requires a healthy host llama-server at \(HostLLM.url) in the VM")
+        return 1
+    }
     let requirementContext = RequirementContext(
         appPath: appPath.path,
         llmURL: requiredLLM?.url,

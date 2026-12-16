@@ -99,40 +99,71 @@ pub(crate) struct SessionCoachPrompt {
 }
 
 impl SessionCoachPrompt {
+    pub(crate) fn run<'a>(
+        &self,
+        model: &'a dyn Summarizer,
+        cache: &mut ChatCache<'a>,
+        cancel: &AtomicBool,
+    ) -> Result<String, &'static str> {
+        let mut retry = String::new();
+        for final_attempt in [false, true] {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(COACH_FAILED);
+            }
+            let (request, tokens) = match self.budget(model, &retry) {
+                Err(COACH_LONG) if !retry.is_empty() => self.budget(model, "")?,
+                other => other?,
+            };
+            cache
+                .prepare(model, &self.panel_id, &self.prefix, tokens, cancel)
+                .map_err(|_| COACH_FAILED)?;
+            let output = match &mut cache.context {
+                Some(context) => context.generate(&request, self.grammar, cancel),
+                None => model
+                    .generate(&[request], cancel, &mut |_| {})
+                    .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
+            }
+            .map_err(|_| COACH_FAILED)?;
+            match (self.validate)(&output, final_attempt) {
+                Ok(()) => return Ok(output),
+                Err(reason) => retry = format!("\nRevision needed: {reason}"),
+            }
+        }
+        Err(COACH_FAILED)
+    }
+
     pub(super) fn budget(
         &self,
         model: &dyn Summarizer,
         retry: &str,
-    ) -> Result<Generation, &'static str> {
+    ) -> Result<(Generation, usize), &'static str> {
         // A complete replacement needs room for the current note and the requested additions.
         let max_tokens = match &self.edit_source {
-            Some(note) => COACH_OUTPUT_TOKENS + model.count_tokens(note).map_err(|_| COACH_FAILED)?,
+            Some(note) => {
+                COACH_OUTPUT_TOKENS + model.count_tokens(note).map_err(|_| COACH_FAILED)?
+            }
             None => COACH_OUTPUT_TOKENS,
         };
         let draft = self.draft.as_deref().unwrap_or_default();
-        let mut prompt = format!("{}{draft}{}{retry}", self.prefix, self.suffix);
-        let minimum = model.prompt_tokens(&prompt).map_err(|_| COACH_FAILED)?;
-        if minimum + max_tokens > model.context_tokens() {
-            return Err(COACH_LONG);
-        }
-        let mut context = String::new();
-        for turn in self.turns.iter().rev() {
-            let with_turn = format!(
-                "{}\n\n<earlier_chat>\n{turn}{context}</earlier_chat>\n{draft}{}{}",
-                self.prefix, self.suffix, retry
-            );
-            if model.prompt_tokens(&with_turn).map_err(|_| COACH_FAILED)? + max_tokens
-                > model.context_tokens()
-            {
-                break;
+        // Most chats fit. Tokenize the whole prompt once, dropping oldest turns only if needed.
+        for start in 0..=self.turns.len() {
+            let mut prompt = self.prefix.clone();
+            if start < self.turns.len() {
+                prompt.push_str("\n\n<earlier_chat>\n");
+                for turn in &self.turns[start..] {
+                    prompt.push_str(turn);
+                }
+                prompt.push_str("</earlier_chat>\n");
             }
-            context.insert_str(0, turn);
-            prompt = with_turn;
+            prompt.push_str(draft);
+            prompt.push_str(&self.suffix);
+            prompt.push_str(retry);
+            let tokens = model.prompt_tokens(&prompt).map_err(|_| COACH_FAILED)?;
+            if tokens + max_tokens <= model.context_tokens() {
+                return Ok((Generation { prompt, max_tokens }, tokens + max_tokens));
+            }
         }
-        Ok(Generation {
-            prompt,
-            max_tokens,
-        })
+        Err(COACH_LONG)
     }
 }
 
@@ -160,7 +191,7 @@ struct CoachPrefill {
 
 // This lives on the queue worker and borrows its loaded model.
 #[derive(Default)]
-struct ChatCache<'a> {
+pub(crate) struct ChatCache<'a> {
     panel_id: String,
     prefix: String,
     capacity: usize,
@@ -997,41 +1028,7 @@ fn run_session_coach<'a>(
 ) -> bool {
     let result = crate::diag::panic::catch_unwind(|| {
         let model = model.ok_or(COACH_LOAD)?;
-        let mut retry = String::new();
-        for final_attempt in [false, true] {
-            if job.cancel.load(Ordering::Relaxed) {
-                return Err(COACH_FAILED);
-            }
-            let request = match job.prompt.budget(model, &retry) {
-                Err(COACH_LONG) if !retry.is_empty() => job.prompt.budget(model, "")?,
-                other => other?,
-            };
-            let tokens = model
-                .prompt_tokens(&request.prompt)
-                .map_err(|_| COACH_FAILED)?
-                + request.max_tokens;
-            cache
-                .prepare(
-                    model,
-                    &job.prompt.panel_id,
-                    &job.prompt.prefix,
-                    tokens,
-                    &job.cancel,
-                )
-                .map_err(|_| COACH_FAILED)?;
-            let output = match &mut cache.context {
-                Some(context) => context.generate(&request, job.prompt.grammar, &job.cancel),
-                None => model
-                    .generate(&[request], &job.cancel, &mut |_| {})
-                    .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
-            }
-            .map_err(|_| COACH_FAILED)?;
-            match (job.prompt.validate)(&output, final_attempt) {
-                Ok(()) => return Ok(output),
-                Err(reason) => retry = format!("\nRevision needed: {reason}"),
-            }
-        }
-        Err(COACH_FAILED)
+        job.prompt.run(model, cache, &job.cancel)
     });
     let healthy = result.is_ok();
     if !matches!(result, Ok(Ok(_))) && !matches!(result, Ok(Err(COACH_LONG))) {

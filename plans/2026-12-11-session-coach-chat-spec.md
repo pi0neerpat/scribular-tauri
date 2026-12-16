@@ -43,6 +43,25 @@ The Session Coach becomes a real chat about the session and the note edits. The 
 - **R15** Prefill: when the coach panel opens, start evaluating the transcript + note prefix in the background, cancellable, without blocking the UI. A question sent before prefill finishes waits for it (shows "Thinking…").
 - **R16** If the transcript + note + minimum chat still exceed the cap, show R5's "This session is too long for the coach." (no silent truncation of the transcript).
 
+### Natural-language editing
+
+- **R17** Treat everyday wording, fragments, typos, shorthand and reversals as instructions in context. Support successive changes to length, tone, wording, headings, lists, quotes and section structure. A valid edit proposes a changed note. Preserve unrelated content. Use the latest pending draft until the clinician accepts or discards it.
+- **R18** Answer questions from the transcript and note without replacing a pending draft. Resolve follow-ups such as “add that to Data” against chat history. Explain missing evidence in chat, including unsupported diagnoses. Never invent a quote or clinical fact.
+- **R19** Shipping builds use the local engine. For synthetic tests only, the `remote-llm` debug overlay sends the same Gemma prompts and grammar to the VM host. The host supports 131,072 tokens per slot. Never send real client data to it.
+
+## Non-recording host evaluation
+
+From `src-tauri`, run the following with the host llama-server running.
+
+```sh
+export SCRIBULAR_LLM_URL=http://192.168.64.1:5801
+export CARGO_TARGET_DIR=/Users/admin/cargo-target/scribular-tauri-session-coach-chat
+curl -fsS --max-time 3 "$SCRIBULAR_LLM_URL/health" &&
+  cargo test --features remote-llm --test coach_host_eval -- --ignored --nocapture
+```
+
+The ignored test seeds an isolated encrypted database with a fictional 50-minute transcript and DAP note for chains A–C and the built-in sample for D. Each chain refines proposals, accepts a revision and keeps the old version at the end. Check all 32 turns for the expected mode, grounded details and requested edits. No audio input or local inference is needed.
+
 ## Acceptance scenarios
 
 - **AS1** (automated, `cargo test`) R1–R4 parser/grounding tests from the 12-08 spec; R6 turn trimming keeps transcript + note; R13 cap selection for 8 GB and 16 GB; R9 live/historical rule (app restart flag and 12 h boundary); R11 replace-on-first-message; R8 note delete removes the chat.

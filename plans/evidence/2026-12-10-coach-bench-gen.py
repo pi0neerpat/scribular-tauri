@@ -1,4 +1,4 @@
-# Synthetic therapy transcript (no real client data). Planted facts appear only in the first ~5 minutes.
+# Synthetic therapy transcript. --coach spreads the source facts across the session.
 import random, json, sys
 random.seed(7)
 T_OPEN = ["How has the week been since we last met?", "Can you say more about that?", "What did you notice in your body when that happened?",
@@ -41,4 +41,19 @@ def transcript(minutes, start_planted_at=2.0):
         cl = client_line(); lines.append(f"[{int(t//60):02d}:{int(t%60):02d}] Client: {cl}"); t += len(cl.split()) / 2.4  # ~145 wpm
     return lines
 if __name__ == "__main__":
-    print("\n".join(transcript(float(sys.argv[1]))))
+    if "--coach" in sys.argv:
+        middle = PLANTED[4:]
+        del PLANTED[4:]
+        lines = transcript(float(sys.argv[1]))
+        for minute, turns in [(25, middle), (45, [
+            ("Therapist", "What would you like to practice for homework before we meet again?"),
+            ("Client", "I want to slow down and breathe on the train each day. When a deadline changes I'll write down what happened and how I responded."),
+            ("Therapist", "Let's review your notes and check on sleep next time."),
+            ("Client", "Yes. I'll keep walking Pepper in the morning too."),
+        ])]:
+            index = next(i for i, line in enumerate(lines) if line.startswith(f"[{minute}:"))
+            for offset, (speaker, text) in enumerate(turns):
+                lines[index + offset] = lines[index + offset][:8] + f"{speaker}: {text}"
+    else:
+        lines = transcript(float(sys.argv[1]))
+    print("\n".join(lines))

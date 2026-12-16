@@ -118,6 +118,42 @@ struct SavedChat {
 }
 
 impl SavedChat {
+    fn propose(&mut self, id: &str, base: &str, note: &str) -> SessionCoachMessage {
+        let mut message =
+            SessionCoachMessage::coach("Here's the change. Use it, or keep the old one?");
+        message.proposal = Some(SessionCoachProposal {
+            id: id.into(),
+            note: note.into(),
+            base: base.into(),
+            section: changed_section(base, note),
+            accepted: false,
+        });
+        self.pending = Some(id.into());
+        message
+    }
+
+    fn accept(&mut self, candidate_id: &str) {
+        if let Some(proposal) = self
+            .messages
+            .iter_mut()
+            .filter_map(|message| message.proposal.as_mut())
+            .find(|proposal| proposal.id == candidate_id)
+        {
+            proposal.accepted = true;
+        }
+        self.pending = None;
+        self.append(SessionCoachMessage::person("Use This"));
+        self.append(SessionCoachMessage::coach("Updated this session note."));
+    }
+
+    fn keep(&mut self) {
+        self.pending = None;
+        self.append(SessionCoachMessage::person("Keep the Old One"));
+        self.append(SessionCoachMessage::coach(
+            "Kept your note as it was. What else would you like to change?",
+        ));
+    }
+
     fn load(store: &Store, id: &str) -> Result<Option<Self>, &'static str> {
         store
             .coach_chat(id)
@@ -470,7 +506,7 @@ fn validate_output(
             && matches!(section_edit, Some(SectionEdit::Concise(_))) =>
             Err("The section is unchanged. Use MODE: EDIT and compress just that section into fewer words. Omit the heading and all other sections."),
         (false, message) if message == NO_CHANGE && !final_attempt => Err(
-            "You repeated the original note. For a question or an unsupported edit, give a direct reply instead using MODE: REPLY and answer from the sources. Otherwise make the requested change. For wording or tone, replace the first relevant sentence with newly worded prose, then revise the rest of the relevant prose. Retain the facts.",
+            "The previous attempt copied the note. Start over in new words and make the requested change to the latest draft. For a question or unsupported fact, give a direct reply instead.",
         ),
         _ => Ok(()),
     }
@@ -504,29 +540,30 @@ fn checked_output<'a>(
 }
 
 fn section_body(note: &str, heading: &str) -> Option<Range<usize>> {
-    // shortcut: blank lines delimit sections, upgrade when notes carry structured section boundaries.
     let mut offset = 0;
-    let mut sections = note.split("\n\n").filter_map(|section| {
+    let mut body = None;
+    let mut active = false;
+    for line in note.split_inclusive('\n') {
         let start = offset;
-        offset += section.len() + 2;
-        let (title, body) = section.split_once('\n')?;
-        let (name, inline) = super::extract::split_heading(title)?;
-        (inline.is_empty() && name.to_lowercase() == heading).then(|| {
-            let body = body.trim_end();
-            let body_start = start + title.len() + 1;
-            body_start..body_start + body.len()
-        })
-    });
-    let body = sections.next()?;
-    (sections.next().is_none()
-        && note[body.clone()].lines().all(|line| {
-            super::extract::split_heading(line).is_none_or(|(_, inline)| !inline.is_empty())
-        }))
-    .then_some(body)
+        offset += line.len();
+        if let Some((name, "")) = super::extract::split_heading(line) {
+            active = name.eq_ignore_ascii_case(heading);
+            if active {
+                if body.is_some() {
+                    return None;
+                }
+                body = Some(offset..offset);
+            }
+        } else if active && !line.trim().is_empty() {
+            body.as_mut()?.end = start + line.trim_end().len();
+        }
+    }
+    body.filter(|range| !range.is_empty())
 }
 
 #[derive(Clone)]
 enum SectionEdit {
+    Merge { span: Range<usize>, title: String },
     Append(String),
     Bullets(String),
     Shorten(String),
@@ -540,14 +577,31 @@ enum SectionEdit {
 
 impl SectionEdit {
     fn from_request(draft: &str, request: &str) -> Option<Self> {
-        if let Some((prefix, rest)) = request.split_once(" a section called ") {
-            let name = rest.split_once(" and ").map_or(rest, |(name, _)| name)
-                .trim_end_matches(['.', '?', '!']).trim_matches('"').trim();
+        let instruction = request.trim().trim_end_matches(['.', '?', '!']);
+        let new_section = instruction.split_once(" a section called ")
+            .map(|(prefix, rest)| (prefix, rest.split_once(" and ").map_or(rest, |(name, _)| name)))
+            .or_else(|| instruction.strip_suffix(" section")?.split_once(" a ").filter(|(verb, name)| verb.eq_ignore_ascii_case("add") && !name.contains(' ')));
+        if let Some((prefix, name)) = new_section {
+            let name = name.trim_matches('"').trim();
             if prefix.split_whitespace().last().is_some_and(|word| word.eq_ignore_ascii_case("add"))
                 && !name.is_empty() && name.chars().all(|c| c.is_alphabetic() || c == ' ')
-                && section_body(draft, &name.to_lowercase()).is_none()
+                && section_end(draft, &name.to_lowercase()).is_none()
             {
                 return Some(Self::Append(name.into()));
+            }
+        }
+        // Limit the model to the requested adjacent sections. Preserve everything outside them.
+        if let Some((verb, names)) = request.trim().trim_end_matches('.').split_once(' ') {
+            if matches!(verb.to_lowercase().as_str(), "merge" | "combine") {
+                if let Some((left, right)) = names.split_once(" and ") {
+                    let first = section_body(draft, &left.to_lowercase())?;
+                    let second = section_body(draft, &right.to_lowercase())?;
+                    let between = draft.get(first.end..second.start)?.trim();
+                    if !between.contains('\n') {
+                        let start = draft[..first.start].trim_end().rfind('\n').map_or(0, |n| n + 1);
+                        return Some(Self::Merge { span: start..second.end, title: names.into() });
+                    }
+                }
             }
         }
         let request = request.to_lowercase();
@@ -590,14 +644,20 @@ impl SectionEdit {
             None => request,
             _ => "",
         };
-        if let Some((instruction, heading)) = quote_request.rsplit_once(" to ") {
-            let heading = heading.strip_prefix("the ").unwrap_or(heading);
-            let heading = heading.strip_suffix(" section").unwrap_or(heading);
-            if instruction.starts_with("add ")
-                && super::extract::words(instruction).any(|word| word == "quote")
-                && section_body(draft, heading).is_some()
-            {
-                return Some(Self::AddQuote { heading: heading.into(), choices: Vec::new() });
+        if quote_request.starts_with("add ") {
+            let quote = super::extract::words(quote_request).any(|word| word == "quote");
+            let target = quote_request.rsplit_once(" to ").map(|(_, heading)| heading)
+                .or(quote.then_some("data"));
+            if let Some(heading) = target {
+                let heading = heading.strip_prefix("the ").unwrap_or(heading);
+                let heading = heading.strip_suffix(" section").unwrap_or(heading);
+                if section_end(draft, heading).is_some() {
+                    return Some(if quote {
+                        Self::AddQuote { heading: heading.into(), choices: Vec::new() }
+                    } else {
+                        Self::Append(heading.into())
+                    });
+                }
             }
         }
         let (heading, bullets) = match request.strip_prefix("use bullet points in ") {
@@ -627,7 +687,7 @@ impl SectionEdit {
             | Self::Shorten(heading)
             | Self::Concise(heading)
             | Self::AddQuote { heading, .. } => Some(heading),
-            Self::QuoteReply(_) | Self::Append(_) => None,
+            Self::QuoteReply(_) | Self::Append(_) | Self::Merge { .. } => None,
         }
     }
 }
@@ -680,13 +740,29 @@ fn revise_section(draft: &str, edit: &SectionEdit, output: &str) -> Option<Strin
                 return None;
             }
         }
-        SectionEdit::AddQuote { .. } | SectionEdit::QuoteReply(_) | SectionEdit::Append(_) => return None,
+        SectionEdit::AddQuote { .. } | SectionEdit::QuoteReply(_) | SectionEdit::Append(_) | SectionEdit::Merge { .. } => return None,
     }
     Some(format!(
         "{}{replacement}{}",
         &draft[..original.start],
         &draft[original.end..]
     ))
+}
+
+// Generated notes may put the body on the same line as the heading.
+fn section_end(draft: &str, heading: &str) -> Option<usize> {
+    if let Some(body) = section_body(draft, heading) {
+        return Some(body.end);
+    }
+    let mut offset = 0;
+    let mut matches = draft.split_inclusive('\n').filter_map(|line| {
+        offset += line.len();
+        let (name, body) = super::extract::split_heading(line)?;
+        (name.eq_ignore_ascii_case(heading) && !body.is_empty())
+            .then_some(offset - line.len() + line.trim_end().len())
+    });
+    let end = matches.next()?;
+    matches.next().is_none().then_some(end)
 }
 
 fn append_quote(draft: &str, heading: &str, output: &str, transcript: &str) -> Option<String> {
@@ -701,16 +777,12 @@ fn append_quote(draft: &str, heading: &str, output: &str, transcript: &str) -> O
     {
         return None;
     }
-    let end = section_body(draft, heading)?.end;
+    let end = section_end(draft, heading)?;
     Some(format!("{}\n{output}{}", &draft[..end], &draft[end..]))
 }
 
-fn quote_choices(transcript: &str, draft: &str) -> Vec<(String, String)> {
-    // Keep the full transcript in the prompt. Only add a compact list for short sources.
-    if transcript.len() > 2_000 {
-        return Vec::new();
-    }
-    let mut choices = Vec::new();
+fn quote_choices(transcript: &str, draft: &str, request: &str) -> Vec<(String, String)> {
+    let mut choices: Vec<(String, String)> = Vec::new();
     for line in transcript.lines() {
         let mut speaker = "";
         for chunk in line.split_inclusive(['.', '!', '?']) {
@@ -730,6 +802,20 @@ fn quote_choices(transcript: &str, draft: &str) -> Vec<(String, String)> {
                 choices.push((speaker.into(), passage.into()));
             }
         }
+    }
+    // Bound the extra prompt even on long sessions. Keep the full transcript as evidence.
+    if transcript.len() > 2_000 {
+        let terms = words(request);
+        choices.sort_by_cached_key(|(speaker, passage)| {
+            let tokens = words(passage);
+            let score = terms
+                .iter()
+                .filter(|term| term.len() >= 4 && tokens.contains(term))
+                .count();
+            let speaker_matches = words(speaker).iter().any(|word| terms.contains(word));
+            std::cmp::Reverse((speaker_matches, score))
+        });
+        choices.truncate(10);
     }
     choices
 }
@@ -850,6 +936,13 @@ fn resolve_output(
         }
         checked_output(ModelOutput::Edit(text), note, transcript)?;
         match section_edit {
+            Some(SectionEdit::Merge { span, title }) => {
+                let body = text.strip_prefix(&format!("{title}:")).unwrap_or(text).trim();
+                if body.is_empty() || body.lines().any(|line| super::extract::split_heading(line).is_some()) {
+                    return Err("Only write the merged paragraph. Omit all headings and unrelated sections.");
+                }
+                format!("{}{title}:\n{body}{}", &draft[..span.start], &draft[span.end..])
+            }
             Some(SectionEdit::Append(name)) => {
                 let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
                 let body = match super::extract::split_heading(first) {
@@ -861,7 +954,11 @@ fn resolve_output(
                 if body.is_empty() || body.contains("\n\n") || body.contains(draft) {
                     return Err("Write just the new section content as one paragraph without a heading.");
                 }
-                format!("{draft}\n\n{name}:\n{body}")
+                if let Some(end) = section_end(draft, &name.to_lowercase()) {
+                    format!("{}\n{body}{}", &draft[..end], &draft[end..])
+                } else {
+                    format!("{draft}\n\n{name}:\n{body}")
+                }
             }
             Some(SectionEdit::AddQuote { heading, .. }) => append_quote(draft, heading, text, transcript)
                 .ok_or("Choose a different exact passage from the transcript and return only that passage in double quotes.")?,
@@ -875,6 +972,245 @@ fn resolve_output(
     } else {
         Ok((false, NO_CHANGE.into()))
     }
+}
+
+fn build_prompt(
+    session: &crate::store::Session,
+    panel_id: String,
+    chat: &SavedChat,
+    prior_note: Option<&str>,
+    request: &str,
+) -> Result<
+    (
+        crate::jobs::SessionCoachPrompt,
+        Option<SectionEdit>,
+        Option<Vec<Range<usize>>>,
+    ),
+    &'static str,
+> {
+    let draft = prior_note.unwrap_or(&session.summary);
+    let mut section_edit = SectionEdit::from_request(draft, request);
+    match &mut section_edit {
+        Some(SectionEdit::AddQuote { choices, .. }) => {
+            *choices = quote_choices(&session.transcript, draft, request);
+        }
+        Some(SectionEdit::QuoteReply(choices)) => {
+            *choices = quote_choices(&session.transcript, "", request);
+        }
+        _ => {}
+    }
+    let terms = words(request);
+    let delete_last = matches!(terms.first().map(String::as_str), Some("delete" | "remove"))
+        && terms.ends_with(&["last".into(), "sentence".into()]);
+    let shortening = match &section_edit {
+        None if delete_last => {
+            let line = draft.trim_end().rsplit('\n').next().unwrap_or_default();
+            let end = draft.trim_end().len();
+            // An explicit position leaves no discretion about which sentence to remove.
+            shortening_options(draft, end - line.len()..end)
+                .and_then(|mut options| options.pop().map(|last| vec![last]))
+        }
+        Some(SectionEdit::Shorten(heading)) => {
+            section_body(draft, heading).and_then(|body| shortening_options(draft, body))
+        }
+        _ => None,
+    };
+    let pending_draft = prior_note
+        .as_ref()
+        .map(|draft| format!("\nCurrent note (replaces the saved version):\n{draft}\n"));
+    let missing_diagnosis = unsupported_diagnosis(request, &session.summary, &session.transcript);
+    let reply_only = section_edit.is_none() && (is_question(request) || missing_diagnosis);
+    let grammar = if shortening.is_some()
+        || matches!(&section_edit, Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) if !choices.is_empty())
+    {
+        None
+    } else if reply_only || matches!(section_edit, Some(SectionEdit::QuoteReply(_))) {
+        Some(REPLY_GRAMMAR)
+    } else {
+        Some(NOTE_OR_REPLY_GRAMMAR)
+    };
+    let expand = terms
+        .iter()
+        .any(|term| term == "expand" || term == "elaborate");
+    let condense = section_edit.is_none()
+        && !reply_only
+        && terms.iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "shorter" | "shorten" | "condense" | "concise"
+            )
+        });
+    let bullet_count = terms
+        .iter()
+        .position(|term| term == "bullets" || term == "bullet")
+        .and_then(|end| {
+            terms[..end]
+                .iter()
+                .rev()
+                .find_map(|term| term.parse::<usize>().ok())
+        });
+    let suffix = if reply_only && missing_diagnosis {
+        format!("\nCurrent request:\n{request}\n\nExplain briefly in chat that the sources do not establish the requested diagnosis. Do not diagnose or revise the note. Write MODE: REPLY on its own line, your explanation, then {END_REPLY}.")
+    } else if reply_only {
+        format!("\nAnswer the current question in one or two short sentences in your own words. Use the earlier conversation to resolve references, even when a draft is pending. Give the specific answer supported by the session and stop. Only say information is missing if the session does not answer the question. Do not rewrite the note. Write MODE: REPLY on its own line, then your answer, then {END_REPLY}.\n\nCurrent request:\n{request}")
+    } else if let Some(options) = &shortening {
+        let choices = options
+            .iter()
+            .enumerate()
+            .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let task = if delete_last {
+            "The sentence below is the last sentence. Select it for removal."
+        } else {
+            "Which sentence is less important to keep when shortening this section? Preserve context needed by the remaining sentences."
+        };
+        format!("\nCurrent request:\n{request}\n{task}\n\n{choices}\n\nAnswer with only REMOVE followed by the selected number.")
+    } else if let Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) =
+        &section_edit
+    {
+        if choices.is_empty() && matches!(&section_edit, Some(SectionEdit::QuoteReply(_))) {
+            format!(
+                "\nCurrent request:\n{request}\n\nAnswer in chat with the exact words from the transcript. If the transcript does not answer the question, say so. Write MODE: REPLY on its own line, the answer, then {END_REPLY}."
+            )
+        } else if choices.is_empty() {
+            format!(
+            "\nCurrent request:\n{request}\n\nFind one new passage in the transcript matching the requested speaker and topic. Ignore quotes already in the note. Return MODE: EDIT followed by only the exact words spoken, inside double quotation marks, then {END_NOTE}. The app inserts the quote into the requested section and leaves all other text intact. If there is no matching passage, use MODE: REPLY, explain briefly, and end with {END_REPLY}."
+            )
+        } else {
+            let options = choices
+                .iter()
+                .enumerate()
+                .map(|(index, (speaker, text))| {
+                    let label = if speaker.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{speaker}: ")
+                    };
+                    format!("{}. {label}{text}", index + 1)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("\nFind the sentence that best answers the request. Select among the literal transcript lines below.\n\n{options}\n\nCurrent request:\n{request}\n\nRespond with only the number of the matching line, or 0 if none matches.")
+        }
+    } else if let Some(SectionEdit::Merge { span, .. }) = &section_edit {
+        format!("\nCurrent request: {request}\nCombine only the text below into one coherent paragraph. Preserve the facts and exact quotes. The app supplies the combined heading and retains the rest of the note.\n\n{}\n\nWrite MODE: EDIT, then just the paragraph without headings, then {END_NOTE}.", &draft[span.clone()])
+    } else if let Some(SectionEdit::Append(name)) = &section_edit {
+        let previous = chat
+            .messages
+            .last()
+            .filter(|message| matches!(message.side, Speaker::Coach) && message.proposal.is_none());
+        if let Some(answer) = previous {
+            format!(
+                "\nRequest: {request}\nThe app handles insertion. Supply ONLY the requested fact, without any existing note content or headings. \
+                 If the answer below provides that fact, copy the relevant sentence exactly, including all numbers and names. Otherwise extract it from the transcript. \
+                 Write MODE: EDIT, the sentence, then {END_NOTE}. For unsupported facts use MODE: REPLY and end with {END_REPLY}.\n\nAnswer to draw from:\n{}", answer.text
+            )
+        } else {
+            format!(
+                "\nClinical writing task: {request}\n\n\
+                 Write the actual clinical facts for the {name} section in the patient's chart. Use one sentence per action in a single paragraph. \
+                 Include specific names, amounts, times and durations relevant to the request. \
+                 Never describe the editing process. Omit headings. Start with MODE: EDIT on its own line, then the clinical text, then {END_NOTE}. \
+                 If the facts are unsupported, use MODE: REPLY and end with {END_REPLY}."
+            )
+        }
+    } else if let Some(SectionEdit::Concise(heading)) = &section_edit {
+        let body = &draft[section_body(draft, heading).ok_or(FAILED)?];
+        let target = (body.split_whitespace().count() * 2 / 3).max(1);
+        format!(
+            "\nCurrent request:\n{request}\n\nCondense just the following section to about {target} words. Use new wording. Keep the main facts and requested details. Combine related points where possible.\n\nSection: {heading}\n{body}\n\nWrite MODE: EDIT on its own line, then only the rewritten section text without a heading, then {END_NOTE}. If you cannot make the revision, use MODE: REPLY and end with {END_REPLY}."
+        )
+    } else {
+        let word_count = draft.split_whitespace().count();
+        let guidance = if let Some(count) = bullet_count {
+            format!("Replace the old layout with exactly {count} short bullet lines. Start each line with - and omit headings and other text.")
+        } else if expand {
+            format!("Write a longer, more detailed version of about {} words. Restore the clinical sections and include additional specific facts from the transcript.", word_count * 2)
+        } else {
+            let headings = draft
+                .lines()
+                .filter_map(|line| {
+                    let (heading, inline) = super::extract::split_heading(line)?;
+                    inline.is_empty().then_some(heading)
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let length = if condense {
+                format!(
+                    "Condense the wording to about {} words. ",
+                    (word_count / 2).max(1)
+                )
+            } else {
+                String::new()
+            };
+            format!("{length}Keep each section ({headings}) with its heading on its own line unless the instruction changes the structure. Copy unaffected sections exactly. For tone changes rewrite the sentences in that voice.")
+        };
+        format!(
+            "\nEdit the current note according to this instruction: {request}\n\n\
+             Write MODE: EDIT, a newline, the complete revised note, then {END_NOTE}. No commentary. \
+             Follow the latest instruction even if it reverses earlier edits. {guidance} \
+             For a question or an unsupported fact, use MODE: REPLY, answer briefly, then {END_REPLY}.\n\nInstruction: {request}"
+        )
+    };
+    let shortening_for_validation = shortening.clone();
+    let section_for_validation = section_edit.clone();
+    let saved = session.summary.clone();
+    let transcript_for_validation = session.transcript.clone();
+    let pending = prior_note.map(str::to_owned);
+    let prompt = crate::jobs::SessionCoachPrompt {
+        panel_id,
+        prefix: prefix(session),
+        turns: chat.prompt_turns(),
+        draft: pending_draft,
+        suffix,
+        grammar,
+        edit_source: (!reply_only
+            && matches!(
+                section_edit,
+                None | Some(SectionEdit::Bullets(_) | SectionEdit::Merge { .. })
+            ))
+        .then(|| draft.to_owned()),
+        validate: Box::new(move |text, final_attempt| {
+            if reply_only && !matches!(parse_output(text), Some(ModelOutput::Reply(_))) {
+                return Err("Answer in chat using MODE: REPLY.");
+            }
+            let draft = pending.as_deref().unwrap_or(&saved);
+            if let (false, Some(ModelOutput::Edit(body))) = (final_attempt, parse_output(text)) {
+                if let Some(count) = bullet_count {
+                    if body
+                        .lines()
+                        .filter(|line| line.trim_start().starts_with(['*', '-', '•']))
+                        .count()
+                        != count
+                    {
+                        return Err("Use exactly the requested number of bullets, no headings. Combine related points.");
+                    }
+                } else if expand
+                    && body.split_whitespace().count() <= draft.split_whitespace().count()
+                {
+                    return Err(
+                        "Add concrete supporting details from the transcript. Write a longer note.",
+                    );
+                } else if condense
+                    && body.split_whitespace().count() >= draft.split_whitespace().count()
+                {
+                    return Err("Use at most one short phrase per heading. Cut the word count in half. No repeated details.");
+                }
+            }
+            validate_output(
+                text,
+                &saved,
+                draft,
+                &transcript_for_validation,
+                section_for_validation.as_ref(),
+                shortening_for_validation.as_deref(),
+                final_attempt,
+            )
+        }),
+    };
+
+    Ok((prompt, section_edit, shortening))
 }
 
 fn prefix(session: &crate::store::Session) -> String {
@@ -936,10 +1272,6 @@ pub fn session_coach_prefill(
     panel_id: String,
 ) -> Result<(), &'static str> {
     let app = commands::main_window(&window)?;
-    #[cfg(feature = "remote-llm")]
-    if crate::llm::remote::remote_url(std::env::var("SCRIBULAR_LLM_URL").ok()).is_some() {
-        return Ok(());
-    }
     let recorder = app.try_state::<Arc<Recorder>>().ok_or(FAILED)?;
     recorder
         .while_not_recording(|| {
@@ -998,10 +1330,6 @@ pub fn session_coach_start<R: Runtime>(
     panel_id: String,
 ) -> Result<String, &'static str> {
     let app = commands::main_window(&window)?;
-    #[cfg(feature = "remote-llm")]
-    if crate::llm::remote::remote_url(std::env::var("SCRIBULAR_LLM_URL").ok()).is_some() {
-        return Err("Session Coach requires the on-device model.");
-    }
     if request.trim().is_empty() || request.len() > 2000 {
         return Err("Enter a shorter request.");
     }
@@ -1030,95 +1358,7 @@ pub fn session_coach_start<R: Runtime>(
         let prior_note = prior.map(|candidate| candidate.note.clone());
         let job_id = commands::opaque_id()?;
         let candidate_id = commands::opaque_id()?;
-        let draft = prior_note.as_deref().unwrap_or(&session.summary);
-        let mut section_edit = SectionEdit::from_request(draft, &request);
-        match &mut section_edit {
-            Some(SectionEdit::AddQuote { choices, .. }) => {
-                *choices = quote_choices(&session.transcript, draft);
-            }
-            Some(SectionEdit::QuoteReply(choices)) => {
-                *choices = quote_choices(&session.transcript, "");
-            }
-            _ => {}
-        }
-        let shortening = match &section_edit {
-            Some(SectionEdit::Shorten(heading)) => {
-                section_body(draft, heading).and_then(|body| shortening_options(draft, body))
-            }
-            _ => None,
-        };
-        let pending_draft = prior_note.as_ref().map(|draft| format!("\nPending draft to refine if editing:\n{draft}\n"));
-        let missing_diagnosis = unsupported_diagnosis(&request, &session.summary, &session.transcript);
-        let reply_only = section_edit.is_none() && (is_question(&request) || missing_diagnosis);
-        let grammar = if shortening.is_some()
-            || matches!(&section_edit, Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) if !choices.is_empty()) {
-            None
-        } else if reply_only || matches!(section_edit, Some(SectionEdit::QuoteReply(_))) {
-            Some(REPLY_GRAMMAR)
-        } else {
-            Some(NOTE_OR_REPLY_GRAMMAR)
-        };
-        let suffix = if reply_only && missing_diagnosis {
-            format!("\nCurrent request:\n{request}\n\nExplain briefly in chat that the sources do not establish the requested diagnosis. Do not diagnose or revise the note. Write MODE: REPLY on its own line, your explanation, then {END_REPLY}.")
-        } else if reply_only {
-            format!("\nAnswer the current question in one or two short sentences in your own words. Use the earlier conversation to resolve references, even when a draft is pending. Give the specific answer supported by the session and stop. Only say information is missing if the session does not answer the question. Do not rewrite the note. Write MODE: REPLY on its own line, then your answer, then {END_REPLY}.\n\nCurrent request:\n{request}")
-        } else if let Some(options) = &shortening {
-            let choices = options.iter().enumerate()
-                .map(|(index, range)| format!("{}. {}", index + 1, draft[range.clone()].trim()))
-                .collect::<Vec<_>>().join("\n");
-            format!("\nCurrent request:\n{request}\nWhich sentence is less important to keep when shortening this section? Preserve context needed by the remaining sentences.\n\n{choices}\n\nAnswer with only REMOVE followed by the selected number.")
-        } else if let Some(SectionEdit::AddQuote { choices, .. } | SectionEdit::QuoteReply(choices)) = &section_edit {
-            if choices.is_empty() && matches!(&section_edit, Some(SectionEdit::QuoteReply(_))) {
-                format!(
-                    "\nCurrent request:\n{request}\n\nAnswer in chat with the exact words from the transcript. If the transcript does not answer the question, say so. Write MODE: REPLY on its own line, the answer, then {END_REPLY}."
-                )
-            } else if choices.is_empty() {
-                format!(
-                "\nCurrent request:\n{request}\n\nFind one new passage in the transcript matching the requested speaker and topic. Ignore quotes already in the note. Return MODE: EDIT followed by only the exact words spoken, inside double quotation marks, then {END_NOTE}. The app inserts the quote into the requested section and leaves all other text intact. If there is no matching passage, use MODE: REPLY, explain briefly, and end with {END_REPLY}."
-                )
-            } else {
-                let options = choices.iter().enumerate()
-                    .map(|(index, (speaker, text))| {
-                        let label = if speaker.is_empty() { String::new() } else { format!("{speaker}: ") };
-                        format!("{}. {label}{text}", index + 1)
-                    })
-                    .collect::<Vec<_>>().join("\n");
-                format!("\nFind the sentence that best answers the request. Select among the literal transcript lines below.\n\n{options}\n\nCurrent request:\n{request}\n\nRespond with only the number of the matching line, or 0 if none matches.")
-            }
-        } else if let Some(SectionEdit::Append(name)) = &section_edit {
-            format!("\nCurrent request:\n{request}\n\nWrite MODE: EDIT on its own line, then one concise sentence naming only the specific items requested, then {END_NOTE}. Use the earlier question and answer to resolve references. The app supplies the {name} heading and preserves the existing note. Do not repeat the summary or heading. Omit unrelated details. If unsupported, use MODE: REPLY and end with {END_REPLY}.")
-        } else if let Some(SectionEdit::Concise(heading)) = &section_edit {
-            let body = &draft[section_body(draft, heading).ok_or(FAILED)?];
-            let target = (body.split_whitespace().count() * 2 / 3).max(1);
-            format!(
-                "\nCurrent request:\n{request}\n\nCondense just the following section to about {target} words. Use new wording. Keep the main facts and requested details. Combine related points where possible.\n\nSection: {heading}\n{body}\n\nWrite MODE: EDIT on its own line, then only the rewritten section text without a heading, then {END_NOTE}. If you cannot make the revision, use MODE: REPLY and end with {END_REPLY}."
-            )
-        } else {
-            format!(
-                "\nRespond to the current request only. For a question, discussion, or explanation, write MODE: REPLY on its own line, answer directly from the session, then {END_REPLY}. If an edit needs facts absent from the sources, explain what is missing in a reply.\n\
-                 For a note change, write MODE: EDIT on its own line, then the complete revised note, then {END_NOTE}. Apply the change now, without describing it. Start from the pending draft if present, otherwise the saved note. Preserve unrelated sections and prior edits. Add requested sections using relevant source facts. For tone or style, rephrase the relevant prose in new words without changing facts. For bullet formatting, keep sentences in order. Do not repeat the original note unchanged.\n\nCurrent request:\n{request}"
-            )
-        };
-        let shortening_for_validation = shortening.clone();
-        let section_for_validation = section_edit.clone();
-        let saved = session.summary.clone();
-        let transcript_for_validation = session.transcript.clone();
-        let pending = prior_note.clone();
-        let prompt = crate::jobs::SessionCoachPrompt {
-            panel_id, prefix: prefix(&session), turns: chat.prompt_turns(), draft: pending_draft, suffix, grammar,
-            edit_source: (!reply_only && matches!(section_edit, None | Some(SectionEdit::Bullets(_)))).then(|| draft.to_owned()),
-            validate: Box::new(move |text, final_attempt| {
-                if reply_only && !matches!(parse_output(text), Some(ModelOutput::Reply(_))) {
-                    return Err("Answer in chat using MODE: REPLY.");
-                }
-                validate_output(
-                    text, &saved, pending.as_deref().unwrap_or(&saved),
-                    &transcript_for_validation, section_for_validation.as_ref(),
-                    shortening_for_validation.as_deref(), final_attempt,
-                )
-            }),
-        };
-
+        let (prompt, section_edit, shortening) = build_prompt(&session, panel_id, &chat, prior_note.as_deref(), &request)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let app_for_result = app.clone();
         let job_for_result = job_id.clone();
@@ -1145,10 +1385,7 @@ pub fn session_coach_start<R: Runtime>(
             if let Ok(Some(mut chat)) = SavedChat::load(&store, &session_for_result) {
                 let (out, message, candidate) = match produced {
                     Ok((true, text)) => {
-                        let mut message = SessionCoachMessage::coach("Here's the change. Use it, or keep the old one?");
-                        message.proposal = Some(SessionCoachProposal { id: candidate_id.clone(), note: text.clone(),
-                            base: note.clone(), section: changed_section(&note, &text), accepted: false });
-                        chat.pending = Some(candidate_id.clone());
+                        let message = chat.propose(&candidate_id, &note, &text);
                         let candidate = Candidate {
                             session_id: session_for_result.clone(), id: candidate_id.clone(),
                             job_id: job_for_result.clone(), note: text.clone(), base: note.clone(),
@@ -1227,11 +1464,7 @@ pub fn session_coach_keep(
     {
         return Err("That revision is no longer available. Ask for a new one.");
     }
-    chat.pending = None;
-    chat.append(SessionCoachMessage::person("Keep the Old One"));
-    chat.append(SessionCoachMessage::coach(
-        "Kept your note as it was. What else would you like to change?",
-    ));
+    chat.keep();
     chat.save(&store, &session_id)?;
     state.candidates.remove(&session_id);
     state.last_completion = None;
@@ -1268,17 +1501,7 @@ pub fn session_coach_accept(
                     candidate.session_id == session_id && candidate.id == candidate_id
                 })
                 .ok_or("That revision is no longer available. Ask for a new one.")?;
-            if let Some(proposal) = chat
-                .messages
-                .iter_mut()
-                .filter_map(|message| message.proposal.as_mut())
-                .find(|proposal| proposal.id == candidate_id)
-            {
-                proposal.accepted = true;
-            }
-            chat.pending = None;
-            chat.append(SessionCoachMessage::person("Use This"));
-            chat.append(SessionCoachMessage::coach("Updated this session note."));
+            chat.accept(&candidate_id);
             let chat = chat.encode()?;
             let jobs = app.try_state::<Arc<JobQueue>>().ok_or(FAILED)?;
             let result = jobs
@@ -1485,7 +1708,7 @@ mod tests {
         let SectionEdit::QuoteReply(choices) = &mut edit else {
             panic!("expected a quote reply");
         };
-        *choices = quote_choices(&transcript, "");
+        *choices = quote_choices(&transcript, "", "");
         assert_eq!(
             resolve_output("1", note, note, &transcript, Some(&edit), None),
             Ok((false, format!("\"{passage}\"")))
@@ -1938,6 +2161,44 @@ mod tests {
     }
 
     #[test]
+    fn merge_preserves_surrounding_sections_and_rejects_other_headings() {
+        let note = "Data:\nSleep disrupted.\nAssessment:\nFatigue reported.\nPlan:\nReview sleep.";
+        assert!(matches!(SectionEdit::from_request(note, "add a Homework section"), Some(SectionEdit::Append(name)) if name == "Homework"));
+        let edit = SectionEdit::from_request(note, "combine Data and Assessment").unwrap();
+        let merge = |text: &str| resolve_output(&format!("MODE: EDIT\n{text}\n{END_NOTE}"), note, note, "", Some(&edit), None);
+        assert_eq!(merge("Sleep disrupted with fatigue."),
+            Ok((true, "Data and Assessment:\nSleep disrupted with fatigue.\nPlan:\nReview sleep.".into())));
+        assert!(merge("Plan:\nSomething else.").is_err());
+        assert!(SectionEdit::from_request(note, "merge Data and Plan").is_none());
+    }
+
+    #[test]
+    fn follow_up_appends_to_the_requested_section_without_rewriting_the_draft() {
+        for note in ["Data:\nSleep disrupted.\nPlan:\nReview sleep.", "Data: Sleep disrupted.\nPlan: Review sleep."] {
+            let edit = SectionEdit::from_request(note, "add that sleep detail to Data").unwrap();
+            let raw = format!("MODE: EDIT\nWaking at 3 am.\n{END_NOTE}");
+            assert_eq!(resolve_output(&raw, note, note, "", Some(&edit), None),
+                Ok((true, note.replace("disrupted.", "disrupted.\nWaking at 3 am."))));
+        }
+    }
+
+    #[test]
+    fn long_session_quote_defaults_to_data_and_keeps_literal_source_choices() {
+        let note = "Data:\nClient discussed stress.\n\nPlan:\nFollow up.";
+        let request = "Add a direct quote from the client about work";
+        let transcript = format!("{}[25:00] Client: My work keeps piling up.", "Therapist: How did that feel?\n".repeat(100));
+        let mut edit = SectionEdit::from_request(note, request).unwrap();
+        let SectionEdit::AddQuote { choices, .. } = &mut edit else { panic!() };
+        *choices = quote_choices(&transcript, note, request);
+        assert_eq!(choices.len(), 10);
+        let inline = "Data: Client discussed stress.\nPlan: Follow up.";
+        assert_eq!(append_quote(inline, "data", "\"My work keeps piling up.\"", &transcript),
+            Some(inline.replace("stress.", "stress.\n\"My work keeps piling up.\"")));
+        assert_eq!(resolve_output("1", note, note, &transcript, Some(&edit), None),
+            Ok((true, note.replace("stress.", "stress.\n\"My work keeps piling up.\""))));
+    }
+
+    #[test]
     fn targeted_quote_appends_a_new_grounded_passage_to_the_requested_section() {
         let note = "Data:\nClient said \"I worked overtime.\"\n\nAssessment:\nClient described worries.\n\nPlan:\nDiscuss boundaries.";
         let transcript = "Client: I worked overtime. I am worried about my job.";
@@ -1952,7 +2213,7 @@ mod tests {
             "Client described worries.\n\"I am worried about my job.\"",
         );
         if let SectionEdit::AddQuote { choices, .. } = &mut edit {
-            *choices = quote_choices(transcript, note);
+            *choices = quote_choices(transcript, note, "");
             assert_eq!(choices, &[("Client".into(), "I am worried about my job.".into())]);
         }
         for selection in [output, "1"] {
@@ -2081,3 +2342,6 @@ mod tests {
         assert_eq!(resolve_output(&raw, saved, &draft, "", None, None), Ok((false, reply.into())));
     }
 }
+
+#[cfg(all(feature = "remote-llm", not(feature = "fake-engines")))]
+pub mod host_eval;

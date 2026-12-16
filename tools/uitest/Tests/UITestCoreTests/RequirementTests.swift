@@ -41,15 +41,16 @@ private let releaseApp = "/Users/x/cargo-target/clone/release/bundle/macos/Scrib
     #expect(skipLine([.releaseBuild], context: RequirementContext(appPath: releaseApp, llmURL: nil)) == nil)
 }
 
-@Test func onDeviceLLMSkipsWhenUitestSendsARemoteURL() throws {
-    let line = try #require(skipLine([.onDeviceLLM], context: RequirementContext(appPath: debugApp, llmURL: HostLLM.url)))
-    #expect(line == "SKIPPED requires on-device-llm: Session Coach refuses a remote LLM and uitest would pass SCRIBULAR_LLM_URL=\(HostLLM.url); rerun with SCRIBULAR_LLM_URL= to force on-device")
+@Test func coachAcceptsLocalOrHostModel() {
+    #expect(skipLine([.onDeviceLLM], context: RequirementContext(appPath: debugApp, llmURL: HostLLM.url)) == nil)
     #expect(skipLine([.onDeviceLLM], context: RequirementContext(appPath: debugApp, llmURL: nil)) == nil)
     #expect(LLMResolution.override("").url == nil)
+    #expect(LLMResolution.hostDown.coachHostUnavailable)
+    #expect(!LLMResolution.host(HostLLM.url).coachHostUnavailable)
 }
 
 @Test func firstUnmetRequirementWins() throws {
-    let context = RequirementContext(appPath: debugApp, llmURL: HostLLM.url)
+    let context = RequirementContext(appPath: debugApp, llmURL: "http://other")
     let line = try #require(skipLine([.onDeviceLLM, .releaseBuild], context: context))
     #expect(line.hasPrefix("SKIPPED requires on-device-llm:"))
     #expect(skipLine([], context: context) == nil)

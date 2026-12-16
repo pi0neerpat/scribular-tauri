@@ -321,3 +321,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(feature = "remote-llm", not(feature = "fake-engines")))]
+pub use session::host_eval;
