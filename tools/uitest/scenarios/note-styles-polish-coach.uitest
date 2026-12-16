@@ -70,6 +70,7 @@ expect-within "Note changes" in "Practice note"
 screenshot "08-change"
 click "Keep the Old One"
 expect "I’ll keep the earlier version"
+screenshot "08-kept-original"
 expect-disabled "Changes" index 1
 press "Make it shorter" in "Coach conversation"
 expect "Choose one:" timeout 300s

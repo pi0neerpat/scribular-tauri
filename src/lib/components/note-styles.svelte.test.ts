@@ -108,6 +108,10 @@ it('offers both Coach entries and persists Hide only after the setting saves', a
   app = mount(NoteStyles, { target, context });
   const invitation = () => target.querySelector('[aria-label="Note style invitation"]');
   await vi.waitFor(() => expect(invitation()).not.toBeNull());
+  expect(invitation()?.querySelector('h3')?.textContent).toBe('Make notes that look like yours');
+  expect(invitation()?.querySelector('p')?.textContent).toBe(
+    'Paste a note you already like. Scribular learns its sections, length and voice, then shows you a practice note before anything changes. Everything stays on this Mac.',
+  );
   const headerAction = target.querySelector<HTMLButtonElement>('header .coach-entry')!;
   const cardAction = invitation()!.querySelector<HTMLButtonElement>('.coach-entry')!;
   const hide = button('Hide');

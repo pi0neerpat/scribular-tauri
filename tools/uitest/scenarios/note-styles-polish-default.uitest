@@ -27,6 +27,7 @@ press "Save" in "Note Style Coach"
 click "Edit My note style"
 click "My note style" in "Note style editor"
 paste-verified "UITest Recap" in "Note style editor"
+screenshot "rename-style"
 press "Save" in "Note style editor"
 expect "Show UITest Recap in style menu"
 click "New Recording"
@@ -37,6 +38,7 @@ type "UITest"
 wait 1s
 key enter
 expect "UITest Recap"
+screenshot "selected-style"
 # Loop keeps afplay available while selecting the app, then supersede with a fresh one-shot fixture before Start.
 play "src-tauri/tests/fixtures/audio/2-speakers-12s.wav" loop
 click "On a call" index 1
@@ -51,6 +53,7 @@ press "Stop" in-window "Scribular"
 stop-audio
 expect "Ask Coach to change the note" timeout 400s
 expect "· UITest Recap"
+screenshot "session-style"
 # The finished session opens on its Note tab; the fixture phrase is in the Transcript tab.
 press "Transcript" in "Session"
 expect "neighborhood" timeout 60s

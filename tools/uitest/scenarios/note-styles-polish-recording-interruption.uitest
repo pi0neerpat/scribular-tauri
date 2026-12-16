@@ -9,6 +9,8 @@ expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
 key cmd+,
 click "Keyboard Shortcuts"
+expect "Menu shortcuts"
+screenshot "keyboard-shortcuts"
 click "Enable background shortcut" index 1
 expect "Active: ⌃⌥⌘R"
 key cmd+w
@@ -31,6 +33,7 @@ expect "Pause" timeout 30s
 # Reset synthetic modifier state before clicking the notice.
 key escape
 expect "The note style coach closed because a recording started."
+screenshot "recording-interruption"
 click "Dismiss"
 expect-not "The note style coach closed because a recording started."
 expect "Pause"

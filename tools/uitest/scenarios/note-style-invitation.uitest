@@ -5,6 +5,9 @@ click "Continue"
 expect "Start recording" timeout 120s
 click "Note Styles"
 expect "Note style invitation"
+expect-within "Make notes that look like yours" in "Note style invitation"
+expect-within "Everything stays on this Mac." in "Note style invitation"
+screenshot "nsc-01"
 expect-not "New Blank Style"
 click "+ New Note Style" in "Note Styles actions" timeout 300s
 expect-within "Use an Example Note" in "Note Style Coach"
@@ -14,9 +17,11 @@ click "+ New Note Style" in "Note style invitation"
 expect-within "Use an Example Note" in "Note Style Coach"
 click "Cancel" in "Note Style Coach"
 expect "Note style invitation"
+hover "File"
 click "File"
 expect-within "+ New Note Style" in "File"
 expect-not-within "New Blank Style" in "File"
+screenshot-screen "file-menu"
 key escape
 click "Hide" in "Note style invitation"
 expect-not "Note style invitation"
@@ -27,4 +32,5 @@ expect "Start recording" timeout 120s
 click "Note Styles"
 expect-within "+ New Note Style" in "Note Styles actions"
 expect-not "Note style invitation"
+screenshot "after-hide"
 quit

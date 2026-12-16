@@ -20,6 +20,7 @@ type "Changed prompt"
 expect "Unsaved changes"
 close-window
 expect "Discard changes?"
+screenshot "discard-changes"
 click "Cancel" in "Discard changes?"
 expect-not "Discard changes?"
 expect "Note styles"
