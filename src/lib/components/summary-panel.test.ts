@@ -35,6 +35,24 @@ function pick(target: HTMLElement, id: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+it('places the first-note tip after the session header in reading order', () => {
+  const dismissTip = vi.fn();
+  const coach: CoachContext = {
+    availability: () => ({ reason: null, message: null, sessionMessage: null, retry: null }),
+    open: vi.fn(), firstNoteTip: () => true, tipSaving: () => false, tipSaveFailed: () => false,
+    dismissTip, styles: () => prompts, updateStyles: vi.fn(),
+  };
+  const target = document.createElement('div');
+  const app = mount(SummaryPanel, { target, props: { session, prompts }, context: new Map([[COACH_CONTEXT, coach]]) });
+  flushSync();
+  const tip = target.querySelector('aside[aria-label="Note style tip"]')!;
+  expect(target.querySelector('h1')!.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(tip.compareDocumentPosition(target.querySelector('[role="tablist"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  tip.querySelector<HTMLButtonElement>('button[aria-label="Dismiss tip"]')!.click();
+  expect(dismissTip).toHaveBeenCalledOnce();
+  unmount(app);
+});
+
 it('separates the duration, speakers, and style in the session header', () => {
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: { prompts, session: {

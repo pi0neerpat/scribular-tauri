@@ -1498,6 +1498,8 @@ pub async fn start_recording(
 ) -> Result<Session, String> {
     let (action, notify) = crate::shell::recording::Action::begin(tray_request)?;
     licensing.require_access()?;
+    #[cfg(debug_assertions)]
+    let title = std::env::var("SCRIBULAR_UITEST_RECORDING_TITLE").unwrap_or(title);
     let recorder = Arc::clone(&recorder);
     tauri::async_runtime::spawn_blocking(move || {
         let _action = action;
@@ -1947,6 +1949,19 @@ impl JobEvents for TauriJobEvents {
     }
 
     fn progress(&self, progress: SessionProgress) {
+        #[cfg(debug_assertions)]
+        let progress = match progress.state {
+            crate::store::SessionStatus::Recording | crate::store::SessionStatus::Summarizing => {
+                match std::env::var("SCRIBULAR_UITEST_RECORDING_PROGRESS") {
+                    Ok(message) => SessionProgress {
+                        message,
+                        ..progress
+                    },
+                    Err(_) => progress,
+                }
+            }
+            _ => progress,
+        };
         let _ = self.0.emit(SESSION_PROGRESS_EVENT, &progress);
         if progress.state != crate::store::SessionStatus::Done {
             return;
