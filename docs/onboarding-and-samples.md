@@ -68,7 +68,7 @@ Spec: `plans/2026-11-16-onboarding-spec.md`. PR1 covers AS1-AS3 only.
 ## What it does
 - After the first non-sample session completes a note, `src/lib/components/SummaryPanel.svelte` shows "Want notes that look like yours?" beside the StylePicker, with a coach entry (New Style from Example Note...) and Dismiss tip. Sample notes never trigger it.
 - The coach entry follows the shared coach availability gate; while recording it is disabled with its reason. Using the entry or dismissing the tip persists dismissal, and the tip never returns.
-- Note Styles shows the "Make notes that look like yours" card above built-ins while no custom style exists, with two entries into the note-style-coach route: New Style from Example Note... (Step 1) and Use a Sample Note (sample chooser open). The card is not dismissible and disappears once any custom style exists (`src/lib/components/note-styles.svelte.test.ts`).
+- Note Styles shows only “+ New Note Style” and “Hide” in the invitation above the built-ins. The first action opens Coach, where examples are available. Hiding the invitation or saving a custom style dismisses it permanently for that profile (`src/lib/components/note-styles.svelte.test.ts`).
 - If saving the dismissal fails, the tip stays and shows "Couldn't save the dismissal. Try Dismiss tip again."; if the tip check fails, `src/App.svelte` shows a Retry alert.
 
 ## How it works

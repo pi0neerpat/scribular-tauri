@@ -278,13 +278,9 @@
 
     {#if list}
       {#if coach && introCompleted === false}
-        <aside class="invitation" aria-label="Note style invitation">
-          <h3>Make notes that look like yours</h3>
-          <p>Paste a note you already like. Scribular learns its sections, length and voice, then shows you a practice note before anything changes. Everything stays on this Mac.</p>
-          <div class="actions">
-            {@render newStyle()}
-            <Button disabled={hidingIntro} onclick={hideIntro}>Hide</Button>
-          </div>
+        <aside class="invitation actions" aria-label="Note style invitation">
+          {@render newStyle()}
+          <Button disabled={hidingIntro} onclick={hideIntro}>Hide</Button>
         </aside>
       {/if}
       {#each groups as [groupName, prompts] (groupName)}
@@ -401,8 +397,6 @@
   .style-copy p { color: var(--theme-secondary-text); margin: 1px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .style-row + :global(.editor) { margin-top: 8px; }
   .invitation { margin-block: 12px; padding: 14px; background: color-mix(in srgb, var(--theme-info) 10%, var(--theme-surface)); border: 1px solid color-mix(in srgb, var(--theme-info) 20%, var(--theme-surface)); border-radius: var(--radius-card); }
-  .invitation h3 { margin: 0; font-size: var(--font-size-title); }
-  .invitation p { margin: 4px 0 10px; }
   .styles-page .veil { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--theme-scrim); }
   .alert-card { display: grid; gap: 7px; width: min(230px, calc(100vw - 54px)); padding: 16px; border-radius: var(--radius-sheet); background: var(--theme-surface); color: var(--theme-text); text-align: center; box-shadow: var(--shadow-sheet); }
   .alert-icon { display: grid; place-items: center; margin-inline: auto; width: 44px; height: 44px; border-radius: var(--radius-card); background: var(--theme-accent); color: var(--theme-on-accent); }
