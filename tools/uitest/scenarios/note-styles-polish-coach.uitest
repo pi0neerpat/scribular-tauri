@@ -60,6 +60,8 @@ expect-not "Reply to the coach"
 expect-disabled "Continue"
 click "Before" index 1 in "Compare the notes"
 expect-checked "Before"
+expect-not-within "Note changes" in "Practice note"
+pause 1s
 screenshot "08-before"
 click "After" index 1 in "Compare the notes"
 expect-checked "After"
