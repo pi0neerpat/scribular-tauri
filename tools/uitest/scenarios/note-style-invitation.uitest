@@ -5,8 +5,8 @@ click "Continue"
 expect "Start recording" timeout 120s
 click "Note Styles"
 expect "Note style invitation"
-expect-not-within "Make notes that look like yours" in "Note style invitation"
-expect-not-within "Everything stays on this Mac." in "Note style invitation"
+expect-within "Make notes that look like yours" in "Note style invitation"
+expect-within "Everything stays on this Mac." in "Note style invitation"
 screenshot "nsc-01"
 expect-not "New Blank Style"
 click "+ New Note Style" in "Note Styles actions" timeout 300s
