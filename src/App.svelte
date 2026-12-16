@@ -442,7 +442,7 @@
             {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
-          <div hidden={view !== 'record'}><RecordView bind:this={recordView}
+          <div class="record-page" hidden={view !== 'record'}><RecordView bind:this={recordView}
               {speech}
               {modelError}
               {preparingModels}
@@ -479,6 +479,7 @@
   {/if}
 </div>
 <style>
+  .record-page { height: 100%; }
   .frame { display: flex; flex-direction: column; height: 100%; }
   .titlebar { flex: 0 0 52px; user-select: none; }
   .frame-content { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }

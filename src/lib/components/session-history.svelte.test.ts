@@ -83,7 +83,7 @@ it('preserves sidebar rows, status details and actions across session transition
   app.openSession(item.id);
   await vi.waitFor(() => expect(button.getAttribute('aria-current')).toBe('page'));
   const status = button.querySelector('.row-status');
-  expect(status?.textContent?.trim()).toBe('');
+  expect(status?.querySelector('time')).toBeTruthy();
   const transitions = [
     ['recording', 'Recording started', []],
     ['finalizing', 'Preparing your transcript', ['Stop']],
@@ -98,7 +98,9 @@ it('preserves sidebar rows, status details and actions across session transition
     await tick();
     expect([...target.querySelectorAll('.session')]).toEqual([button, next]);
     expect(button.querySelector('.row-status')).toBe(status);
-    expect(status?.textContent).toContain(message);
+    expect(button.querySelectorAll('.row-copy > *')).toHaveLength(2);
+    if (state === 'done') expect(status?.querySelector('time')).toBeTruthy();
+    else expect(status?.textContent).toContain(message);
     expect(button.getAttribute('aria-label')).toContain(message);
     if (state === 'awaitingModel' || state === 'summarizing') {
       const ring = status?.querySelector('[role="progressbar"][aria-label="Writing note…"]');
@@ -366,6 +368,8 @@ it('keeps the sidebar row names, markers and context actions available with a la
   ];
   for (const { id, name, items } of entries) {
     const button = target.querySelector<HTMLButtonElement>(`[data-session-id="${id}"]`)!;
+    expect(button.querySelectorAll('.row-copy > *')).toHaveLength(2);
+    expect(button.querySelector('.row-status')?.textContent?.trim()).toBeTruthy();
     expect(button.getAttribute('aria-label')).toContain(name);
     expect(button.disabled).toBe(true);
     const row = button.closest('li')!;
@@ -417,6 +421,7 @@ it('shows the active recording clock in the sidebar and holds it while paused', 
   props.recording = true;
   await vi.waitFor(() => expect(target.textContent).toContain('Recording · 1:01'));
   expect(target.querySelector('button[aria-label="New Recording"]')?.getAttribute('aria-describedby')).toBe('sidebar-recording-status');
+  expect(record?.querySelector('strong + time')?.textContent).toBe('1:01');
   expect(target.querySelector('#sidebar-recording-status')?.closest('button')).toBeNull();
   api.onSessionLevels.mock.calls[0][0]({ sessionId: 'live', source: 'mic', activeElapsedMs: 70_000 });
   await tick();
@@ -429,6 +434,7 @@ it('shows the active recording clock in the sidebar and holds it while paused', 
   await tick();
   expect(target.querySelector('button[aria-label="New Recording"]')).toBe(record);
   expect(record?.hasAttribute('aria-describedby')).toBe(false);
+  expect(record?.querySelector('time')).toBeNull();
   expect(target.querySelector('#sidebar-recording-status')).toBeNull();
   unmount(app);
 });

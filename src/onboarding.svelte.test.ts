@@ -224,7 +224,8 @@ describe('AS1 welcome on first launch', () => {
     expect([...dialog()!.querySelectorAll('li strong')].map((row) => row.textContent)).toEqual([
       'Record any conversation', 'Notes, ready when you stop', 'Stays on this Mac',
     ]);
-    expect(dialog()?.querySelector<HTMLImageElement>('img')?.getAttribute('src')).toContain('128x128@2x.png');
+    expect(dialog()?.querySelectorAll('.app-icon, .app-icon > *')).toHaveLength(1);
+    expect(dialog()?.querySelector<HTMLImageElement>('img.app-icon')?.getAttribute('src')).toContain('128x128@2x.png');
     expect(next().disabled).toBe(true);
     expect(checkbox().checked).toBe(false);
     expect(calls('complete_onboarding')).toHaveLength(0);

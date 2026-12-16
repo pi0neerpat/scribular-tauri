@@ -2,6 +2,7 @@
 # Uses the recording path from session-w3-note with Keep audio enabled.
 launch
 expect "Welcome to Scribular"
+screenshot "welcome"
 key escape
 click "Continue"
 expect "Start recording" timeout 60s

@@ -231,6 +231,10 @@ describe('recording speaker-count prompt', () => {
     await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+    const controls = target.querySelector('.record-controls');
+    expect(controls?.querySelector('.clock')).toBeTruthy();
+    expect(controls?.querySelector('[aria-label="Stop"]')).toBeTruthy();
+    expect(controls?.querySelector('[role="toolbar"]')).toBeNull();
     expect(target.textContent).not.toContain('Retry app audio');
     emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'permissionRequired' });
     await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('App audio permission is required or unconfirmed.'));

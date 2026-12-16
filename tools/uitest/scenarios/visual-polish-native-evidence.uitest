@@ -8,6 +8,7 @@ expect-not "Downloading the speech model" timeout 120s
 expect-not "Verifying the speech model" timeout 120s
 expect "Click to record" timeout 60s
 expect "Sample session"
+expect-stable-button-frame "New Recording" in "Main navigation"
 screenshot "sidebar-before-recording"
 
 click "New Recording"
@@ -23,6 +24,7 @@ expect "Recording · 0:"
 expect-within "for all of the volunteers" in "Session history"
 expect-stable-button-frame "Neighborhood garden planning session" in "Session history"
 expect-stable-button-frame "Sample session" in "Session history"
+expect-stable-button-frame "New Recording" in "Main navigation"
 screenshot "sidebar-long-recording"
 
 wait 125s
@@ -35,12 +37,14 @@ expect "Writing your note" timeout 400s
 expect-within "for all of the volunteers" in "Session history" timeout 45s
 expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s
 expect-stable-button-frame "Sample session" in "Session history" timeout 45s
+expect-stable-button-frame "New Recording" in "Main navigation"
 screenshot "sidebar-long-writing"
 
 expect "Ask Coach to change the note" timeout 400s
 expect-within "Session ready." in "Session history" timeout 45s
 expect-stable-button-frame "Neighborhood garden planning session" in "Session history" timeout 45s
 expect-stable-button-frame "Sample session" in "Session history" timeout 45s
+expect-stable-button-frame "New Recording" in "Main navigation"
 screenshot "sidebar-long-complete"
 
 press-unscoped "Dismiss tip"
