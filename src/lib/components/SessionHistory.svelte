@@ -7,16 +7,18 @@
   import type { SessionProgress } from '../types/SessionProgress';
   import type { RecordingState } from '../types/RecordingState';
   import type { SessionLevel } from '../types/SessionLevel';
+  import type { ModelProgress } from '../types/ModelProgress';
   import type { NoteTab } from './note-tabs';
   import SummaryPanel from './SummaryPanel.svelte';
   import SampleBadge from './SampleBadge.svelte';
   import { accessState, allows } from '../license';
+  import { effectiveAppearance } from '../appearance-store';
   import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Trash } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
 
-  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
+  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, summaryModelProgress, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
     view?: AppView; navigationLocked?: boolean; recording?: boolean; recoverable?: boolean; onNavigate?: (view: AppView, opener?: HTMLElement, action?: () => void) => void;
-    onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
+    summaryModelProgress?: ModelProgress; onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
   } = $props();
   let sessions = $state<SessionListItem[]>([]);
   let hasSessions = $state(false);
@@ -250,17 +252,18 @@
 <div class="shell" class:sidebar-hidden={!sidebarVisible} data-tauri-drag-region>
   <aside bind:this={sidebar} aria-label="Sidebar" data-tour="sessions" hidden={!sidebarVisible}>
     <div data-tauri-drag-region></div>
-    <div class="sidebar">
+    <div class="sidebar" style:--sidebar-selected-fill={$effectiveAppearance.sidebarSelectionFill}>
       <SearchField bind:input={searchField} aria-label="Search sessions" placeholder="Search" value={query} oninput={(e) => { query = e.currentTarget.value; void refresh(); }} />
       <nav aria-label="Main navigation">
-        <div class="record-entry" class:recording class:selected={view === 'record'}>
+        <div class="record-entry">
           <SidebarRow onclick={(e) => onNavigate('record', e.currentTarget)} aria-label="New Recording"
             aria-describedby={recording ? 'sidebar-recording-status' : undefined}
             selected={view === 'record'} disabled={navigationDisabled(navigationLocked, 'record', view)}>
             <span class="record-dot"><RecordDot size={16} /></span>
             <strong>New Recording</strong>
+            {#if recording}<time datetime={`PT${elapsed}S`} aria-hidden="true">{elapsedText}</time>{/if}
           </SidebarRow>
-          {#if recording}<span id="sidebar-recording-status" class="recording-status">Recording · {elapsedText}</span>{/if}
+          {#if recording}<span id="sidebar-recording-status" class="sr-only">Recording · {elapsedText}</span>{/if}
         </div>
         <SidebarRow onclick={(e) => onNavigate('styles', e.currentTarget)} selected={view === 'styles'}>
           <span class="styles-icon"><Doc size={14} /></span> <strong>Note Styles</strong>
@@ -297,20 +300,19 @@
                         {#if item.isSample}<SampleBadge />{/if}
                         {#if recoverable}<Badge class="recover-badge">Recover</Badge>{/if}
                       </span>
-                      <span class="row-details">
-                        {#if group.label === 'Earlier' || !title.startsWith('Session at ')}<time>{date}</time>{#if minutes !== null} · {/if}{/if}
-                        {#if minutes !== null}{minutes < 1 ? '<1' : minutes} min{/if}
+                      <span class="row-status">
+                        {#if writing}
+                          <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
+                        {/if}
+                        {#if item.status !== 'done' && (event?.message || item.status === 'failed' || item.status === 'recording')}
+                          <span class="status-message">{event?.message || item.status}</span>
+                        {:else if !writing}
+                          <span class="row-details">
+                            {#if group.label === 'Earlier' || !title.startsWith('Session at ') || minutes === null}<time>{date}</time>{#if minutes !== null} · {/if}{/if}
+                            {#if minutes !== null}{minutes < 1 ? '<1' : minutes} min{/if}
+                          </span>
+                        {/if}
                       </span>
-                      {#if writing || item.status === 'failed' || event?.message}
-                        <span class="row-status">
-                          {#if writing}
-                            <span class="writing"><Ring label="Writing note…" value={event?.stepCount ? 100 * event.stepIndex / event.stepCount : 0} /> Writing note…</span>
-                          {/if}
-                          {#if event?.message || item.status === 'failed'}
-                            <span>{event?.message ?? item.status}</span>
-                          {/if}
-                        </span>
-                      {/if}
                     </span>
                     {#if item.copiedAt !== null}
                       <svg class="copied" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Copied">
@@ -366,7 +368,7 @@
               </article>
             {:else}
               <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts}
-                progress={progress[selected.id]}
+                progress={progress[selected.id]} {summaryModelProgress}
                 onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
             {/if}
           </div>
@@ -411,6 +413,9 @@
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; gap: 1px; }
   .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }
+  .sidebar :global(button.session[aria-current='page']), .record-entry > :global(button[aria-current='page']) {
+    background: var(--sidebar-selected-fill); border-color: var(--sidebar-selected-fill);
+  }
   .sidebar :global(button.session), nav :global(button) { padding: 5px 9px; border-radius: 8px; }
   nav strong, .row-title strong { font-weight: 500; }
   .styles-icon { display: flex; color: var(--theme-accent); }
@@ -426,28 +431,35 @@
   ul { padding: 0; margin: 0; list-style: none; }
   li + li { margin-top: 1px; }
   li :global(button.session:disabled) { pointer-events: none; }
-  .row-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .row-title { display: flex; align-items: center; gap: 4px; }
+  .row-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
+  .row-title { display: flex; align-items: center; gap: 4px; line-height: 18px; }
   .row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-details, .row-status, .recording-status { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
-  .row-details:empty { display: none; }
-  .sidebar :global([aria-current='page'] .row-details),
+  .row-status, .record-entry time { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .row-status { block-size: 15px; line-height: 15px; }
+  .row-details, .status-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidebar :global([aria-current='page'] .row-status),
-  .record-entry.selected .recording-status {
-    color: color-mix(in srgb, var(--theme-on-accent) 88%, var(--theme-accent));
+  .record-entry :global([aria-current='page'] time) {
+    color: color-mix(in srgb, var(--theme-on-accent) 88%, var(--sidebar-selected-fill));
   }
   .row-title :global(.recover-badge) {
     color: var(--theme-warning);
     background: color-mix(in srgb, var(--theme-warning) 16%, var(--theme-surface));
   }
-  .row-title :global(span:is(.recover-badge, .sample-badge)) { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; }
+  .row-title :global(span:is(.recover-badge, .sample-badge)) { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 10px; line-height: 14px; font-weight: 600; }
   .row-title :global(.sample-badge) { color: var(--theme-secondary-text); background: color-mix(in srgb, var(--theme-text) 8%, var(--theme-surface)); }
-  .record-entry { position: relative; }
-  .record-entry.recording > :global(button) { padding-bottom: calc(var(--font-size-caption) + 9px); }
-  .recording-status { position: absolute; bottom: 5px; inset-inline-start: 35px; pointer-events: none; }
-  .row-status, .writing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .record-entry :global(button) { white-space: nowrap; }
+  .record-entry time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .row-status, .writing { display: flex; align-items: center; gap: 4px; }
+  .writing { flex: none; white-space: nowrap; }
   .record-dot { display: flex; color: var(--theme-record); }
   .writing :global(svg) { width: 13px; height: 13px; }
+  .sidebar :global(button.session[aria-current='page'] .writing svg) {
+    stroke: color-mix(in srgb, var(--theme-on-accent) 55%, var(--sidebar-selected-fill));
+  }
+  .sidebar :global(button.session[aria-current='page'] .writing svg circle + circle) {
+    stroke: var(--theme-on-accent);
+  }
   .copied { flex: none; color: var(--theme-switch-on); }
   .sidebar :global([aria-current='page'] .copied) { color: inherit; }
   .context-menu { position: fixed; z-index: 2; min-width: 11rem; padding: 4px; border: 1px solid var(--theme-separator); border-radius: var(--radius-card); background: var(--theme-surface); box-shadow: var(--shadow-popover); }

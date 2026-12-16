@@ -87,12 +87,7 @@
 {/if}
 {#if open && !suspended}
   <Sheet class="welcome-sheet" labelledBy="welcome-title" open onCancel={() => {}}>
-    <div class="app-icon" aria-hidden="true">
-      <img src={appIcon} width="52" height="52" alt="" />
-      <svg width="34" height="32" viewBox="0 0 40 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-        <path d="M3 15v6m6-11v16m6-12v8m6-11h16m-16 7h12m-12 7h14" />
-      </svg>
-    </div>
+    <img class="app-icon" src={appIcon} width="52" height="52" alt="" />
     <!-- svelte-ignore a11y_autofocus (start focus at the dialog heading while the consent controls load) -->
     <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to Scribular</h2>
     <ul role="list">
@@ -141,17 +136,7 @@
     text-align: center;
   }
   :global(dialog.welcome-sheet::backdrop) { background: color-mix(in srgb, var(--theme-scrim) 50%, transparent); }
-  .app-icon {
-    display: grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    margin-inline: auto;
-    overflow: hidden;
-    border-radius: calc(var(--radius-sheet) - 2px);
-    color: var(--theme-on-accent);
-  }
-  .app-icon > * { grid-area: 1 / 1; }
+  .app-icon { display: block; margin-inline: auto; }
   h2 { margin: 10px 0 18px; font-size: var(--font-size-page-title); letter-spacing: -.3px; }
   .app-icon + h2:focus-visible { outline: none; }
   ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 13px; text-align: start; }

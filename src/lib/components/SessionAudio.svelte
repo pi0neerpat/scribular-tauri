@@ -142,6 +142,7 @@
 <style>
   .player-bar {
     display: flex; align-items: center; gap: 5px; padding: 8px; flex-wrap: wrap;
+    padding-inline: var(--session-content-inset, 8px);
     border-radius: var(--radius-card); background: var(--theme-card);
   }
   .player-bar :global(.icon) { width: 32px; font-size: var(--font-size-caption); }
@@ -162,6 +163,7 @@
   .lines { list-style: none; padding: 0; }
   .lines button {
     display: grid; gap: 2px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--radius-control);
+    padding-inline: var(--session-content-inset, 8px);
     background: transparent; color: var(--theme-text); text-align: start; cursor: pointer;
   }
   .lines button:hover { background: var(--theme-card); }

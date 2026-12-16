@@ -1,6 +1,7 @@
 <script lang="ts">
   // Records with the source chosen here and the remaining saved preferences.
   import { onMount, tick, type Snippet } from 'svelte';
+  import scribularIcon from '../../../src-tauri/icons/32x32.png';
   import {
     accessDenied,
     cancelTrayStart,
@@ -648,14 +649,6 @@
     }
   }
 
-  async function continueWithApp() {
-    try {
-      await setRecordingSource(source);
-      firstCall = false;
-      if (!recording && callPermissionStatus !== 'granted') await start();
-    } catch (e) { explainerError = String(e); }
-  }
-
   function chooseCallApp() {
     firstCall = false;
     void openPicker();
@@ -711,47 +704,49 @@
   </div>
 
   {#if recording}
-    <div class="recording" inert={askSpeakerCount}>
-      <p class="clock-caption">{capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…')}</p>
-      <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
-      <div class="levels">
-        <span class="meter-label"><Mic size={14} /> {labeled ? 'You' : 'In the room'}</span>
-        {@render meter('Microphone level', level.mic?.level ?? 0)}
-        {#if labeled}
-          <span class="meter-label">{@render appTile(recordingApp)} {recordingApp}</span>
-          {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
+    <div class="record-controls">
+      <div class="recording" inert={askSpeakerCount}>
+        <p class="clock-caption">{capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…')}</p>
+        <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
+        <div class="levels">
+          <span class="meter-label"><Mic size={14} /> {labeled ? 'You' : 'In the room'}</span>
+          {@render meter('Microphone level', level.mic?.level ?? 0)}
+          {#if labeled}
+            <span class="meter-label">{@render appTile(recordingApp)} {recordingApp}</span>
+            {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
+          {/if}
+        </div>
+        {#if hearingWarning}
+          <Callout tone="warning" role="status">
+            <span aria-hidden="true">⚠</span>
+            <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
+          </Callout>
+        {:else if !labeled || level.system?.hearing === 'hearing'}
+          <p class="hearing"><span class="status-dot open" aria-hidden="true"></span> Hearing you{labeled ? ` and ${recordingApp}` : ''}</p>
         {/if}
       </div>
-      {#if hearingWarning}
-        <Callout tone="warning" role="status">
-          <span aria-hidden="true">⚠</span>
-          <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
-        </Callout>
-      {:else if !labeled || level.system?.hearing === 'hearing'}
-        <p class="hearing"><span class="status-dot open" aria-hidden="true"></span> Hearing you{labeled ? ` and ${recordingApp}` : ''}</p>
-      {/if}
-    </div>
 
-    <div class="record-actions">
-      <div class="action" inert={askSpeakerCount}>
-        <IconButton class="pause-button" aria-label={pauseLabel} onclick={togglePause} disabled={busy}>
-          <span class={pauseLabel === 'Pause' ? 'pause-mark' : 'resume-mark'} aria-hidden="true"></span>
-        </IconButton>
-        <span aria-hidden="true">{pauseLabel}</span>
-      </div>
-      <div class="action stop-anchor">
-        <button class="disc stop-button" bind:this={stopButton} aria-label="Stop" onclick={stop} disabled={busy || askSpeakerCount}>
-          <span class="stop-mark" aria-hidden="true"></span>
-        </button>
-        <span aria-hidden="true" inert={askSpeakerCount}>Stop</span>
-        <Popover open={askSpeakerCount} class="speaker-popover" role="dialog" aria-modal="true" aria-labelledby={speakerTitleId} tabindex={-1} onkeydown={confineDialogFocus}>
-          <h3 id={speakerTitleId}>How many people spoke?</h3>
-          <p>You can fix names afterwards.</p>
-          <Button variant="primary" onclick={() => stopWithCount(2)}>2 people</Button>
-          <Button onclick={() => stopWithCount(3)}>3 people</Button>
-          <Button onclick={() => stopWithCount(null)}>4 or more</Button>
-          <Button variant="link" onclick={() => (askSpeakerCount = false)}>Keep Recording</Button>
-        </Popover>
+      <div class="record-actions">
+        <div class="action" inert={askSpeakerCount}>
+          <IconButton class="pause-button" aria-label={pauseLabel} onclick={togglePause} disabled={busy}>
+            <span class={pauseLabel === 'Pause' ? 'pause-mark' : 'resume-mark'} aria-hidden="true"></span>
+          </IconButton>
+          <span aria-hidden="true">{pauseLabel}</span>
+        </div>
+        <div class="action stop-anchor">
+          <button class="disc stop-button" bind:this={stopButton} aria-label="Stop" onclick={stop} disabled={busy || askSpeakerCount}>
+            <span class="stop-mark" aria-hidden="true"></span>
+          </button>
+          <span aria-hidden="true" inert={askSpeakerCount}>Stop</span>
+          <Popover open={askSpeakerCount} class="speaker-popover" role="dialog" aria-modal="true" aria-labelledby={speakerTitleId} tabindex={-1} onkeydown={confineDialogFocus}>
+            <h3 id={speakerTitleId}>How many people spoke?</h3>
+            <p>You can fix names afterwards.</p>
+            <Button variant="primary" onclick={() => stopWithCount(2)}>2 people</Button>
+            <Button onclick={() => stopWithCount(3)}>3 people</Button>
+            <Button onclick={() => stopWithCount(null)}>4 or more</Button>
+            <Button variant="link" onclick={() => (askSpeakerCount = false)}>Keep Recording</Button>
+          </Popover>
+        </div>
       </div>
     </div>
   {:else}
@@ -874,7 +869,7 @@
     <Card>
       <div class="settings-preview" aria-hidden="true" inert>
         <strong>System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording</strong>
-        <div class="settings-row">{@render appTile('Scribular')} Scribular <Switch checked={callPermissionStatus === 'granted'} disabled /></div>
+        <div class="settings-row"><img src={scribularIcon} alt="" width="18" height="18" /> Scribular <Switch checked={callPermissionStatus === 'granted'} disabled /></div>
         {#if selectedApp}<div class="settings-row">{@render appTile(selectedApp)} {selectedApp} <Switch disabled /></div>{/if}
       </div>
     </Card>
@@ -895,15 +890,6 @@
         <Button onclick={explainerError ? (explainerShown ? openCallSettings : showCallExplainer) : helperError ? () => refreshApps(false, true) : () => systemAudioPermissionStatus().then((status) => { permissionStatus = status; statusError = null; }).catch((e) => { statusError = String(e); })}>Retry</Button>
       </Callout>
     {/if}
-    {#if callPermissionStatus !== 'granted'}
-      {#if selectedApp}
-        <Button variant="link" disabled={!explainerShown} onclick={continueWithApp}>Try recording</Button>
-      {:else}
-        <Button variant="link" disabled={!explainerShown} onclick={chooseCallApp}>Choose an app to try recording</Button>
-      {/if}
-    {:else}
-      <p aria-hidden="true">Choose an app to try recording</p>
-    {/if}
     <div class="sheet-actions">
       <Button onclick={notNow}>Not Now</Button>
       {#if callPermissionStatus === 'granted'}
@@ -919,7 +905,9 @@
   .record-plate {
     position: relative;
     container-type: inline-size;
-    min-height: min(34rem, 70vh);
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
     border-radius: var(--radius-card);
     color: var(--theme-text);
     background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
@@ -946,12 +934,12 @@
   @container (max-width: 460px) {
     .style-pill :global(label > span:first-child) { position: absolute; clip-path: inset(50%); }
   }
+  .idle, .record-controls { margin-block: auto; text-align: center; overflow-wrap: anywhere; }
   .idle {
     display: grid;
     justify-items: center;
     gap: 10px;
-    padding: clamp(24px, 9vh, 90px) 16px 28px;
-    text-align: center;
+    padding: 24px 16px;
   }
   .caption { font-size: 12px; }
   .caption, .clock-caption, .action > span, .stop-anchor p {
@@ -1065,7 +1053,7 @@
     display: grid;
     justify-items: center;
     gap: 8px;
-    padding: clamp(16px, 5vh, 52px) 16px 0;
+    padding-inline: 16px;
   }
   .clock {
     font-size: 46px;
@@ -1075,7 +1063,7 @@
     font-weight: 300;
     color: var(--theme-heading);
   }
-  .levels { display: grid; align-items: center; grid-template-columns: auto minmax(0, 240px); gap: 6px 10px; max-width: 100%; }
+  .levels { display: grid; align-items: center; grid-template-columns: auto minmax(80px, 240px); gap: 6px 10px; max-width: 100%; }
   .meter-label { font-size: 12px; overflow-wrap: anywhere; }
   .meter-label .app-tile { inline-size: 14px; block-size: 14px; border-radius: 3px; }
   .level { display: block; min-width: 80px; }

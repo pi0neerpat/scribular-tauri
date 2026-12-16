@@ -3,6 +3,17 @@ name: Release macOS (signed + notarized)
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Installer only or installer plus updater feed
+        type: choice
+        options: [updater, installer-only]
+        default: updater
+        required: true
+      version:
+        description: Prepared version for installer-only mode
+        type: string
+        default: '2.0.0'
+        required: false
       bump:
         description: Version increment
         type: choice
@@ -10,7 +21,7 @@ on:
         default: patch
         required: true
       publish:
-        description: Publish a draft release to scribular-tauri-releases
+        description: Publish to scribular-tauri-releases
         type: boolean
         default: false
         required: true
@@ -30,10 +41,13 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      RELEASE_REPO: pi0neerpat/scribular-tauri-releases
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: ${{ inputs.publish }}
 
       - uses: actions/setup-node@v5
         with:
@@ -47,31 +61,53 @@ jobs:
       - name: Test release tools
         run: node --test scripts/release-tools.test.mjs
 
-      - name: Bump version
-        id: version
+      - name: Bump version for updater release
+        if: inputs.mode == 'updater'
         run: |
           VERSION=$(node scripts/bump-version.mjs '${{ inputs.bump }}')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Check publish target and version
+      - name: Check prepared installer version
+        if: inputs.mode == 'installer-only'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/check-release-version.mjs "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DMG_NAME=Scribular_${VERSION}_aarch64.dmg" >> "$GITHUB_ENV"
+          echo "Prepared source $GITHUB_SHA for v$VERSION"
+
+      - name: Check publish target and source tag
         if: inputs.publish
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          RELEASE_REPO: pi0neerpat/scribular-tauri-releases
+          RELEASE_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          test "$RELEASE_REPO" != "pi0neerpat/scribular-releases" || { echo 'Refusing to publish Tauri updates to the Electron feed'; exit 1; }
+          test "$RELEASE_REPO" = "pi0neerpat/scribular-tauri-releases" || { echo 'Refusing to publish outside the Tauri release repository'; exit 1; }
           test "$GITHUB_REF" = refs/heads/main || { echo 'Publish from main only'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'RELEASES_REPO_TOKEN is required for publish=true'; exit 1; }
           TAG="v$VERSION"
-          git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/tag-check.txt"
-          if [ -s "$RUNNER_TEMP/tag-check.txt" ]; then echo "Tag $TAG already exists"; exit 1; fi
+          git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" > "$RUNNER_TEMP/tag-check.txt"
+          if [ -s "$RUNNER_TEMP/tag-check.txt" ]; then
+            TAG_COMMIT=$(awk 'END {print $1}' "$RUNNER_TEMP/tag-check.txt")
+            if [ "$RELEASE_MODE" != installer-only ] || [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "Source tag $TAG already exists at $TAG_COMMIT"
+              exit 1
+            fi
+            echo "SOURCE_TAG_EXISTS=true" >> "$GITHUB_ENV"
+          fi
+          test "$(gh api "repos/$RELEASE_REPO" --jq '(.private == false) and (.permissions.push == true)')" = true || { echo 'Publishing requires write access to the public Tauri release repository'; exit 1; }
           gh release list --repo "$RELEASE_REPO" --limit 1000 --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/release-tags.txt"
           if grep -Fxq "$TAG" "$RUNNER_TEMP/release-tags.txt"; then
             # A leftover draft from a failed run is safe to replace; a published release is not.
             [ "$(gh release view "$TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" = true ] || { echo "Release $TAG already exists"; exit 1; }
           fi
+
+      - name: Check updater feed version
+        if: inputs.publish && inputs.mode == 'updater'
+        run: |
+          set -euo pipefail
           STATUS=$(curl -sS -L -o "$RUNNER_TEMP/latest.json" -w '%{http_code}' https://github.com/pi0neerpat/scribular-tauri-releases/releases/latest/download/latest.json)
           if [ "$STATUS" = 200 ]; then
             node -e 'const fs=require("node:fs"); const latest=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const semver=(s)=>s.split(".").map(Number); const a=semver(process.env.VERSION), b=semver(latest.version); if (!(a[0]>b[0] || (a[0]===b[0] && a[1]>b[1]) || (a[0]===b[0] && a[1]===b[1] && a[2]>b[2]))) { console.error(`${process.env.VERSION} must be greater than ${latest.version}`); process.exit(1); }' "$RUNNER_TEMP/latest.json"
@@ -84,6 +120,7 @@ jobs:
           echo 'ae77050cdae565496059d96f5ab33d77b397a0864282a4e4a26e3b3b3effb948  .native/sherpa-onnx-v1.13.8-osx-arm64-shared-lib.tar.bz2' | shasum -a 256 -c
 
       - name: Build, sign, notarize and sign updater bundle
+        if: inputs.mode == 'updater'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -98,6 +135,18 @@ jobs:
           set -euo pipefail
           npm run tauri build
 
+      - name: Build, sign and notarize installer
+        if: inputs.mode == 'installer-only'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ github.workspace }}/.native
+        run: npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
       - name: Notarize and staple DMG
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -109,18 +158,16 @@ jobs:
           xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
           xcrun stapler staple "$DMG"
 
-      - name: Verify signature, notarization, staple and updater bundle
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Verify app and DMG
         run: |
           set -euo pipefail
           BUNDLE=src-tauri/target/release/bundle
           APP="$BUNDLE/macos/Scribular.app"
           DMG=$(ls "$BUNDLE"/dmg/*.dmg)
-          TARBALL="$BUNDLE/macos/Scribular.app.tar.gz"
           ls -la "$APP/Contents/Frameworks"
           BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$VERSION"
+          test "$(lipo -archs "$BIN")" = arm64
           otool -l "$BIN" | grep -A2 LC_RPATH | grep -F 'path @executable_path/../Frameworks ' >/dev/null
           LIBS=$(otool -L "$BIN" | awk '/@rpath\//{sub("@rpath/","",$1); print $1}')
           grep libllama <<<"$LIBS" >/dev/null
@@ -139,6 +186,17 @@ jobs:
           xcrun stapler validate "$APP"
           xcrun stapler validate "$DMG"
           spctl -a -vv -t open --context context:primary-signature "$DMG"
+          du -h "$DMG" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign and verify updater archive
+        if: inputs.mode == 'updater'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APP=src-tauri/target/release/bundle/macos/Scribular.app
+          TARBALL="$APP.tar.gz"
           # The generated archive may predate notarization/stapling; rebuild and re-sign it from the verified app.
           tar -czf "$TARBALL" -C "$(dirname "$APP")" "$(basename "$APP")"
           npx tauri signer sign --app-version "$VERSION" "$TARBALL"
@@ -152,18 +210,17 @@ jobs:
           node -e 'const fs=require("node:fs"); const c=JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json")); fs.writeFileSync(process.env.RUNNER_TEMP+"/updater.pub", Buffer.from(c.plugins.updater.pubkey,"base64"))'
           base64 -D -i "$TARBALL.sig" -o "$RUNNER_TEMP/updater.sig"
           minisign -Vm "$TARBALL" -x "$RUNNER_TEMP/updater.sig" -p "$RUNNER_TEMP/updater.pub"
-          du -h "$DMG" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create latest.json
+        if: inputs.mode == 'updater'
         env:
           RELEASE_NOTES: ${{ inputs.notes }}
         run: node scripts/make-latest-json.mjs "$VERSION" "$RELEASE_NOTES" src-tauri/target/release/bundle/macos/Scribular.app.tar.gz.sig "https://github.com/pi0neerpat/scribular-tauri-releases/releases/download/v$VERSION/Scribular.app.tar.gz" "$RUNNER_TEMP/latest.json"
 
       - name: Publish updater release
-        if: inputs.publish
+        if: inputs.publish && inputs.mode == 'updater'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          RELEASE_REPO: pi0neerpat/scribular-tauri-releases
           RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
@@ -179,7 +236,7 @@ jobs:
           gh release edit "$TAG" --repo "$RELEASE_REPO" --draft=false
 
       - name: Commit bump and tag after publish
-        if: inputs.publish
+        if: inputs.publish && inputs.mode == 'updater'
         run: |
           set -euo pipefail
           git diff -- src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json package.json > "$RUNNER_TEMP/version-bump.patch"
@@ -194,19 +251,63 @@ jobs:
 
       - name: Stage release verification artifacts
         env:
-          RUNNER_TEMP: ${{ runner.temp }}
+          RELEASE_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           ARTIFACT="$RUNNER_TEMP/release-artifact"
           mkdir -p "$ARTIFACT"
-          cp src-tauri/target/release/bundle/dmg/*.dmg "$ARTIFACT/"
-          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz "$ARTIFACT/"
-          cp src-tauri/target/release/bundle/macos/Scribular.app.tar.gz.sig "$ARTIFACT/"
-          cp "$RUNNER_TEMP/latest.json" "$ARTIFACT/"
-          test "$(find "$ARTIFACT" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 4
+          BUNDLE=src-tauri/target/release/bundle
+          if [ "$RELEASE_MODE" = installer-only ]; then
+            test -z "$(find "$BUNDLE" \( -name '*.tar.gz' -o -name '*.sig' \) -print)"
+            cp "$BUNDLE/dmg/$DMG_NAME" "$ARTIFACT/"
+            (cd "$ARTIFACT" && shasum -a 256 "$DMG_NAME") | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cp "$BUNDLE"/dmg/*.dmg "$ARTIFACT/"
+            cp "$BUNDLE/macos/Scribular.app.tar.gz" "$BUNDLE/macos/Scribular.app.tar.gz.sig" "$RUNNER_TEMP/latest.json" "$ARTIFACT/"
+            test "$(find "$ARTIFACT" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 4
+          fi
           ls -lh "$ARTIFACT"
 
       - uses: actions/upload-artifact@v7
         with:
           name: Scribular-macos-arm64
           path: ${{ runner.temp }}/release-artifact/*
+          if-no-files-found: error
+
+      - name: Publish verified installer
+        if: inputs.publish && inputs.mode == 'installer-only'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          DMG="$RUNNER_TEMP/release-artifact/$DMG_NAME"
+          SHA256=$(shasum -a 256 "$DMG" | awk '{print $1}')
+          URL="https://github.com/$RELEASE_REPO/releases/download/$TAG/$DMG_NAME"
+          electron_latest() {
+            curl --fail --silent --show-error --retry 3 https://api.github.com/repos/pi0neerpat/scribular-releases/releases/latest |
+              jq -e '{tag: .tag_name, assets: ([.assets[].browser_download_url] | sort)}'
+          }
+          electron_latest > "$RUNNER_TEMP/electron-before.json"
+
+          if DRAFT=$(gh release view "$TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft); then
+            test "$DRAFT" = true || { echo "Release $TAG already exists"; exit 1; }
+          else
+            gh release create "$TAG" --repo "$RELEASE_REPO" --draft --title "$TAG" --notes "$RELEASE_NOTES"
+          fi
+          gh release upload "$TAG" "$DMG" --repo "$RELEASE_REPO" --clobber
+          gh release view "$TAG" --repo "$RELEASE_REPO" --json isDraft,assets |
+            jq -e --arg name "$DMG_NAME" --arg digest "sha256:$SHA256" '(.isDraft == true) and ((.assets | map({name,digest,state})) == [{name:$name,digest:$digest,state:"uploaded"}])'
+
+          if [ "${SOURCE_TAG_EXISTS:-false}" != true ]; then
+            git push origin "$GITHUB_SHA:refs/tags/$TAG"
+          fi
+          gh release edit "$TAG" --repo "$RELEASE_REPO" --draft=false --latest=false --notes "$RELEASE_NOTES"
+
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors "$URL" -o "$RUNNER_TEMP/public.dmg"
+          echo "$SHA256  $RUNNER_TEMP/public.dmg" | shasum -a 256 -c
+          electron_latest > "$RUNNER_TEMP/electron-after.json"
+          diff -u "$RUNNER_TEMP/electron-before.json" "$RUNNER_TEMP/electron-after.json"
+          cat "$RUNNER_TEMP/electron-after.json"
+          echo "Verified public installer: $URL" | tee -a "$GITHUB_STEP_SUMMARY"

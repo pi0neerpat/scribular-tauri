@@ -615,13 +615,20 @@ mod tests {
             events,
         )
     }
+    fn newer_version(patches: u64) -> String {
+        let mut version = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+        version.patch += patches;
+        version.to_string()
+    }
+
     #[test]
     fn newer_update_downloads_and_exposes_installable_only_when_ready() {
-        let fake = fake(Some("0.2.0"));
+        let offered = newer_version(1);
+        let fake = fake(Some(&offered));
         let (manager, _, events) = manager(fake, Arc::new(AtomicBool::new(false)));
         manager.check();
         assert!(
-            matches!(manager.state(), UpdateState::Ready { ref version, installable: true, .. } if version == "0.2.0")
+            matches!(manager.state(), UpdateState::Ready { ref version, installable: true, .. } if version == &offered)
         );
         let events = events.lock().unwrap();
         assert_eq!(events[0], UpdateState::Checking { installable: false });
@@ -642,7 +649,7 @@ mod tests {
     }
     #[test]
     fn concurrent_checks_download_once() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         let (manager, _, _) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
         let start = std::sync::Barrier::new(8);
         std::thread::scope(|scope| {
@@ -657,7 +664,7 @@ mod tests {
     }
     #[test]
     fn same_or_older_update_is_not_downloaded() {
-        for version in ["0.1.0", "0.0.9"] {
+        for version in [env!("CARGO_PKG_VERSION"), "0.0.0"] {
             let fake = fake(Some(version));
             let (manager, _, _) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
             manager.check();
@@ -671,7 +678,7 @@ mod tests {
         let (updates, _, _) = manager(none, Arc::new(AtomicBool::new(false)));
         updates.check();
         assert_eq!(updates.state(), UpdateState::Idle { installable: false });
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         fake.fail_download.store(true, Ordering::SeqCst);
         let (updates, _, events) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
         updates.check();
@@ -689,7 +696,7 @@ mod tests {
     }
     #[test]
     fn busy_install_is_refused_and_install_error_does_not_restart() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         fake.fail_install.store(true, Ordering::SeqCst);
         let busy = Arc::new(AtomicBool::new(false));
         let (manager, restarts, _) = manager(Arc::clone(&fake), Arc::clone(&busy));
@@ -714,7 +721,7 @@ mod tests {
     #[test]
     fn automatic_checks_obey_persisted_preference_and_manual_checks_still_work() {
         let db = store();
-        let source = fake(Some("0.2.0"));
+        let source = fake(Some(&newer_version(1)));
         let (updates, _, _) = manager(Arc::clone(&source), Arc::new(AtomicBool::new(false)));
         db.set_app_settings(crate::store::AppSettings {
             check_for_updates_automatically: false,
@@ -735,13 +742,14 @@ mod tests {
 
     #[test]
     fn ready_alert_is_claimed_once_and_busy_restart_requires_confirmation() {
-        let source = fake(Some("0.2.0"));
+        let offered = newer_version(1);
+        let source = fake(Some(&offered));
         let (updates, restarts, _) = manager(Arc::clone(&source), Arc::new(AtomicBool::new(true)));
-        assert!(!updates.claim_ready_alert("0.2.0"));
+        assert!(!updates.claim_ready_alert(&offered));
         updates.check();
-        assert!(!updates.claim_ready_alert("0.1.0"));
-        assert!(updates.claim_ready_alert("0.2.0"));
-        assert!(!updates.claim_ready_alert("0.2.0"));
+        assert!(!updates.claim_ready_alert(env!("CARGO_PKG_VERSION")));
+        assert!(updates.claim_ready_alert(&offered));
+        assert!(!updates.claim_ready_alert(&offered));
         assert_eq!(updates.install(), Err(BUSY.into()));
         assert_eq!(source.installs.load(Ordering::SeqCst), 0);
         updates.install_confirmed().unwrap();
@@ -750,7 +758,7 @@ mod tests {
 
     #[test]
     fn readiness_ticker_emits_only_when_busy_changes() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         let busy = Arc::new(AtomicBool::new(true));
         let (manager, _, events) = manager(fake, Arc::clone(&busy));
         manager.check();
@@ -772,7 +780,7 @@ mod tests {
     #[test]
     fn marker_is_written_before_install_and_exit_install_respects_busy() {
         let db = store();
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         *fake.store.lock().unwrap() = Some(Arc::clone(&db));
         let busy = Arc::new(AtomicBool::new(false));
         let (manager, restarts, _) = manager(Arc::clone(&fake), Arc::clone(&busy));
@@ -785,7 +793,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             (marker.from.as_str(), marker.to.as_str(), marker.attempts),
-            (env!("CARGO_PKG_VERSION"), "0.2.0", 0)
+            (env!("CARGO_PKG_VERSION"), newer_version(1).as_str(), 0)
         );
         assert_eq!(restarts.load(Ordering::SeqCst), 0);
         busy.store(true, Ordering::SeqCst);
@@ -795,7 +803,7 @@ mod tests {
 
     #[test]
     fn install_gate_remains_held_during_install_and_restart() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         let gate = Arc::new(Mutex::new(()));
         *fake.gate.lock().unwrap() = Some(Arc::clone(&gate));
         let restart_gate = Arc::clone(&gate);
@@ -820,29 +828,31 @@ mod tests {
     fn marker_counts_failed_launches_and_skips_after_three_but_clears_after_success() {
         let db = store();
         let updates = manager(fake(None), Arc::new(AtomicBool::new(false))).0;
+        let offered = newer_version(1);
         db.set_setting(
             PENDING_UPDATE_INSTALL,
-            r#"{"from":"0.1.0","to":"0.2.0","attempts":2}"#,
+            &serde_json::json!({"from": "0.1.0", "to": offered, "attempts": 2}).to_string(),
         )
         .unwrap();
         updates.reconcile_marker_at(&db, "0.1.0");
         assert_eq!(
             db.get_setting(SKIPPED_UPDATE_VERSION).unwrap().as_deref(),
-            Some("0.2.0")
+            Some(offered.as_str())
         );
         assert_eq!(db.get_setting(PENDING_UPDATE_INSTALL).unwrap(), None);
         db.set_setting(
             PENDING_UPDATE_INSTALL,
-            r#"{"from":"0.1.0","to":"0.2.0","attempts":1}"#,
+            &serde_json::json!({"from": "0.1.0", "to": offered, "attempts": 1}).to_string(),
         )
         .unwrap();
-        updates.reconcile_marker_at(&db, "0.2.0");
+        updates.reconcile_marker_at(&db, &offered);
         assert_eq!(db.get_setting(PENDING_UPDATE_INSTALL).unwrap(), None);
-        let skipped = manager(fake(Some("0.2.0")), Arc::new(AtomicBool::new(false))).0;
+        let skipped_source = fake(Some(&offered));
+        let skipped = manager(skipped_source, Arc::new(AtomicBool::new(false))).0;
         skipped.set_store(Arc::clone(&db));
         skipped.check();
         assert_eq!(skipped.state(), UpdateState::Idle { installable: false });
-        let newer_fake = fake(Some("0.2.1"));
+        let newer_fake = fake(Some(&newer_version(2)));
         let newer = manager(Arc::clone(&newer_fake), Arc::new(AtomicBool::new(false))).0;
         newer.set_store(db);
         newer.check();
@@ -851,7 +861,7 @@ mod tests {
 
     #[test]
     fn failed_install_on_quit_logs_and_returns_without_restart() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         fake.fail_install.store(true, Ordering::SeqCst);
         let (manager, restarts, _) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
         manager.check();
@@ -868,7 +878,7 @@ mod tests {
 
     #[test]
     fn quit_install_skips_when_gate_is_held() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         let gate = Arc::new(Mutex::new(()));
         let (manager, _, _) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
         let manager = UpdateManager {
@@ -896,7 +906,7 @@ mod tests {
 
     #[test]
     fn successful_install_clears_ready_state_before_following_quit_install() {
-        let fake = fake(Some("0.2.0"));
+        let fake = fake(Some(&newer_version(1)));
         let (manager, restarts, _) = manager(Arc::clone(&fake), Arc::new(AtomicBool::new(false)));
         manager.check();
         manager.install().unwrap();
