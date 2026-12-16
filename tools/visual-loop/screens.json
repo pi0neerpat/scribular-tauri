@@ -78,7 +78,7 @@
       "mockupHash": "#01",
       "viewport": { "width": 780, "height": 520 },
       "previewQuery": "screen=nsc-01&theme=light",
-      "designNotes": "Note Styles sidebar view listing Custom and Built-in styles with New from Example Note, New Blank Style, Edit/View actions, and Show in style menu toggles."
+      "designNotes": "Note Styles sidebar view with + New Note Style, Custom and Built-in groups, Edit/View actions, and Show in style menu toggles."
     },
     {
       "id": "sc-10",

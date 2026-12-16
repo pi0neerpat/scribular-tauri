@@ -1,5 +1,3 @@
-FICTIONAL SAMPLE NOTE — written for this demo. Not about a real person.
-
 Session Focus:
 The client reviewed their thought record from the week. The client noticed the thought "everyone thinks I'm lazy" showed up most on workdays.
 

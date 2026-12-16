@@ -39,7 +39,7 @@ public enum Command: Equatable {
     case expect(String)
     case expectNot(String)
     case expectWithin(String, within: String, present: Bool)
-    case expectInWindowBounds(String)
+    case expectInWindowBounds(String, buttonOnly: Bool = false)
     case expectStableButtonFrame(String, within: String)
     case scrollDown(String)
     case expectAlert(String)
@@ -288,10 +288,11 @@ public func parseScript(_ text: String) throws(ScriptError) -> [Step] {
             }
             command = .expectWithin(value, within: scope, present: first.text == "expect-within")
         case "expect-in-window-bounds":
-            guard args.count == 1, let label = quoted(args.first), !label.isEmpty else {
-                throw fail("usage: expect-in-window-bounds \"label\"")
+            let buttonOnly = args.count == 2 && !args[1].quoted && args[1].text == "button"
+            guard (args.count == 1 || buttonOnly), let label = quoted(args.first), !label.isEmpty else {
+                throw fail("usage: expect-in-window-bounds \"label\" [button]")
             }
-            command = .expectInWindowBounds(label)
+            command = .expectInWindowBounds(label, buttonOnly: buttonOnly)
         case "expect-stable-button-frame":
             guard args.count == 3, let label = quoted(args[0]), !label.isEmpty,
                   !args[1].quoted, args[1].text == "in",

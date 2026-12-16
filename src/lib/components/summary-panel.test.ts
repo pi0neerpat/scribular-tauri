@@ -23,7 +23,7 @@ const session: Session = {
   speakerMap: null, diarizationState: 'none', summary: 'saved summary', durationMs: 1000, timings: null,
   hasAudio: false, audioExpiresAt: null, previousSummary: null, previousPromptId: null, previousModelId: null, canRedo: false, copiedAt: null, isSample: false,
 };
-const prompts = { prompts: [{ id: 'prompt-1', name: 'Style', description: '', text: '', isDefault: false, showInStyleMenu: true, styleSpec: null }], activeId: 'prompt-1', createdId: null };
+const prompts = { prompts: [{ id: 'prompt-1', name: 'Style', description: '', text: '', isDefault: false, showInStyleMenu: true, styleSpec: null }], activeId: 'prompt-1', createdId: null, noteStyleIntroCompleted: true };
 
 afterEach(() => accessState.set(null));
 const named = (target: HTMLElement, label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim().replace(/^✓\s*/, '') === label);

@@ -288,7 +288,6 @@ pub fn set_state(
         ("shell-record", record_state.1),
         ("shell-pause", pause_state.1),
         ("shell-manage-styles", !locked),
-        ("shell-blank-style", writable && !locked && !recording),
         ("shell-find", !locked),
         ("shell-delete-all", !recording && has_sessions),
         ("shell-delete-session", can_delete),
@@ -346,8 +345,8 @@ pub fn set_coach_state(app: &AppHandle, enabled: bool, open: bool, reason: Optio
     overlay_coach_menu(app, open);
     let Some(menu) = app.menu() else { return };
     for (id, title) in [
-        ("shell-example-style", "New Style from Example Note…"),
-        ("shell-coach", "Make a Note Style from an Example…"),
+        ("shell-example-style", "+ New Note Style"),
+        ("shell-coach", "+ New Note Style"),
     ] {
         for top in menu.items().unwrap_or_default() {
             if let tauri::menu::MenuItemKind::Submenu(sub) = top {
@@ -426,11 +425,10 @@ pub fn build(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
         ("shell-pause", "Pause/Resume Recording", false, None),
         (
             "shell-example-style",
-            "New Style from Example Note…",
+            "+ New Note Style",
             false,
             None,
         ),
-        ("shell-blank-style", "New Blank Style", false, None),
         ("shell-copy-note", "Copy Note", false, None),
     ] {
         item(&app.handle(), &file, id, title, enabled, key)?;
@@ -573,7 +571,7 @@ pub fn build(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
         &app.handle(),
         &help,
         "shell-coach",
-        "Make a Note Style from an Example…",
+        "+ New Note Style",
         false,
         None,
     )?;
