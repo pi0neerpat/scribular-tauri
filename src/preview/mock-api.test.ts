@@ -96,6 +96,61 @@ describe('preview fixtures and mock-api', () => {
   });
 });
 
+describe('Note Style Coach and dictation preview commands', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('fills a draft from an example, publishes a practice note, and saves the style', async () => {
+    const api = await import('./mock-api');
+    const opened = await api.coachOpen(null);
+    const samples = await api.coachSamples();
+    const built = await api.coachBuild(samples[0].text, opened.id);
+    expect(built.spec?.sections[0].heading).toBe('Data');
+    const onResult = vi.fn();
+    const remove = await api.onCoachResult(onResult);
+    const jobId = await api.coachPractice(built.id);
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({
+      jobId, draft: expect.objectContaining({ id: built.id, note: expect.objectContaining({ text: expect.any(String) }) }),
+    }));
+    remove();
+    const saved = await api.coachSave(built.id, 'Custom preview style', true);
+    expect(saved.activeId).toBe(saved.createdId);
+    expect(saved.prompts.find((prompt) => prompt.id === saved.createdId)?.styleSpec).toEqual(built.spec);
+    const abandoned = await api.coachOpen(null);
+    await api.coachCancel(abandoned.id);
+    await expect(api.coachPractice(abandoned.id)).rejects.toThrow();
+  });
+
+  it('emits changing dictation levels and stops emitting after stop or cancel', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await import('./mock-api');
+      const listener = vi.fn();
+      const remove = await api.onCoachDictationLevel(listener);
+      const id = await api.startCoachDictation();
+      await vi.advanceTimersByTimeAsync(105);
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(listener.mock.calls.every(([level]) => level.id === id && level.rms >= 0 && level.rms <= 1)).toBe(true);
+      expect(new Set(listener.mock.calls.map(([level]) => level.rms)).size).toBeGreaterThan(1);
+      await api.stopCoachDictation(id);
+      await vi.advanceTimersByTimeAsync(70);
+      expect(listener).toHaveBeenCalledTimes(3);
+      const nextId = await api.startCoachDictation();
+      const lateListener = vi.fn();
+      const removeLate = await api.onCoachDictationLevel(lateListener);
+      expect(lateListener).toHaveBeenCalledExactlyOnceWith({ id: nextId, rms: expect.any(Number) });
+      expect(lateListener.mock.calls[0][0].rms).toBeGreaterThan(0.08);
+      await api.cancelCoachDictation(nextId);
+      await vi.advanceTimersByTimeAsync(70);
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(lateListener).toHaveBeenCalledTimes(1);
+      removeLate();
+      remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('session Coach preview commands', () => {
   beforeEach(() => vi.resetModules());
 
@@ -117,6 +172,15 @@ describe('session Coach preview commands', () => {
     expect(await api.getPromptList()).toEqual({ ...saved, createdId: null });
     expect(await api.getSession(id)).toEqual(accepted);
     expect(await api.sessionCoachStyleSave(preview!.previewId)).toBeNull();
+  });
+
+  it('skips an existing-style preview for the future-style demo request', async () => {
+    const api = await import('./mock-api');
+    const id = api.getPreviewConfig().targetSessionId;
+    const { unlisten } = await api.sessionCoachStart(id, 'future-style-demo', vi.fn(), vi.fn());
+    unlisten();
+    await api.sessionCoachAccept(id, 'assessment');
+    expect(await api.sessionCoachStylePreview('assessment')).toBeNull();
   });
 
   it('rejects a discarded style preview', async () => {

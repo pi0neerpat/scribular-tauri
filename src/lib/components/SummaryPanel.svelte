@@ -59,7 +59,7 @@
   let rewrittenStyle = $state<string | null>(null);
   let styleEdit = $state<{ id: string; note: string; prompt: string | null; model: string | null } | null>(null);
   let stylePreview = $state<SessionCoachStylePreview | null>(null);
-  let stylePhase = $state<'checking' | 'offered' | 'review' | 'saving' | null>(null);
+  let stylePhase = $state<'checking' | 'offered' | 'createStyle' | 'review' | 'saving' | null>(null);
   let styleError = $state('');
   let copyOffer = $state(false);
   let copyOfferShown = false;
@@ -162,7 +162,7 @@
   });
 
   $effect(() => {
-    if (stylePhase === 'offered' && !copyOffer) chatStyleOffer?.scrollIntoView?.({ block: 'nearest' });
+    if ((stylePhase === 'offered' || stylePhase === 'createStyle') && !copyOffer) chatStyleOffer?.scrollIntoView?.({ block: 'nearest' });
   });
 
   $effect(() => {
@@ -339,7 +339,16 @@
     try {
       const result = await sessionCoachStylePreview(id);
       if (styleEdit?.id !== id) return;
-      if (!result && !review) { clearStyleOffer(); return; }
+      if (!result && !review) {
+        if (coach && styleEdit.note.trim()) {
+          stylePreview = null;
+          stylePhase = 'createStyle';
+          styleError = '';
+        } else {
+          clearStyleOffer();
+        }
+        return;
+      }
       stylePreview = result;
       stylePhase = review ? 'review' : 'offered';
       styleError = result ? '' : 'This style is no longer available to update.';
@@ -604,6 +613,8 @@
 {#snippet styleOfferPrompt(acceptedEditId: string)}
   {#if stylePhase === 'offered' && styleEdit?.id === acceptedEditId}
     {' '}Also use these changes for your {styleName ? `${styleName} style` : 'style'}?
+  {:else if stylePhase === 'createStyle' && styleEdit?.id === acceptedEditId}
+    {' '}Do you want to use this style for future sessions?
   {/if}
 {/snippet}
 
@@ -612,6 +623,17 @@
     <div class="style-offer" bind:this={chatStyleOffer} role="group" aria-label="Style offer in Coach">
       <ReplyChips options={[carryStyleLabel]} primary skipFirst
         skipLabel="Just this note" onSkip={dismissStyle} onReply={reviewStyle} replyDisabled={!canSaveStyle} />
+    </div>
+  {:else if stylePhase === 'createStyle' && coach && styleEdit}
+    <div class="style-offer" bind:this={chatStyleOffer} role="group" aria-label="Style offer in Coach">
+      <ReplyChips options={['Create New Style']} primary skipFirst skipLabel="Not now" onSkip={dismissStyle}
+        onReply={() => {
+          if (!styleEdit) return;
+          const exampleText = styleEdit.note;
+          const opener = chatStyleOffer?.querySelector<HTMLElement>('button') ?? undefined;
+          clearStyleOffer();
+          coach.open({ exampleText }, opener);
+        }} replyDisabled={!canSaveStyle} />
     </div>
   {:else if stylePhase === 'review' || stylePhase === 'saving'}
     <Card label="Style preview">

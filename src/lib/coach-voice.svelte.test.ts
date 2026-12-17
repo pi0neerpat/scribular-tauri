@@ -1,19 +1,62 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({
   startCoachDictation: vi.fn<() => Promise<string>>(),
   stopCoachDictation: vi.fn<(id: string) => Promise<string>>(),
   cancelCoachDictation: vi.fn<(id?: string) => Promise<void>>(),
+  onCoachDictationLevel: vi.fn<(handler: (level: { id: string; rms: number }) => void) => Promise<() => void>>(),
 }));
 vi.mock('./api', () => rpc);
 
 import { appendDictation, createCoachVoice } from './coach-voice.svelte';
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.resetAllMocks();
   rpc.startCoachDictation.mockResolvedValue('dictation');
   rpc.cancelCoachDictation.mockResolvedValue(undefined);
+  rpc.onCoachDictationLevel.mockResolvedValue(vi.fn());
+});
+
+afterEach(() => vi.useRealTimers());
+
+it('shows only levels from the current recording and resets on stop', async () => {
+  const voice = createCoachVoice({ onTranscript: vi.fn(), isDisabled: () => false });
+  const unlisten = vi.fn();
+  rpc.onCoachDictationLevel.mockResolvedValueOnce(unlisten);
+  await voice.toggle();
+  const level = rpc.onCoachDictationLevel.mock.calls[0][0];
+  level({ id: 'old recording', rms: 0.3 });
+  vi.advanceTimersByTime(72);
+  expect(voice.bars.every((bar) => bar === 0)).toBe(true);
+  level({ id: 'dictation', rms: 0.3 });
+  expect(voice.bars.at(-1)).toBe(1);
+  expect(voice.bars.at(-2)).toBe(0);
+  vi.advanceTimersByTime(72);
+  expect(voice.bars.at(-2)).toBe(1);
+
+  rpc.stopCoachDictation.mockResolvedValueOnce('speech');
+  const stop = voice.toggle();
+  expect(voice.status).toBe('transcribing');
+  expect(voice.bars.every((bar) => bar === 0)).toBe(true);
+  expect(unlisten).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  await stop;
+});
+
+it('releases a listener that resolves after cancel', async () => {
+  const voice = createCoachVoice({ onTranscript: vi.fn(), isDisabled: () => false });
+  let resolveListener!: (unlisten: () => void) => void;
+  rpc.onCoachDictationLevel.mockReturnValueOnce(new Promise((resolve) => { resolveListener = resolve; }));
+  await voice.toggle();
+  voice.cancel();
+  const unlisten = vi.fn();
+  resolveListener(unlisten);
+  await Promise.resolve();
+  expect(unlisten).toHaveBeenCalledOnce();
+  expect(voice.bars.every((bar) => bar === 0)).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('joins dictation to a typed draft and respects the input limit', () => {

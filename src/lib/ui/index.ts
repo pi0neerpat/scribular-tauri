@@ -18,6 +18,7 @@ export { default as Toolbar } from './Toolbar.svelte';
 export { default as KeyCap } from './KeyCap.svelte';
 export { default as RecorderField } from './RecorderField.svelte';
 export { default as LevelMeter } from './LevelMeter.svelte';
+export { default as VoiceWaveform } from './VoiceWaveform.svelte';
 export { default as ProgressBar } from './ProgressBar.svelte';
 export { default as Spinner } from './Spinner.svelte';
 export { default as Ring } from './Ring.svelte';

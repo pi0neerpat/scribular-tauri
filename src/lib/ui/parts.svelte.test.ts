@@ -308,6 +308,17 @@ it('ChatComposer sends a nonempty reply or exposes a separate stop action', () =
   expect(onSend).toHaveBeenCalledTimes(1);
 });
 
+it('ChatComposer displays the waveform immediately before the mic only while recording', () => {
+  const props = { label: 'Reply', onSend: vi.fn(), onVoiceToggle: vi.fn(), voiceBars: [0.2, 0.7] };
+  const recording = render(ChatComposer, { ...props, voiceState: 'recording' });
+  const waveform = recording.querySelector('form .waveform');
+  expect(waveform?.nextElementSibling).toBe(recording.querySelector('button[aria-label="Stop dictating"]'));
+  expect(waveform?.querySelectorAll('.bar')).toHaveLength(2);
+  for (const voiceState of ['idle', 'transcribing'] as const) {
+    expect(render(ChatComposer, { ...props, voiceState }).querySelector('.waveform')).toBeNull();
+  }
+});
+
 it('DiffView marks duplicate lines and keeps the diff in reading order', () => {
   const target = render(DiffView, {
     before: 'Data:\nKeep this.\nKeep this.\nPlan:',

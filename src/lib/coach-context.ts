@@ -4,12 +4,13 @@ import type { PromptList } from './types/PromptList';
 
 export interface CoachTarget {
   styleId?: string;
+  exampleText?: string;
 }
 
 export interface CoachContext {
   availability: () => CoachAvailability | null;
   openStyles?: (opener: HTMLElement) => void;
-  open: (target: CoachTarget, opener: HTMLElement, onOpen?: () => void) => void;
+  open: (target: CoachTarget, opener?: HTMLElement, onOpen?: () => void) => void;
   firstNoteTip: (id: string) => boolean;
   tipSaving: () => boolean;
   tipSaveFailed: () => boolean;

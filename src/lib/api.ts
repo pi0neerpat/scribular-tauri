@@ -269,6 +269,9 @@ export function setActivePrompt(id: string): Promise<PromptList> {
 export const startCoachDictation = () => invoke<string>('start_coach_dictation');
 export const stopCoachDictation = (id: string) => invoke<string>('stop_coach_dictation', { id });
 export const cancelCoachDictation = (id?: string) => invoke<void>('cancel_coach_dictation', { id });
+export type CoachDictationLevel = { id: string; rms: number };
+export const onCoachDictationLevel = (handler: (level: CoachDictationLevel) => void): Promise<UnlistenFn> =>
+  listen<CoachDictationLevel>('coach-dictation://level', (event) => handler(event.payload));
 
 export const coachSamples = () => invoke<CoachSample[]>('coach_samples');
 export const coachOpen = (styleId: string | null) => invoke<CoachDraft>('coach_open', { styleId });

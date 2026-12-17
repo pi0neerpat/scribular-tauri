@@ -427,7 +427,7 @@
       {/each}
       {#if pending}
         <div class="live-status" role="status" aria-live="polite" aria-label="Coach progress">
-          <div class="speaker"><Sparkles size={12} /> Coach</div>
+          <div class="speaker"><Sparkles size={14} /> Coach</div>
           <ol class="status-steps">
             {#each stageLabels as label, index}
               <li aria-current={index === displayStage ? 'step' : undefined} class:complete={index < displayStage}
@@ -462,7 +462,7 @@
         placeholder={restoring ? 'Chat history is read-only' : blocked && !pending ? reason : 'Ask about this session or change the note…'}
         describedBy={blocked && !pending ? reasonId : undefined} hideValue={blocked && !pending}
         disabled={restoring || blocked || stopping || accepting} oninput={voice.clearError}
-        voiceState={voice.status} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
+        voiceState={voice.status} voiceBars={voice.bars} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
         onSend={send} onStop={pending ? stop : undefined} />
       {#if restoring}
         <Button onclick={() => { restoring = false; proposalViews = {}; }}>Close chat history</Button>
@@ -480,24 +480,25 @@
 
 <style>
   .coach-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; display: flex; align-items: center; gap: 6px; }
+  .coach-slot { flex: none; padding: 10px 4px 2px; display: flex; align-items: center; gap: 8px; }
   .coach-slot :global(.chat-composer) { flex: 1; min-width: 0; }
   .coach-slot > :global(button) { flex: none; }
-  .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
-  .live-status { width: fit-content; padding: 4px 7px; }
-  .speaker { display: flex; align-items: center; gap: 4px; margin: 0 0 5px; font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .coach-slot > :global(button.icon) { width: 34px; height: 34px; min-height: 34px; font-size: 15px; }
+  .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 9px; }
+  .live-status { width: fit-content; padding: 6px 10px; }
+  .speaker { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; font-size: 12.5px; color: var(--theme-secondary-text); }
   .speaker :global(svg) { color: var(--theme-accent); }
-  .status-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
-  .status-steps li { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-caption); }
-  .step-indicator { width: 14px; height: 14px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1.5px solid var(--theme-separator); border-radius: 50%; }
-  .step-indicator svg { width: 11px; height: 11px; fill: none; stroke: var(--theme-on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .status-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  .status-steps li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .step-indicator { width: 16px; height: 16px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1.5px solid var(--theme-separator); border-radius: 50%; }
+  .step-indicator svg { width: 12px; height: 12px; fill: none; stroke: var(--theme-on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .complete .step-indicator { background: var(--theme-switch-on); border-color: var(--theme-switch-on); }
   .complete { color: var(--theme-secondary-text); }
   .active { color: var(--theme-text); }
   .active .step-indicator { border-block-start-color: var(--theme-accent); border-inline-end-color: var(--theme-accent); }
   .upcoming { color: var(--theme-secondary-text); }
-  .current-note { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; color: var(--theme-text); font-size: var(--font-size-caption); }
-  .current-note svg { width: 15px; height: 15px; fill: var(--theme-switch-on); stroke: var(--theme-on-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .current-note { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--theme-text); font-size: 13px; }
+  .current-note svg { width: 16px; height: 16px; fill: var(--theme-switch-on); stroke: var(--theme-on-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .current-note circle { stroke: none; }
   .proposal.current { border-color: color-mix(in srgb, var(--theme-switch-on) 48%, var(--theme-separator)); }
   @media (prefers-reduced-motion: no-preference) {
@@ -509,10 +510,11 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes unfurl { from { opacity: 0; clip-path: inset(0 0 100%); } to { opacity: 1; clip-path: inset(0); } }
-  /* The design's 16px gap between the last reply buttons and the composer line, scrolled to the end, is this 4px
-     plus the 12px bottom padding of the scroll area (SummaryPanel's .session-scroll); .chat-end cancels its flex gap. */
-  .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 8px 4px; }
-  .chat-end { margin-block-start: -5px; scroll-margin-block-end: 16px; }
-  .proposal { border: 1px solid var(--theme-separator); border-radius: var(--radius-card); padding: 8px; background: var(--theme-surface); }
-  .comparison { max-height: 14rem; overflow: auto; padding: 4px; font-size: var(--font-size-caption); }
+  /* The scroll marker cancels its flex gap. */
+  .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 12px 6px; }
+  .chat-end { margin-block-start: -9px; scroll-margin-block-end: 16px; }
+  .proposal { border: 1px solid var(--theme-separator); border-radius: var(--radius-card); padding: 12px; background: var(--theme-surface); }
+  .comparison { max-height: 16rem; overflow: auto; padding: 6px; font-size: 13.5px; line-height: 1.45; }
+  .conversation :global(.chips) { gap: 8px; }
+  .conversation :global(.chips button) { min-height: 32px; padding: 4px 14px; font-size: 13.5px; }
 </style>

@@ -329,8 +329,49 @@ function mountLive(initial: Session) {
   const target = document.createElement('div');
   const app = mount(SummaryPanel, { target, props: { get session() { return state.current; }, onUpdate: (s: Session) => current.set(s) }, context: new Map([[COACH_CONTEXT, coach]]) });
   flushSync();
-  return { current, target, app };
+  return { current, target, app, coach };
 }
+
+async function acceptStyleEdit(target: HTMLElement, current: ReturnType<typeof mountLive>['current'], id: string) {
+  const before = fromStore(current).current;
+  const note = `accepted ${id}`;
+  api.sessionCoachStart.mockImplementationOnce(async (_session, _request, result) => {
+    result({ jobId: id, sessionId: session.id, outcome: { kind: 'candidate', candidateId: id, note } });
+    return { jobId: id, unlisten: vi.fn() };
+  });
+  api.sessionCoachAccept.mockResolvedValueOnce({ ...before, summary: note, previousSummary: before.summary, canRedo: false });
+  const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
+  input.value = 'Shorten Plan';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  const active = () => target.querySelector<HTMLElement>('[aria-label="Candidate note"]');
+  await vi.waitFor(() => expect(active()).not.toBeNull());
+  named(active()!, 'Use This')!.click();
+  await vi.waitFor(() => expect(target.querySelector('[aria-label="Style offer in Coach"]')).not.toBeNull());
+}
+
+it('offers to create a style from an accepted note when no update is available', async () => {
+  api.sessionCoachStylePreview.mockReset().mockResolvedValue(null);
+  const { current, target, app, coach } = mountLive(session);
+  try {
+    await acceptStyleEdit(target, current, 'A');
+    expect(target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note. Do you want to use this style for future sessions?');
+    named(target, 'Not now')!.click();
+    flushSync();
+    expect(named(target, 'Create New Style')).toBeUndefined();
+    expect(coach.open).not.toHaveBeenCalled();
+
+    await acceptStyleEdit(target, current, 'B');
+    const create = named(target, 'Create New Style')!;
+    create.click();
+    flushSync();
+    expect(coach.open).toHaveBeenCalledWith({ exampleText: 'accepted B' }, expect.any(HTMLElement));
+    expect(named(target, 'Create New Style')).toBeUndefined();
+  } finally {
+    await unmount(app);
+  }
+});
 
 it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navigation', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -344,24 +385,7 @@ it('AS7: one offer shared by chat and copy, cleared by dismissal, Undo, or navig
   const chat = () => target.querySelector<HTMLElement>('[aria-label="Style offer in Coach"]');
   const copy = () => target.querySelector<HTMLElement>('[aria-label="Style offer after copying"]');
   const review = () => target.querySelector<HTMLElement>('[aria-label="Style preview"]');
-  async function accept(id: string) {
-    const before = fromStore(current).current;
-    const note = `accepted ${id}`;
-    api.sessionCoachStart.mockImplementationOnce(async (_session, _request, result) => {
-      result({ jobId: id, sessionId: session.id, outcome: { kind: 'candidate', candidateId: id, note } });
-      return { jobId: id, unlisten: vi.fn() };
-    });
-    api.sessionCoachAccept.mockResolvedValueOnce({ ...before, summary: note, previousSummary: before.summary, canRedo: false });
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
-    input.value = 'Shorten Plan';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    flushSync();
-    target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    const active = () => target.querySelector<HTMLElement>('[aria-label="Candidate note"]');
-    await vi.waitFor(() => expect(active()).not.toBeNull());
-    named(active()!, 'Use This')!.click();
-    await vi.waitFor(() => expect(chat()).not.toBeNull());
-  }
+  const accept = (id: string) => acceptStyleEdit(target, current, id);
 
   try {
     await accept('A');

@@ -36,10 +36,12 @@ use crate::stt::{read_wav, TranscriberLoader, TranscriptSegment};
 
 /// Event the core emits once a second, as the example of a typed event.
 pub const HEARTBEAT_EVENT: &str = "app://heartbeat";
+pub const COACH_DICTATION_LEVEL_EVENT: &str = "coach-dictation://level";
 
 /// Every event the core emits; each needs a `listen` wrapper in api.ts.
 pub const EVENTS: &[&str] = &[
     HEARTBEAT_EVENT,
+    COACH_DICTATION_LEVEL_EVENT,
     APP_SETTINGS_CHANGED_EVENT,
     APPEARANCE_CHANGED_EVENT,
     MODELS_PROGRESS_EVENT,
@@ -1532,8 +1534,16 @@ pub async fn start_recording(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CoachDictationLevel {
+    id: String,
+    rms: f32,
+}
+
 #[tauri::command]
 pub(crate) async fn start_coach_dictation(
+    app: AppHandle,
     dictation: State<'_, Arc<CoachDictation>>,
     recorder: State<'_, Arc<Recorder>>,
     stt: State<'_, Arc<dyn TranscriberLoader>>,
@@ -1548,7 +1558,22 @@ pub(crate) async fn start_coach_dictation(
     let dictation = Arc::clone(&dictation);
     tauri::async_runtime::spawn_blocking(move || {
         let _action = action;
-        dictation.start_reserved(id).map(|id| id.to_string())
+        let event_id = id.to_string();
+        dictation
+            .start_reserved(
+                id,
+                Some(Box::new(move |rms| {
+                    let _ = app.emit_to(
+                        "main",
+                        COACH_DICTATION_LEVEL_EVENT,
+                        CoachDictationLevel {
+                            id: event_id.clone(),
+                            rms,
+                        },
+                    );
+                })),
+            )
+            .map(|id| id.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

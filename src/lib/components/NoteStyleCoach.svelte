@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
+  import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, getSession, listSessions, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
   import { Button, ChatBubble, ChatComposer, ChevronDown, DiffView, Doc, Menu, Popover, ProgressBar, ReplyBar, ReplyChips, SegmentedControl, Sheet, Sparkles } from '../ui';
   import { appendDictation, createCoachVoice } from '../coach-voice.svelte';
   import { exampleError, readExample } from '../coach-example';
@@ -13,6 +13,7 @@
   import type { CoachSample } from '../types/CoachSample';
   import type { PracticeNote } from '../types/PracticeNote';
   import type { PromptList } from '../types/PromptList';
+  import type { SessionListItem } from '../types/SessionListItem';
 
   let { target, availability, onClose, onSaved, onDraft }: {
     target: CoachTarget;
@@ -26,10 +27,15 @@
   let step = $state(untrack(() => target.styleId ? 2 : 1));
   let draft = $state<CoachDraft | null>(null);
   let ready = $state(false);
-  let example = $state('');
+  let example = $state(untrack(() => target.exampleText ?? ''));
   let samples = $state<CoachSample[] | null>(null);
   let showSamples = $state(false);
   let loadingFile = $state(false);
+  let sessions = $state<SessionListItem[] | null>(null);
+  let showSessions = $state(false);
+  let listingSessions = false;
+  let loadingSession = $state(false);
+  let loadingExample = $derived(loadingFile || loadingSession);
   let name = $state('');
   let useNext = $state(true);
   let error = $state('');
@@ -134,6 +140,7 @@
   });
 
   async function loadSamples() {
+    showSessions = false;
     showSamples = true;
     if (samples) return;
     try { samples = await coachSamples(); }
@@ -145,10 +152,57 @@
     }
   }
 
+  async function loadSessions() {
+    showSamples = false;
+    showSessions = true;
+    if (sessions || listingSessions) return;
+    listingSessions = true;
+    error = '';
+    try {
+      const items = await listSessions();
+      if (!disposed) sessions = items.filter((item) => item.status === 'done' && item.snippet !== 'No summary available');
+    } catch {
+      if (!disposed && showSessions) {
+        showSessions = false;
+        error = 'I couldn’t open the past sessions. Try again.';
+      }
+    } finally {
+      listingSessions = false;
+    }
+  }
+
+  function sessionLabel(item: SessionListItem) {
+    const date = new Date(item.createdAt);
+    const day = date.toDateString() === new Date().toDateString()
+      ? 'Today' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return `${item.title.trim() || 'Untitled session'} · ${day}`;
+  }
+
+  async function loadSession(id: string) {
+    if (loadingExample || work) return;
+    loadingSession = true;
+    error = '';
+    try {
+      const full = await getSession(id);
+      if (disposed) return;
+      if (!full?.summary.trim()) {
+        error = 'That session doesn’t have a saved note yet.';
+        return;
+      }
+      example = full.summary;
+    } catch {
+      if (!disposed) error = 'I couldn’t open that session. Try again.';
+    } finally {
+      loadingSession = false;
+    }
+    await tick();
+    if (!disposed && !confirmStop && !error) pasteArea?.focus();
+  }
+
   async function loadFile(input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
+    if (!file || loadingSession) return;
     loadingFile = true;
     error = '';
     try {
@@ -178,7 +232,7 @@
   }
 
   async function build() {
-    if (!draft || work || blocked) return;
+    if (!draft || work || blocked || loadingExample) return;
     error = exampleError(example) ?? '';
     if (error) return;
     work = 'reading';
@@ -336,7 +390,7 @@
 
   async function toggleCancel() {
     if (work === 'saving') return;
-    if (step === 1 && !example.trim() && !loadingFile) {
+    if (!confirmStop && step === 1 && !loadingExample && example.trim() === (target.exampleText ?? '').trim()) {
       onClose();
       return;
     }
@@ -375,18 +429,31 @@
             <h2 bind:this={stepTitle} tabindex="-1">Start from a note you like</h2>
             <p>Paste a note written the way you want your notes to read. Scribular copies its layout, not its content.</p>
           </div>
-          <textarea bind:this={pasteArea} bind:value={example} aria-label="Example note" disabled={!ready || loadingFile} placeholder="Paste an example note…"></textarea>
+          <textarea bind:this={pasteArea} bind:value={example} aria-label="Example note" disabled={!ready || loadingExample} placeholder="Paste an example note…"></textarea>
           <div class="input-actions">
-            <input type="file" hidden bind:this={fileInput} accept=".txt,.md" disabled={!ready || loadingFile} onchange={(event) => void loadFile(event.currentTarget)} />
-            <Button class="intake-button open-file" disabled={!ready || loadingFile} onclick={() => fileInput?.click()}><Doc size={16} /> Open File…</Button>
+            <input type="file" hidden bind:this={fileInput} accept=".txt,.md" disabled={!ready || loadingExample} onchange={(event) => void loadFile(event.currentTarget)} />
+            <Button class="intake-button" disabled={!ready || loadingExample} onclick={() => fileInput?.click()}><Doc size={16} /> Open File…</Button>
             <div class="sample-action">
-              <Button class="intake-button" aria-haspopup="menu" aria-expanded={showSamples && !!samples} disabled={!ready || loadingFile}
+              <Button class="intake-button" aria-haspopup="menu" aria-expanded={showSamples && !!samples} disabled={!ready || loadingExample}
                 onclick={() => showSamples ? (showSamples = false) : void loadSamples()}>Use an Example Note <ChevronDown size={14} /></Button>
               <Popover open={showSamples && !!samples} class="sample-menu">
                 <Menu label="Fictional sample notes" items={(samples ?? []).map((sample) => ({
                   label: sample.name,
                   action: () => { example = sample.text; error = ''; pasteArea?.focus(); },
                 }))} onDismiss={() => (showSamples = false)} />
+              </Popover>
+            </div>
+            <div class="sample-action">
+              <Button class="intake-button" aria-haspopup="menu" aria-expanded={showSessions && !!sessions} disabled={!ready || loadingExample}
+                onclick={() => showSessions ? (showSessions = false) : void loadSessions()}>Use a Past Session <ChevronDown size={14} /></Button>
+              <Popover open={showSessions && !!sessions} class="sample-menu">
+                <div class="past-session-list">
+                  <Menu label="Past sessions with notes" items={sessions?.length ? sessions.map((item) => ({
+                    label: sessionLabel(item),
+                    action: () => void loadSession(item.id),
+                  })) : [{ label: 'No past sessions with notes yet', disabled: true, action: () => {} }]}
+                    onDismiss={() => (showSessions = false)} />
+                </div>
               </Popover>
             </div>
           </div>
@@ -442,7 +509,7 @@
               <ChatComposer bind:value={reply} label="Reply to the coach" maxlength={500}
                 placeholder={work === 'reading' ? 'The coach is reading your example…' : question ? 'Or type your own answer…' : note ? 'What would you like different?' : 'You can ask for changes once the note is ready'}
                 disabled={voiceDisabled} oninput={voice.clearError}
-                voiceState={voice.status} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
+                voiceState={voice.status} voiceBars={voice.bars} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
                 onSend={(answer) => void respond(answer)} />
             {/if}
           </section>
@@ -498,7 +565,7 @@
       <footer>
         <Button class="footer-action" onclick={toggleCancel} disabled={work === 'saving'}>Cancel</Button>
         {#if step === 1}
-          <Button class="footer-action" variant="primary" onclick={build} disabled={!ready || blocked || loadingFile || !!work || !example.trim()}>Build My Style</Button>
+          <Button class="footer-action" variant="primary" onclick={build} disabled={!ready || blocked || loadingExample || !!work || !example.trim()}>Build My Style</Button>
         {:else if step === 2}
           <Button class="footer-action" variant="primary" onclick={continueToSave} disabled={!canContinue}>Continue</Button>
         {:else}
@@ -540,10 +607,10 @@
   .intake p, .save > div:first-child p, .save small, .adjust-hint { color: var(--theme-secondary-text); }
   .input-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sample-action { position: relative; }
+  .past-session-list { max-height: 220px; overflow-y: auto; }
   .sample-action :global(.sample-menu) { inset-block: auto calc(100% + 8px); }
   .sample-action :global(.sample-menu::before) { top: auto; bottom: -5px; rotate: 225deg; }
-  .intake :global(.intake-button) { display: inline-flex; align-items: center; gap: 4px; }
-  .intake :global(.open-file) { min-height: calc(var(--control-height) + 10px); padding-inline: 14px; font-size: var(--font-size-body); }
+  .intake :global(.intake-button) { display: inline-flex; align-items: center; gap: 4px; min-height: calc(var(--control-height) + 8px); padding-inline: 12px; font-size: var(--font-size-body); }
   .adjust-hint { display: flex; align-items: start; gap: 6px; }
   .adjust-hint :global(svg) { flex: none; }
   .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
@@ -554,15 +621,17 @@
   }
   .practice-note { padding: 8px; background: var(--theme-surface); border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); }
   .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-  .conversation { padding: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }
+  .conversation { padding: 10px; gap: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }
   .paper, .messages { min-height: 0; flex: 1; overflow: auto; }
   .messages { padding-inline-end: 8px; }
-  .thread { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; }
-  .ready { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }
+  .thread { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; }
+  .ready { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--theme-secondary-text); font-size: 12.5px; }
   .ready span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: var(--theme-switch-on); color: var(--theme-switch-thumb); }
   .progress { display: grid; gap: 5px; }
-  .progress-detail { font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .progress-detail { font-size: 12.5px; color: var(--theme-secondary-text); }
   .answers { max-height: 42%; overflow: auto; padding: 2px; }
+  .answers :global(.chips) { gap: 6px; }
+  .answers :global(.chips button) { min-height: 30px; padding: 4px 12px; font-size: 13px; }
   .conversation :global(.keep-reply) { background: var(--theme-surface); border-color: var(--theme-separator); }
   .paper { padding: 12px; border: 1px solid var(--theme-separator); background: var(--theme-surface); border-radius: var(--radius-sheet); font-size: var(--font-size-body); line-height: 1.4; }
   .paper.marked { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }

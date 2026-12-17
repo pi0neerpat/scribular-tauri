@@ -4,7 +4,7 @@ use std::{
         Arc, Mutex,
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -16,6 +16,7 @@ use crate::{
 const MAX_SAMPLES: usize = 1_920_000;
 pub(crate) const BUSY: &str = "Stop your session recording before using voice input.";
 pub(crate) const CANCELLED: &str = "Voice input was cancelled.";
+pub(crate) type LevelCallback = Box<dyn FnMut(f32) + Send>;
 
 pub(crate) struct CoachDictation {
     mic: Arc<dyn Microphone>,
@@ -58,7 +59,7 @@ impl CoachDictation {
     #[cfg(test)]
     fn start(&self, recorder_busy: bool, stt: &dyn TranscriberLoader) -> Result<u64, String> {
         let id = self.reserve(recorder_busy, stt)?;
-        self.start_reserved(id)
+        self.start_reserved(id, None)
     }
 
     pub(crate) fn reserve(
@@ -87,7 +88,11 @@ impl CoachDictation {
         Ok(id)
     }
 
-    pub(crate) fn start_reserved(&self, id: u64) -> Result<u64, String> {
+    pub(crate) fn start_reserved(
+        &self,
+        id: u64,
+        on_level: Option<LevelCallback>,
+    ) -> Result<u64, String> {
         let cancel = {
             let state = self.state.lock().unwrap();
             let active = state
@@ -97,7 +102,7 @@ impl CoachDictation {
                 .ok_or(CANCELLED)?;
             Arc::clone(&active.cancel)
         };
-        let recording = self.open(cancel);
+        let recording = self.open(cancel, on_level);
         let mut state = self.state.lock().unwrap();
         let active = state
             .active
@@ -116,7 +121,11 @@ impl CoachDictation {
         }
     }
 
-    fn open(&self, cancel: Arc<AtomicBool>) -> Result<Recording, String> {
+    fn open(
+        &self,
+        cancel: Arc<AtomicBool>,
+        on_level: Option<LevelCallback>,
+    ) -> Result<Recording, String> {
         let (sink, consumer) = ring::ring(1 << 17);
         let capture = self.mic.open(sink).map_err(|error| match error {
             AudioError::PermissionDenied(Privacy::Microphone) => {
@@ -131,7 +140,7 @@ impl CoachDictation {
         }
         let reader = thread::Builder::new()
             .name("coach-dictation".into())
-            .spawn(move || collect_samples(consumer, format, &cancel))
+            .spawn(move || collect_samples(consumer, format, &cancel, on_level))
             .map_err(|error| error.to_string())?;
         Ok(Recording { capture, reader })
     }
@@ -179,11 +188,19 @@ impl CoachDictation {
     }
 }
 
-fn collect_samples(mut consumer: ring::Consumer, format: Format, cancel: &AtomicBool) -> Vec<f32> {
+fn collect_samples(
+    mut consumer: ring::Consumer,
+    format: Format,
+    cancel: &AtomicBool,
+    mut on_level: Option<LevelCallback>,
+) -> Vec<f32> {
     let mut resampler = Resampler::new(format);
     let mut raw = Vec::new();
     let mut converted = Vec::new();
     let mut samples = Vec::new();
+    let mut sum_sq = 0.0;
+    let mut count = 0;
+    let mut last_level = Instant::now();
     while !cancel.load(Ordering::Relaxed) {
         raw.clear();
         let drained = consumer.drain(&mut raw);
@@ -192,6 +209,25 @@ fn collect_samples(mut consumer: ring::Consumer, format: Format, cancel: &Atomic
         samples.extend_from_slice(&converted[..converted.len().min(MAX_SAMPLES - samples.len())]);
         if drained.closed || samples.len() == MAX_SAMPLES {
             break;
+        }
+        if let Some(on_level) = on_level.as_mut() {
+            sum_sq += converted.iter().map(|sample| sample * sample).sum::<f32>();
+            count += converted.len();
+            let now = Instant::now();
+            if now.duration_since(last_level) >= Duration::from_millis(33) {
+                let rms = if count > 0 {
+                    (sum_sq / count as f32).sqrt().clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                on_level(rms);
+                last_level = now;
+                sum_sq = 0.0;
+                count = 0;
+            }
         }
         thread::sleep(Duration::from_millis(5));
     }
@@ -235,12 +271,38 @@ mod tests {
         engines::fake::{FakeMicrophone, FakeSource, FakeTranscriber, FakeTranscriberLoader},
         stt::{self, Transcriber, TranscriptSegment},
     };
-    use std::time::Instant;
-
     fn microphone(format: Format) -> (CoachDictation, Arc<FakeSource>) {
         let source = Arc::new(FakeSource::new(format));
         let dictation = CoachDictation::new(Arc::new(FakeMicrophone(Arc::clone(&source))));
         (dictation, source)
+    }
+
+    #[test]
+    fn reports_rms_for_sound_and_silence() {
+        let (mut producer, consumer) = ring::ring(2048);
+        let format = Format {
+            sample_rate: 16_000,
+            channels: 1,
+        };
+        let (send, receive) = std::sync::mpsc::channel();
+        producer.push(&[0.25; 1024]);
+        let reader = thread::spawn(move || {
+            collect_samples(
+                consumer,
+                format,
+                &AtomicBool::new(false),
+                Some(Box::new(move |rms| {
+                    let _ = send.send(rms);
+                })),
+            )
+        });
+        let sound = receive.recv_timeout(Duration::from_secs(2));
+        producer.push(&[0.0; 1024]);
+        let silence = receive.recv_timeout(Duration::from_secs(2));
+        drop(producer);
+        reader.join().unwrap();
+        assert_eq!(sound.unwrap(), 0.25);
+        assert_eq!(silence.unwrap(), 0.0);
     }
 
     #[test]
@@ -353,7 +415,7 @@ mod tests {
         let stt = FakeTranscriberLoader(Arc::new(FakeTranscriber::new(vec![])));
         let id = dictation.reserve(false, &stt).unwrap();
         dictation.cancel();
-        assert_eq!(dictation.start_reserved(id).unwrap_err(), CANCELLED);
+        assert_eq!(dictation.start_reserved(id, None).unwrap_err(), CANCELLED);
         assert_eq!(source.opened.load(Ordering::Relaxed), 0);
     }
 
