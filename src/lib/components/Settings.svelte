@@ -389,4 +389,11 @@
   nav button:disabled { opacity: .55; }
   .pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 24px; overflow: auto; }
   .pane > :global(*) { flex-shrink: 0; }
+  @media (max-width: 540px) {
+    nav button { min-width: 0; padding-inline: 7px; }
+    .pane { padding-inline: 12px; }
+    .pane :global([data-form-row] > div) { min-width: 0; }
+    .pane :global([data-form-row] > div:last-child:has(input[type='checkbox'])) { flex-shrink: 0; }
+    .pane :global([data-form-row]:has(> div + div button)) { flex-wrap: wrap; }
+  }
 </style>

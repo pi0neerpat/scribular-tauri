@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
+
+  type Item = { label: string; action: () => void; disabled?: boolean; keepOpen?: boolean; destructive?: boolean };
+
   let { label, items, onDismiss }: {
     label: string;
-    items: { label: string; action: () => void; disabled?: boolean }[];
+    items: Item[];
     onDismiss: () => void;
   } = $props();
   let menu: HTMLDivElement;
@@ -9,7 +13,7 @@
   let closing = false;
   const entries = () => [...menu.querySelectorAll<HTMLButtonElement>('button')];
 
-  $effect(() => {
+  onMount(() => {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     (entries()[0] ?? menu).focus();
   });
@@ -19,6 +23,22 @@
     closing = true;
     if (restoreFocus) opener?.focus();
     onDismiss();
+  }
+
+  async function activate(item: Item) {
+    if (item.disabled) return;
+    if (!item.keepOpen) {
+      dismiss(true);
+      item.action();
+      return;
+    }
+    // Move focus before the active button can be replaced.
+    menu.focus();
+    item.action();
+    await tick();
+    if (!closing && document.activeElement === menu) {
+      entries().find((button) => button.getAttribute('aria-disabled') !== 'true')?.focus();
+    }
   }
 
   function navigate(event: KeyboardEvent) {
@@ -37,12 +57,13 @@
   onfocusout={(event) => { if (!menu.contains(event.relatedTarget as Node | null)) dismiss(); }}>
   {#each items as item}
     <button type="button" role="menuitem" tabindex="-1" aria-disabled={item.disabled || undefined}
-      onclick={() => { if (!item.disabled) { dismiss(true); item.action(); } }}>{item.label}</button>
+      class:destructive={item.destructive} onclick={() => activate(item)}>{item.label}</button>
   {/each}
 </div>
 
 <style>
   button { display: block; width: 100%; padding: 4px 10px; border: 0; border-radius: var(--radius-control); text-align: start; background: transparent; color: var(--theme-text); }
   button:focus, button:hover { background: var(--theme-selected-bg); }
+  button.destructive { color: var(--theme-danger); }
   button[aria-disabled='true'] { color: var(--theme-secondary-text); }
 </style>

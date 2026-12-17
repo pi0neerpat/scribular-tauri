@@ -224,6 +224,8 @@
   let recording = $derived(status === 'recording');
   let recordingApp = $derived(capture?.targetApp ?? source.targetApp ?? 'app audio');
   let pauseLabel = $derived(capture?.status === 'paused' ? 'Resume' : 'Pause');
+  let clockCaption = $derived(capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…'));
+  let hearingText = $derived(labeled ? `Hearing you and ${recordingApp}` : 'Hearing you');
   let hearingWarning = $derived(labeled && level.system?.hearing === 'warning');
   let appAudioPermissionRequired = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'permissionRequired');
   let callPermissionStatus = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'capturing' ? 'granted' : permissionStatus);
@@ -688,8 +690,8 @@
   if (pickerOpen && event.target instanceof Node && !pickerAnchor?.contains(event.target)) closePicker(false);
 }} />
 
-<section class="record-plate" aria-label="Record">
-  <div inert={askSpeakerCount}>
+<section class="record-plate" class:is-recording={recording} aria-label="Record">
+  <div class="record-toolbar" inert={askSpeakerCount}>
     <Toolbar label="Main window">
       <h2>{recording ? 'Recording' : 'New Recording'}</h2>
       {#if styles}
@@ -710,24 +712,21 @@
   {#if recording}
     <div class="record-controls">
       <div class="recording" inert={askSpeakerCount}>
-        <p class="clock-caption">{capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…')}</p>
+        <p class="clock-caption" title={clockCaption}>{clockCaption}</p>
         <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
         <div class="levels">
-          <span class="meter-label"><Mic size={14} /> {labeled ? 'You' : 'In the room'}</span>
+          <span class="meter-label"><Mic size={14} /> <span class="meter-label-text">{labeled ? 'You' : 'In the room'}</span></span>
           {@render meter('Microphone level', level.mic?.level ?? 0)}
           {#if labeled}
-            <span class="meter-label">{@render appTile(recordingApp)} {recordingApp}</span>
+            <span class="meter-label" title={recordingApp}>{@render appTile(recordingApp)} <span class="meter-label-text">{recordingApp}</span></span>
             {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
           {/if}
         </div>
-        {#if hearingWarning}
-          <Callout tone="warning" role="status">
-            <span aria-hidden="true">⚠</span>
-            <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
-          </Callout>
-        {:else if !labeled || level.system?.hearing === 'hearing'}
-          <p class="hearing"><span class="status-dot open" aria-hidden="true"></span> Hearing you{labeled ? ` and ${recordingApp}` : ''}</p>
-        {/if}
+        <div class="hearing-slot">
+          {#if !hearingWarning && (!labeled || level.system?.hearing === 'hearing')}
+            <p class="hearing" title={hearingText}><span class="status-dot open" aria-hidden="true"></span><span class="hearing-text">{hearingText}</span></p>
+          {/if}
+        </div>
       </div>
 
       <div class="record-actions">
@@ -851,6 +850,12 @@
   {/if}
 
   <div class="record-notices" inert={askSpeakerCount}>
+    {#if recording && hearingWarning}
+      <Callout tone="warning" role="status" class="hearing-warning">
+        <span aria-hidden="true">⚠</span>
+        <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
+      </Callout>
+    {/if}
     {#if !recording && microphoneBlocked}
       <PermissionNotice pane="microphone" />
     {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
@@ -917,14 +922,23 @@
     background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
     backdrop-filter: blur(16px);
   }
+  .record-plate.is-recording { height: 100%; overflow: hidden; }
+  .record-toolbar { flex: none; }
   .record-plate :global([role='toolbar']) {
+    height: auto;
+    min-height: 52px;
+    padding-block: 6px;
     padding-inline-start: var(--toolbar-leading-space, 12px);
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px 8px;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
   }
   h2, h3, p { margin: 0; }
-  h2 { flex: 1; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
+  h2 { flex: 1 0 auto; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
   h3 { font-size: var(--font-size-headline); }
-  .style-pill { min-width: 0; }
+  .style-pill { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  .record-plate :global(.trial-pill) { flex: none; margin-inline-start: auto; }
   .style-pill :global(label) { display: flex; align-items: center; gap: 6px; }
   .style-pill :global(select) {
     min-width: 0;
@@ -935,16 +949,15 @@
     background: var(--theme-card);
     color: var(--theme-text);
   }
-  @container (max-width: 460px) {
-    .style-pill :global(label > span:first-child) { position: absolute; clip-path: inset(50%); }
-  }
-  .idle, .record-controls { margin-block: auto; text-align: center; overflow-wrap: anywhere; }
+  .idle, .record-controls { text-align: center; overflow-wrap: anywhere; }
   .idle {
+    margin-block: auto;
     display: grid;
     justify-items: center;
     gap: 10px;
     padding: 24px 16px;
   }
+  .record-controls { flex: none; margin-block: 0; padding-block-start: clamp(6px, 2.5vh, 20px); }
   .caption { font-size: 12px; }
   .caption, .clock-caption, .action > span, .stop-anchor p {
     color: var(--theme-secondary-text);
@@ -982,7 +995,10 @@
   .source-control { position: relative; margin-block-start: 3px; }
   .source-control :global(label) { cursor: pointer; }
   .source-control :global(input[type='radio']) { inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
-  .source-control :global(label > span) { padding: 4px 10px 4px 28px; }
+  .source-control :global(label > span) { padding: 4px 10px 4px 28px; white-space: nowrap; }
+  @container (max-width: 320px) {
+    .source-control :global(label > span) { padding-inline-end: 7px; }
+  }
   .source-icon { position: absolute; top: 50%; translate: 0 -50%; pointer-events: none; }
   .room-icon { left: 10px; display: grid; }
   .source-control :global(label:nth-of-type(2) > span)::before,
@@ -994,7 +1010,7 @@
   .source-control :global(label:nth-of-type(2) > span)::after { left: 17px; width: 4px; height: 5px; }
   .call-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
   .picker-anchor { position: relative; }
-  .picker-anchor :global(.app-picker), .app-status, .meter-label, .hearing {
+  .picker-anchor :global(.app-picker), .app-status, .meter-label {
     display: flex; align-items: center; gap: 6px;
   }
   .picker-anchor :global(.app-picker) { border-color: var(--theme-separator); }
@@ -1067,8 +1083,10 @@
     font-weight: 300;
     color: var(--theme-heading);
   }
-  .levels { display: grid; align-items: center; grid-template-columns: auto minmax(80px, 240px); gap: 6px 10px; max-width: 100%; }
-  .meter-label { font-size: 12px; overflow-wrap: anywhere; }
+  .clock-caption { height: 18px; line-height: 18px; max-width: 100%; }
+  .clock-caption, .meter-label-text, .hearing-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .levels { display: grid; align-items: center; grid-template-columns: minmax(0, auto) minmax(80px, 220px); gap: 6px 10px; max-width: 100%; }
+  .meter-label { height: 18px; line-height: 18px; min-width: 0; max-width: min(180px, 45cqi); font-size: 12px; }
   .meter-label .app-tile { inline-size: 14px; block-size: 14px; border-radius: 3px; }
   .level { display: block; min-width: 80px; }
   .level :global(meter) {
@@ -1079,10 +1097,10 @@
   .level :global(meter::-webkit-meter-bar) { border: 0; background: var(--theme-separator); }
   .level :global(meter::-webkit-meter-optimum-value) { border-radius: 0; }
   .quiet :global(meter::-webkit-meter-optimum-value) { background: var(--theme-separator); }
-  .hearing { font-size: 12px; }
-  .recording :global([role='status']) { max-width: 45ch; }
+  .hearing-slot { height: 20px; min-height: 20px; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .hearing { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; font-size: 12px; line-height: 20px; }
   .record-actions { display: flex; justify-content: center; align-items: end; gap: 20px; padding: 12px 16px; }
-  .action { display: grid; justify-items: center; gap: 5px; }
+  .action { display: grid; justify-items: center; gap: 5px; min-width: 56px; }
   .action :global(.pause-button) { width: 44px; height: 44px; }
   .pause-mark { width: 12px; height: 15px; border-inline: 4px solid currentColor; box-sizing: border-box; }
   .resume-mark { width: 0; height: 0; border-block: 10px solid transparent; border-inline-start: 16px solid currentColor; }
@@ -1100,6 +1118,19 @@
   .stop-anchor :global(.speaker-popover.above-stop)::before { top: auto; bottom: -5px; rotate: 225deg; }
   .stop-anchor p { margin-block-end: 4px; }
   .record-notices { display: grid; gap: 8px; margin: 0 12px 12px; }
+  .record-plate.is-recording .record-notices {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .record-notices :global(.hearing-warning) { max-width: min(45ch, 100%); }
+  @media (max-height: 460px) {
+    .record-plate.is-recording { height: auto; min-height: 100%; overflow: visible; }
+    .record-plate.is-recording .record-notices { flex: 0 0 auto; overflow: visible; }
+  }
   .record-plate :global(.coach-notice) { margin: 8px 12px 0; }
 
   :global(dialog.app-audio-sheet) {

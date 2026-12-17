@@ -10,6 +10,7 @@ struct Job: Decodable {
   let width: Double
   let height: Double
   let scale: Double?
+  let pageZoom: Double?
   let waitReadyExpr: String?
   let cropSelector: String?
   let styleSelectors: [String: String]?
@@ -87,6 +88,7 @@ final class Runner: NSObject, WKNavigationDelegate {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
     let wv = WKWebView(frame: frame, configuration: config)
+    if let zoom = job.pageZoom { wv.pageZoom = zoom }
     wv.navigationDelegate = self
     wv.setValue(false, forKey: "drawsBackground")
     window.contentView = wv

@@ -13,6 +13,8 @@ import type { PracticeNote } from '../types/PracticeNote';
 import type { PromptList } from '../types/PromptList';
 
 const rpc = vi.hoisted(() => ({
+  listSessions: vi.fn(), getSession: vi.fn(),
+  startCoachDictation: vi.fn(), stopCoachDictation: vi.fn(), cancelCoachDictation: vi.fn(),
   coachOpen: vi.fn(), coachSamples: vi.fn(), coachBuild: vi.fn(), coachAnswer: vi.fn(),
   coachPractice: vi.fn(), coachInterpret: vi.fn(), coachChoose: vi.fn(), coachSave: vi.fn(),
   coachCancel: vi.fn(), onCoachProgress: vi.fn(), onCoachResult: vi.fn(),
@@ -122,6 +124,67 @@ it('opens files and selects fictional examples from keyboard-focusable controls'
     flushSync();
     expect(target.querySelector('textarea')?.value).toBe(example.text);
   }
+});
+
+it('prefills an accepted example and closes cleanly when it is unchanged', async () => {
+  const onClose = vi.fn();
+  await start({ exampleText: narrative }, onClose);
+  expect(target.querySelector('textarea')?.value).toBe(narrative);
+  button('Cancel').click();
+  flushSync();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(target.querySelector('[role=alertdialog]')).toBeNull();
+});
+
+it('builds a style from the full note of a completed past session', async () => {
+  const completed = { id: 'saved', title: 'Follow-up', status: 'done', snippet: 'Note excerpt', createdAt: Date.now() };
+  rpc.listSessions.mockResolvedValue([
+    completed,
+    { ...completed, id: 'unfinished', status: 'recording' },
+    { ...completed, id: 'empty', snippet: 'No summary available' },
+  ]);
+  rpc.getSession.mockResolvedValue({ summary: narrative });
+  rpc.coachBuild.mockResolvedValue(active);
+  await start();
+  expect(rpc.listSessions).not.toHaveBeenCalled();
+  button('Use a Past Session').click();
+  await vi.waitFor(() => expect(target.querySelector('[role=menuitem]')?.textContent).toBe('Follow-up · Today'));
+  expect(target.querySelectorAll('[role=menuitem]')).toHaveLength(1);
+  target.querySelector<HTMLButtonElement>('[role=menuitem]')!.click();
+  await vi.waitFor(() => expect(target.querySelector('textarea')?.value).toBe(narrative));
+  expect(rpc.getSession).toHaveBeenCalledWith('saved');
+  expect(document.activeElement).toBe(target.querySelector('textarea'));
+  button('Build My Style').click();
+  await vi.waitFor(() => expect(rpc.coachBuild).toHaveBeenCalledWith(narrative, 'draft'));
+});
+
+it('shows a disabled menu item when there are no past session notes', async () => {
+  rpc.listSessions.mockResolvedValue([]);
+  await start();
+  button('Use a Past Session').click();
+  await vi.waitFor(() => expect(target.querySelector('[role=menuitem]')?.textContent).toBe('No past sessions with notes yet'));
+  expect(target.querySelector('[role=menuitem]')?.getAttribute('aria-disabled')).toBe('true');
+  expect(rpc.getSession).not.toHaveBeenCalled();
+});
+
+it('keeps intake open when a past session fails to load while confirming cancellation', async () => {
+  rpc.listSessions.mockResolvedValue([{ id: 'saved', title: 'Follow-up', status: 'done', snippet: 'Note excerpt', createdAt: Date.now() }]);
+  let fail!: (error: Error) => void;
+  rpc.getSession.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  const onClose = vi.fn();
+  await start({}, onClose);
+  button('Use a Past Session').click();
+  await vi.waitFor(() => expect(target.querySelector('[role=menuitem]')).not.toBeNull());
+  target.querySelector<HTMLButtonElement>('[role=menuitem]')!.click();
+  flushSync();
+  button('Cancel').click();
+  flushSync();
+  fail(new Error('Session unavailable'));
+  await vi.waitFor(() => expect(target.querySelector('[role=alert]')?.textContent).toBe('I couldn’t open that session. Try again.'));
+  button('Keep Going').click();
+  flushSync();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(target.querySelector('[role=alertdialog]')).toBeNull();
 });
 
 it('validates intake, asks in order, and only shows formatting results in the conversation', async () => {
@@ -329,4 +392,36 @@ it('counts writing attempts and offers the terse Shorter chip', async () => {
   shorter.click();
   await vi.waitFor(() => expect(rpc.coachInterpret).toHaveBeenCalledWith('draft', 'Make it shorter'));
   expect(target.textContent).toContain('Make it shorter');
+});
+
+it('cancels dictation with Escape and appends subsequent speech within the reply limit', async () => {
+  rpc.coachOpen.mockResolvedValue({ ...original, isAdjustment: true });
+  rpc.startCoachDictation.mockResolvedValue('dictation');
+  rpc.stopCoachDictation.mockResolvedValue('more text than fits');
+  rpc.cancelCoachDictation.mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  await start({ styleId: 'saved' }, onClose);
+  emitNote({ ...active, isAdjustment: true });
+  const field = target.querySelector<HTMLInputElement>('input[aria-label="Reply to the coach"]')!;
+  const typed = 'a'.repeat(494);
+  textInput(field, typed);
+
+  button('Dictate message').click();
+  await vi.waitFor(() => expect(button('Stop dictating')).toBeDefined());
+  const listening = button('Stop dictating');
+  listening.focus();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  listening.dispatchEvent(escape);
+  flushSync();
+  expect(escape.defaultPrevented).toBe(true);
+  expect(rpc.cancelCoachDictation).toHaveBeenCalledOnce();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(target.querySelector('[aria-label="Stop making this style?"]')).toBeNull();
+  expect(field.value).toBe(typed);
+
+  button('Dictate message').click();
+  await vi.waitFor(() => expect(button('Stop dictating')).toBeDefined());
+  button('Stop dictating').click();
+  await vi.waitFor(() => expect(field.value).toBe(typed + ' more'));
+  expect(rpc.coachInterpret).not.toHaveBeenCalled();
 });

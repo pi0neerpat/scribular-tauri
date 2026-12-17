@@ -397,14 +397,55 @@ it('keeps the sidebar row names, markers and context actions available with a la
   expect(target.querySelector('summary[aria-label^="Actions for"]')).toBeNull();
 
   const note = target.querySelector('[data-session-id="Note"]')!.closest('li')!;
-  note.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
-  await tick();
-  actions('Delete')!.click();
-  note.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true }));
-  await tick();
+  const openNoteMenu = async (event: Event) => {
+    note.dispatchEvent(event);
+    await tick();
+    expect(actions('Delete')).toBeDefined();
+    expect(actions('Confirm Delete')).toBeUndefined();
+  };
+  const requestDelete = async () => {
+    const menu = target.querySelector('[role="menu"]')!;
+    actions('Delete')!.click();
+    await tick();
+    expect(target.querySelector('[role="menu"]')).toBe(menu);
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['Confirm Delete', 'Cancel']);
+    expect(document.activeElement).toBe(actions('Confirm Delete'));
+    expect(api.deleteSession).not.toHaveBeenCalled();
+  };
+  const expectClosed = async () => {
+    await tick();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+  };
+
+  await openNoteMenu(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+  await requestDelete();
+  actions('Cancel')!.click();
+  await expectClosed();
+  expect(document.activeElement).toBe(note);
+
+  await openNoteMenu(new MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true }));
+  await requestDelete();
+  actions('Confirm Delete')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await expectClosed();
+  expect(document.activeElement).toBe(note);
+
+  await openNoteMenu(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+  await requestDelete();
+  target.click();
+  await expectClosed();
+
+  await openNoteMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await requestDelete();
+  target.querySelector<HTMLInputElement>('input[type="search"]')!.focus();
+  await expectClosed();
+
+  await openNoteMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await requestDelete();
   api.deleteSession.mockResolvedValue(true);
   actions('Confirm Delete')!.click();
-  await vi.waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('Note'));
+  expect(api.deleteSession).toHaveBeenCalledExactlyOnceWith('Note');
+  await expectClosed();
+  expect(document.activeElement).toBe(note);
   unmount(app);
   target.remove();
 }, 15_000);

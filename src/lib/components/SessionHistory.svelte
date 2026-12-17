@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, type Snippet } from 'svelte';
+  import { onMount, tick, type ComponentProps, type Snippet } from 'svelte';
   import { cancelJob, clearAllSessions, countSessions, deleteSession, getPromptList, getSession, listSessions, onRecordingState, onSessionLevels, onSessionProgress, recordingState, recoverSession, searchSessions, setShellMenuState } from '../api';
   import { navigationDisabled, type AppView } from '../navigation';
   import type { Session } from '../types/Session';
@@ -32,7 +32,6 @@
   let sidebar: HTMLElement;
   let sidebarVisible = $state(true);
   let request = 0;
-  let deleteConfirmId = $state<string | null>(null);
   let summaryPanel = $state<{ copy: () => Promise<void>; showTab: (tab: NoteTab) => void; undo: () => Promise<boolean>; redo: () => Promise<boolean> } | undefined>();
   let confirmingDelete = $state<string | null>(null);
   let recovering = $state(false);
@@ -41,9 +40,9 @@
   let elapsed = $derived(Math.floor((capture && micLevel?.sessionId === capture.sessionId && capture.status !== 'paused'
     ? Math.max(micLevel.activeElapsedMs, capture.activeElapsedMs) : capture?.activeElapsedMs ?? 0) / 1000));
   let elapsedText = $derived(`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`);
-  let context = $state<{ id: string; x: number; y: number } | null>(null);
+  let context = $state<{ id: string; x: number; y: number; confirming: boolean } | null>(null);
+  let contextMenu = $state<HTMLDivElement>();
   let contextItem = $derived(sessions.find((item) => item.id === context?.id));
-  let deleteTimer: ReturnType<typeof setTimeout> | undefined;
   let prompts = $state<Awaited<ReturnType<typeof getPromptList>> | null>(null);
   const working = (status: string) => ['recording', 'finalizing', 'summarizing', 'awaitingModel'].includes(status);
   const canDelete = (status: SessionListItem['status']) => status !== 'recording' && status !== 'finalizing';
@@ -97,16 +96,22 @@
     const bounds = row.getBoundingClientRect();
     row.focus();
     const pointer = event instanceof MouseEvent && (event.clientX || event.clientY);
-    context = { id: item.id, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom };
+    context = { id: item.id, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom, confirming: false };
   }
 
-  function menuItems(item: SessionListItem) {
-    const items: { label: string; action: () => void; disabled?: boolean }[] = [];
+  function menuItems(item: SessionListItem, confirming = false): ComponentProps<typeof Menu>['items'] {
+    if (confirming && canDelete(item.status)) return [
+      { label: 'Confirm Delete', destructive: true, action: () => void remove(item.id) },
+      { label: 'Cancel', action: () => {} },
+    ];
+    const items: ComponentProps<typeof Menu>['items'] = [];
     if (canRecover(item)) items.push({ label: 'Recover', action: () => recover(item.id), disabled: !allows($accessState) });
     if (item.status === 'awaitingModel') items.push({ label: 'Cancel', action: () => cancel(item.id) });
     if (item.status === 'finalizing' || item.status === 'summarizing') items.push({ label: 'Stop', action: () => cancel(item.id) });
     if (item.interrupted && !item.hasAudio) items.push({ label: 'Audio no longer available', action: () => {}, disabled: true });
-    if (canDelete(item.status)) items.push({ label: deleteConfirmId === item.id ? 'Confirm Delete' : 'Delete', action: () => confirmRemove(item.id) });
+    if (canDelete(item.status)) items.push({
+      label: 'Delete', keepOpen: true, action: () => { if (context?.id === item.id) context.confirming = true; },
+    });
     return items;
   }
 
@@ -179,7 +184,6 @@
     return () => {
       window.removeEventListener('keydown', sidebarKeydown);
       for (const remove of [unlisten, unlistenCapture, unlistenLevels]) void remove.then((fn) => fn(), () => {});
-      clearTimeout(deleteTimer);
     };
   });
 
@@ -209,18 +213,6 @@
     catch (e) { error = String(e); }
   }
 
-  async function confirmRemove(id: string) {
-    if (deleteConfirmId === id) {
-      clearTimeout(deleteTimer);
-      deleteConfirmId = null;
-      await remove(id);
-    } else {
-      deleteConfirmId = id;
-      clearTimeout(deleteTimer);
-      deleteTimer = setTimeout(() => (deleteConfirmId = null), 3000);
-    }
-  }
-
   export async function confirmDeleteAll() {
     if (recording || clearing) return;
     clearing = true;
@@ -247,6 +239,10 @@
   }
 
 </script>
+
+<svelte:window onclickcapture={(event) => {
+  if (contextMenu && !event.composedPath().includes(contextMenu)) context = null;
+}} />
 
 <!-- The shell itself is a drag region so the gutter around the inset sidebar still moves the window. -->
 <div class="shell" class:sidebar-hidden={!sidebarVisible} data-tauri-drag-region>
@@ -378,10 +374,10 @@
     </div>
   </div>
   {#if context && contextItem}
-    {@const items = menuItems(contextItem)}
+    {@const items = menuItems(contextItem, context.confirming)}
     {#if items.length}
       {#key context}
-        <div class="context-menu" style:left={`clamp(4px, ${context.x}px, 100vw - 12rem)`} style:top={`clamp(4px, ${context.y}px, 100vh - 7rem)`}>
+        <div class="context-menu" bind:this={contextMenu} style:left={`clamp(4px, ${context.x}px, 100vw - 12rem)`} style:top={`clamp(4px, ${context.y}px, 100vh - 7rem)`}>
           <Menu label={`Actions for ${contextItem.title || 'session'}`} {items} onDismiss={() => (context = null)} />
         </div>
       {/key}
@@ -391,7 +387,7 @@
 
 <style>
   /* Fill the window while the shared frame still handles the loading and locked screens. */
-  .shell { position: absolute; inset: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); }
+  .shell { position: absolute; inset: 0; display: grid; grid-template-columns: clamp(164px, 29.5vw, 230px) minmax(0, 1fr); }
   .shell.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
   .sidebar-hidden .content { --toolbar-leading-space: 96px; }
   /* Inset card sidebar (design: 8px inset, 214px wide, 14px corners) inside the 230px column. */
@@ -411,7 +407,7 @@
   .content-body.theme-paper { padding: 0 1rem 1rem; }
   .history-page, .selected-session { height: 100%; }
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
-  nav { display: grid; gap: 1px; }
+  nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }
   .sidebar :global(button.session[aria-current='page']), .record-entry > :global(button[aria-current='page']) {
     background: var(--sidebar-selected-fill); border-color: var(--sidebar-selected-fill);
@@ -448,6 +444,10 @@
   .row-title :global(span:is(.recover-badge, .sample-badge)) { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 10px; line-height: 14px; font-weight: 600; }
   .row-title :global(.sample-badge) { color: var(--theme-secondary-text); background: color-mix(in srgb, var(--theme-text) 8%, var(--theme-surface)); }
   .record-entry :global(button) { white-space: nowrap; }
+  @media (max-width: 600px) {
+    .record-entry strong { overflow: hidden; text-overflow: ellipsis; }
+    aside :global(input[type='search']) { min-width: 0; }
+  }
   .record-entry time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .row-status, .writing { display: flex; align-items: center; gap: 4px; }

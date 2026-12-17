@@ -21,6 +21,7 @@ pub const ONBOARDING_COMPLETED: &str = "onboarding_completed";
 pub(super) const NOTE_STYLE_INTRO_COMPLETED: &str = "note_style_intro_completed";
 pub(super) const FIRST_NOTE_TIP_DISMISSED: &str = "first_note_tip_dismissed";
 pub const APP_AUDIO_EXPLAINER_SHOWN: &str = "app_audio_explainer_shown";
+pub const UI_ZOOM: &str = "ui_zoom";
 pub const SAMPLES_SEEDED: &str = "samples_seeded";
 const INPUT_MODE: &str = "input_mode";
 const TARGET_APP: &str = "target_app";

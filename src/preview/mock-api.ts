@@ -55,6 +55,14 @@ import {
 } from './fixtures';
 
 type UnlistenFn = () => void;
+export type ZoomAction = 'in' | 'out' | 'reset';
+const zoomLevels = [0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.4, 1.5];
+let zoom = 1;
+export async function adjustZoom(action: ZoomAction): Promise<number> {
+  if (action === 'reset') zoom = 1;
+  else zoom = zoomLevels[Math.max(0, Math.min(zoomLevels.length - 1, zoomLevels.indexOf(zoom) + (action === 'in' ? 1 : -1)))];
+  return zoom;
+}
 type SpeakerMap = Record<string, string>;
 export type FileDrop = { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number };
 
@@ -318,15 +326,135 @@ export async function setActivePrompt(id: string): Promise<PromptList> {
   return structuredClone(promptList);
 }
 
-export async function coachSamples(): Promise<CoachSample[]> { return []; }
-export async function coachOpen(_styleId: string | null): Promise<CoachDraft> { throw new Error('Preview stub'); }
-export async function coachBuild(_exampleText: string, _draftId?: string): Promise<CoachDraft> { throw new Error('Preview stub'); }
+export type CoachDictationLevel = { id: string; rms: number };
+const dictationListeners = new Set<(level: CoachDictationLevel) => void>();
+const speechLevels = [
+  0.03, 0.08, 0.16, 0.3, 0.19, 0.09, 0.12, 0.27, 0.31, 0.15, 0.07, 0.025,
+  0.012, 0.02, 0.09, 0.21, 0.14, 0.065, 0.15, 0.34, 0.24, 0.1, 0.035, 0.015,
+];
+let dictation: { id: string; timer: ReturnType<typeof setInterval> } | undefined;
+
+export async function onCoachDictationLevel(handler: (level: CoachDictationLevel) => void): Promise<UnlistenFn> {
+  dictationListeners.add(handler);
+  if (dictation) handler({ id: dictation.id, rms: 0.12 });
+  return () => { dictationListeners.delete(handler); };
+}
+
+export async function startCoachDictation(): Promise<string> {
+  void cancelCoachDictation();
+  const id = crypto.randomUUID();
+  let frame = 0;
+  const timer = setInterval(() => {
+    const rms = speechLevels[frame++ % speechLevels.length];
+    dictationListeners.forEach((handler) => handler({ id, rms }));
+  }, 35);
+  dictation = { id, timer };
+  return id;
+}
+
+export async function stopCoachDictation(id: string): Promise<string> {
+  await cancelCoachDictation(id);
+  return 'Make the note more concise.';
+}
+
+export async function cancelCoachDictation(id?: string): Promise<void> {
+  if (dictation && (id === undefined || id === dictation.id)) {
+    clearInterval(dictation.timer);
+    dictation = undefined;
+  }
+}
+
+const coachDrafts = new Map<string, CoachDraft>();
+const coachResultListeners = new Set<(result: CoachResult) => void>();
+let nextCoachDraftSeq = 1;
+
+function getCoachDraft(id: string): CoachDraft {
+  const draft = coachDrafts.get(id);
+  if (!draft) throw new Error('Coach draft not found');
+  return draft;
+}
+
+export async function coachSamples(): Promise<CoachSample[]> {
+  return [
+    { name: 'Brief DAP', text: DAP_NOTE },
+    { name: 'Narrative', text: NARRATIVE_NOTE },
+  ];
+}
+
+export async function coachOpen(styleId: string | null): Promise<CoachDraft> {
+  const style = promptList.prompts.find((prompt) => prompt.id === styleId);
+  const draft: CoachDraft = {
+    id: `preview-coach-draft-${nextCoachDraftSeq++}`,
+    name: style?.name ?? 'My Note Style',
+    isAdjustment: !!style?.styleSpec,
+    acceptedChange: false,
+    spec: style?.styleSpec ?? null,
+    question: null,
+    note: null,
+    proposal: null,
+  };
+  coachDrafts.set(draft.id, draft);
+  return structuredClone(draft);
+}
+
+export async function coachBuild(exampleText: string, draftId?: string): Promise<CoachDraft> {
+  const draft = draftId ? getCoachDraft(draftId) : await coachOpen(null);
+  // shortcut: only recognize fixture-style headings, use the real extraction pipeline if the preview needs arbitrary formats.
+  const headings = exampleText.trim().split(/\r?\n\s*\r?\n/)
+    .filter((section) => section.includes('\n'))
+    .map((section) => section.split('\n')[0].trim());
+  draft.spec = {
+    sections: (headings.length ? headings : ['Session Summary'])
+      .map((heading) => ({ heading, required: true, guidance: '' })),
+    compilerVersion: 1, sentenceMin: 1, sentenceMax: 3, quoteMax: 0, quoteRequired: false,
+    pronouns: 'neutral', voice: 'thirdPerson', emphasis: [],
+  };
+  coachDrafts.set(draft.id, draft);
+  return structuredClone(draft);
+}
 export async function coachAnswer(_draftId: string, _answer: string | null): Promise<CoachReply> { throw new Error('Preview stub'); }
-export async function coachPractice(_draftId: string): Promise<string> { return ''; }
+export async function coachPractice(draftId: string): Promise<string> {
+  const draft = getCoachDraft(draftId);
+  if (!draft.spec) throw new Error('The draft needs an example note');
+  const practiceLines = [
+    'The client reported taking short walks after lunch and feeling more rested.',
+    'The client identified a routine they can sustain on busier days.',
+    'Continue walks three times this week and check in at the next session.',
+    'No risk indicators reported.',
+  ];
+  const text = draft.spec.sections.map(({ heading }, index) =>
+    `${heading}\n${practiceLines[index] ?? practiceLines[0]}`).join('\n\n');
+  draft.note = { text, passed: 3, total: 3, failed: [] };
+  const jobId = `${draftId}-practice`;
+  coachResultListeners.forEach((handler) => handler({ jobId, draft: structuredClone(draft), error: null }));
+  return jobId;
+}
 export async function coachInterpret(_draftId: string, _request: string): Promise<CoachReply> { throw new Error('Preview stub'); }
 export async function coachChoose(_draftId: string, _proposalId: string, _useThis: boolean): Promise<CoachDraft> { throw new Error('Preview stub'); }
-export async function coachSave(_draftId: string, _name: string, _useNext: boolean): Promise<PromptList> { return structuredClone(promptList); }
-export async function coachCancel(_draftId: string): Promise<void> {}
+export async function coachSave(draftId: string, name: string, useNext: boolean): Promise<PromptList> {
+  const draft = getCoachDraft(draftId);
+  if (!draft.spec) throw new Error('The draft needs an example note');
+  const headings = draft.spec.sections.map(({ heading }) => heading).join(', ');
+  const created: Prompt = {
+    id: `custom-${nextPromptSeq++}`,
+    name: name.trim(),
+    text: `Use these sections: ${headings}.`,
+    description: '',
+    isDefault: false,
+    showInStyleMenu: true,
+    styleSpec: draft.spec,
+  };
+  promptList = {
+    ...promptList,
+    activeId: useNext ? created.id : promptList.activeId,
+    prompts: [...promptList.prompts, created],
+    createdId: null,
+    noteStyleIntroCompleted: true,
+  };
+  coachDrafts.delete(draftId);
+  return { ...structuredClone(promptList), createdId: created.id };
+}
+export async function coachCancel(draftId: string): Promise<void> { coachDrafts.delete(draftId); }
 export async function getCoachAvailability(): Promise<CoachAvailability> { return structuredClone(config.coachAvailability); }
 const assessmentProposal = DAP_NOTE.replace(
   'The client is noticing body cues sooner and used paced breathing to settle. Mood appears brighter than last session.',
@@ -341,16 +469,18 @@ let acceptedStyleSessionId: string | null = null;
 let acceptedStylePromptId: string | null = null;
 let stylePreview: SessionCoachStylePreview | null = null;
 let nextStylePreviewSeq = 1;
+const lastSessionCoachRequests = new Map<string, string>();
 
 export async function sessionCoachStart(
   sessionId: string,
-  _request: string,
+  request: string,
   onResult: (result: SessionCoachResult) => void,
   _onStopped: (stopped: SessionCoachStopped) => void,
   priorCandidateId: string | null = null,
   _panelId = "",
   onProgress?: (stage: SessionCoachStage) => void,
 ): Promise<{ jobId: string; unlisten: () => void }> {
+  lastSessionCoachRequests.set(sessionId, request);
   const jobId = 'preview-coach-job';
   const stages: SessionCoachStage[] = ['reviewing_request', 'checking_transcript', 'applying_changes'];
   const timers = stages.map((stage, index) => setTimeout(() => onProgress?.(stage), index * 300));
@@ -407,7 +537,7 @@ export async function sessionCoachAccept(sessionId: string, candidateId: string)
   sessions.set(sessionId, updated);
   acceptedStyleEditId = candidateId;
   acceptedStyleSessionId = sessionId;
-  acceptedStylePromptId = current.promptId;
+  acceptedStylePromptId = lastSessionCoachRequests.get(sessionId) === 'future-style-demo' ? null : current.promptId;
   stylePreview = null;
   return structuredClone(updated);
 }
@@ -462,7 +592,10 @@ export async function sessionCoachStyleDiscard(acceptedEditId: string): Promise<
 export const onSessionCoachResult = (_handler: (result: SessionCoachResult) => void) => noopUnlisten();
 export const onSessionCoachStopped = (_handler: (stopped: SessionCoachStopped) => void) => noopUnlisten();
 export const onCoachProgress = (_handler: (progress: CoachProgress) => void) => noopUnlisten();
-export const onCoachResult = (_handler: (result: CoachResult) => void) => noopUnlisten();
+export async function onCoachResult(handler: (result: CoachResult) => void): Promise<UnlistenFn> {
+  coachResultListeners.add(handler);
+  return () => { coachResultListeners.delete(handler); };
+}
 export const onCoachCancelled = (_handler: (cancelled: CoachCancelled) => void) => noopUnlisten();
 export async function subscribeCoachAvailability(handler: (state: CoachAvailability) => void): Promise<UnlistenFn> {
   handler(structuredClone(config.coachAvailability));

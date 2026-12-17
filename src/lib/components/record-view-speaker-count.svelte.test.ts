@@ -405,7 +405,8 @@ describe('recording speaker-count prompt', () => {
     const { target, app } = await renderRecordView();
     await clickButton(target, 'Start recording');
     await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
-    expect(target.querySelector('.hearing')?.textContent?.trim()).toBe('Hearing you');
+    expect(target.querySelector('.hearing-slot .hearing-text')?.textContent).toBe('Hearing you');
+    expect(target.querySelector('.hearing')?.getAttribute('title')).toBe('Hearing you');
     emitSegments({ sessionId: recording.id, source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
     await vi.waitFor(() => expect(target.querySelector('pre')?.textContent).toContain('hello there'));
     const toggle = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Hide Transcript');
@@ -675,5 +676,70 @@ describe('recording speaker-count prompt', () => {
     expect(target.querySelector('meter[aria-label="App audio level"]')?.getAttribute('value')).toBe('0.5');
     unmount(app);
     target.remove();
+  });
+
+  it('keeps hearing and transcript updates in their recording layout regions', async () => {
+    let emitLevel!: (level: SessionLevel) => void;
+    let emitSegments!: (event: { sessionId: string; source: 'mic'; segments: { startMs: number; endMs: number; text: string }[] }) => void;
+    onSessionLevels.mockImplementation(async (handler) => { emitLevel = handler; return () => {}; });
+    onSessionSegments.mockImplementation(async (handler) => { emitSegments = handler; return () => {}; });
+    const targetApp = 'Brave Browser Helper (Aperitif)';
+    getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp });
+    recordingState.mockResolvedValue({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp, appAudioStatus: 'capturing' });
+    startRecording.mockResolvedValue({ ...recording, inputMode: 'micAndSystem' });
+    const { target, app } = await renderRecordView();
+    try {
+      expect(target.querySelector('.record-plate.is-recording')).toBeNull();
+      await clickButton(target, 'Start recording');
+      await vi.waitFor(() => expect(target.querySelector('.record-plate.is-recording')).not.toBeNull());
+      const controls = target.querySelector('.record-controls')!;
+      const recordingPanel = controls.querySelector('.recording')!;
+      const slot = recordingPanel.querySelector('.hearing-slot')!;
+      const notices = target.querySelector('.record-notices')!;
+      const appLevel: SessionLevel = { sessionId: recording.id, source: 'system', hearing: 'silent', level: 0, activeElapsedMs: 100 };
+      emitLevel(appLevel);
+      await tick();
+      expect(slot.childElementCount).toBe(0);
+      expect(notices.childElementCount).toBe(0);
+
+      emitLevel({ ...appLevel, hearing: 'warning', activeElapsedMs: 25_000 });
+      await tick();
+      expect(notices.querySelector('.hearing-warning[role="status"]')?.textContent).toContain(`Not hearing ${targetApp} yet.`);
+      expect(recordingPanel.querySelector('[role="status"]')).toBeNull();
+      expect(recordingPanel.querySelector('.hearing-slot')).toBe(slot);
+      expect(slot.childElementCount).toBe(0);
+
+      emitLevel({ ...appLevel, hearing: 'hearing', level: .5, activeElapsedMs: 25_100 });
+      await tick();
+      const hearingText = `Hearing you and ${targetApp}`;
+      expect(slot.querySelector('.hearing')?.getAttribute('title')).toBe(hearingText);
+      expect(slot.querySelector('.hearing-text')?.textContent).toBe(hearingText);
+      const appLabel = recordingPanel.querySelector('.meter-label[title]');
+      expect(appLabel?.getAttribute('title')).toBe(targetApp);
+      expect(appLabel?.querySelector('.meter-label-text')?.textContent).toBe(targetApp);
+      expect(notices.childElementCount).toBe(0);
+
+      const controlChildren = [...controls.children];
+      const recordingChildren = [...recordingPanel.children];
+      emitTranscriptWaiting!({ sessionId: recording.id, waiting: true });
+      await tick();
+      expect(notices.querySelector('.waiting')?.textContent).toContain('Live transcript will start');
+      expect(recordingPanel.querySelector('.waiting')).toBeNull();
+
+      emitSegments({ sessionId: recording.id, source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
+      await tick();
+      expect(notices.querySelector('.transcript pre')?.textContent).toContain('hello there');
+      expect(notices.querySelector('.waiting')).toBeNull();
+      await clickButton(target, 'Hide Transcript');
+      await tick();
+      expect(notices.querySelector('.transcript button')?.textContent?.trim()).toBe('Show Transcript');
+      expect(notices.querySelector('.transcript pre')).toBeNull();
+      expect(target.querySelector('.record-controls')).toBe(controls);
+      expect([...controls.children]).toEqual(controlChildren);
+      expect([...recordingPanel.children]).toEqual(recordingChildren);
+    } finally {
+      unmount(app);
+      target.remove();
+    }
   });
 });

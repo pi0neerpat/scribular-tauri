@@ -50,7 +50,8 @@
 {/if}
 
 <style>
-  .transcript { display: grid; justify-items: center; gap: 4px; margin-block-end: 12px; }
+  .transcript { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-block-end: 0; }
+  .transcript > :global(div) { max-width: 100%; }
   .transcript :global(.disclosure) {
     display: flex; align-items: center; gap: 4px; background: transparent;
     color: var(--theme-secondary-text); font-size: var(--font-size-caption);

@@ -5,6 +5,7 @@ import type { Session } from '../types/Session';
 import type { CoachAvailability } from '../types/CoachAvailability';
 
 const api = vi.hoisted(() => ({
+  startCoachDictation: vi.fn(), stopCoachDictation: vi.fn(), cancelCoachDictation: vi.fn(),
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn().mockResolvedValue(undefined),
   sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
   sessionCoachClear: vi.fn().mockResolvedValue(undefined),
@@ -34,6 +35,9 @@ function setup(beforeAccept?: () => Promise<boolean>) {
 }
 
 afterEach(() => {
+  api.startCoachDictation.mockReset();
+  api.stopCoachDictation.mockReset();
+  api.cancelCoachDictation.mockReset();
   api.sessionCoachStart.mockReset();
   api.sessionCoachChat.mockReset().mockResolvedValue(null);
   api.sessionCoachAccept.mockReset();
@@ -314,7 +318,7 @@ it('restores read-only history and starts a fresh conversation after closing it'
     const input = ui.target.querySelector('input')!;
     expect(input.disabled).toBe(false);
     expect(ui.button('Send').compareDocumentPosition(ui.button('Restore chat history')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(ui.button('Restore chat history').parentElement).toBe(ui.button('Send').closest('form')?.parentElement);
+    expect(ui.button('Restore chat history').parentElement).toBe(ui.button('Send').closest('.chat-composer')?.parentElement);
     expect(ui.target.textContent).not.toContain('They slept for six hours.');
     ui.button('Restore chat history').click();
     flushSync();
@@ -449,6 +453,77 @@ it('anchors decisions to the preview, scrolls after three requests, and clears t
     ui.send('New question');
     await vi.waitFor(() => expect(callbacks).toHaveLength(4));
     expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
+  } finally {
+    await unmount(ui.app);
+  }
+});
+
+it('appends dictation to the draft without sending and disables send while listening or transcribing', async () => {
+  api.startCoachDictation.mockResolvedValueOnce('dictation');
+  let resolveTranscript!: (text: string) => void;
+  const transcript = new Promise<string>((resolve) => { resolveTranscript = resolve; });
+  api.stopCoachDictation.mockReturnValueOnce(transcript);
+  const ui = setup();
+  document.body.append(ui.target);
+  try {
+    const field = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
+    field.value = 'Keep Plan';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(ui.button('Dictate message').getAttribute('aria-pressed')).toBe('false');
+
+    ui.button('Dictate message').click();
+    await vi.waitFor(() => expect(ui.button('Stop dictating')).toBeDefined());
+    expect(ui.button('Stop dictating').getAttribute('aria-pressed')).toBe('true');
+    expect(field.placeholder).toBe('Listening… Click mic to transcribe');
+    expect(field.value).toBe('Keep Plan');
+    expect(ui.button('Send').disabled).toBe(true);
+
+    ui.button('Stop dictating').click();
+    flushSync();
+    expect(ui.button('Transcribing…').disabled).toBe(true);
+    expect(field.placeholder).toBe('Transcribing…');
+    expect(field.disabled).toBe(true);
+    expect(ui.button('Send').disabled).toBe(true);
+
+    resolveTranscript(' but use bullets ');
+    await vi.waitFor(() => expect(field.value).toBe('Keep Plan but use bullets'));
+    expect(document.activeElement).toBe(field);
+    expect(ui.button('Send').disabled).toBe(false);
+    expect(api.sessionCoachStart).not.toHaveBeenCalled();
+
+    api.startCoachDictation.mockRejectedValueOnce('Microphone unavailable');
+    ui.button('Dictate message').click();
+    await vi.waitFor(() => expect(ui.target.querySelector('[role="alert"]')?.textContent).toBe('Microphone unavailable'));
+    field.value += ' please';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(ui.target.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await unmount(ui.app);
+    ui.target.remove();
+  }
+});
+
+it('cancels dictation on a session switch and ignores a stale transcript', async () => {
+  api.startCoachDictation.mockResolvedValueOnce('dictation');
+  api.cancelCoachDictation.mockResolvedValueOnce(undefined);
+  let resolveTranscript!: (text: string) => void;
+  const transcript = new Promise<string>((resolve) => { resolveTranscript = resolve; });
+  api.stopCoachDictation.mockReturnValueOnce(transcript);
+  const ui = setup();
+  try {
+    ui.button('Dictate message').click();
+    await vi.waitFor(() => expect(ui.button('Stop dictating')).toBeDefined());
+    ui.button('Stop dictating').click();
+    await vi.waitFor(() => expect(api.stopCoachDictation).toHaveBeenLastCalledWith('dictation'));
+    ui.state.session = { ...saved, id: 'two' };
+    flushSync();
+    expect(api.cancelCoachDictation).toHaveBeenCalledOnce();
+    resolveTranscript('stale text');
+    await transcript;
+    flushSync();
+    expect(ui.target.querySelector('input')?.value).toBe('');
   } finally {
     await unmount(ui.app);
   }
