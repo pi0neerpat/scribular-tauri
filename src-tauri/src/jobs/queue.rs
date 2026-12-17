@@ -119,7 +119,12 @@ impl SessionCoachPrompt {
                 .prepare(model, &self.panel_id, &self.prefix, tokens, cancel)
                 .map_err(|_| COACH_FAILED)?;
             let output = match &mut cache.context {
-                Some(context) => context.generate(&request, self.grammar, cancel),
+                Some(context) => context.generate(
+                    &request,
+                    self.grammar,
+                    final_attempt.then_some(0.55),
+                    cancel,
+                ),
                 None => model
                     .generate(&[request], cancel, &mut |_| {})
                     .map(|outputs| outputs.into_iter().next().unwrap_or_default()),

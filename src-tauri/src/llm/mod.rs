@@ -124,6 +124,7 @@ pub trait CoachContext {
         &mut self,
         request: &Generation,
         grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
     ) -> Result<String>;
 }

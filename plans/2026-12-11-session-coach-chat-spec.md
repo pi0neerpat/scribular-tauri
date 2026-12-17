@@ -147,3 +147,10 @@ What already exists and should be **preserved** (IPC, storage, UI, hardware limi
 
 ## Execution notes
 - **2026-12-16:** Reset spec written in `plans/2026-12-11-session-coach-chat-spec.md`. Implementation and incremental semantic evals executed via Codex (`gpt-6.3-astra`) against `http://192.168.64.1:5801` with `COACH_EVAL_OUT` JSONL grading. Do not commit or push to `origin` until verified.
+- **2026-12-17 (Gemma 4 E2B final polish):** Kept only zero-bloat, non-restrictive aids on top of Stage 3 (`305a4b5`):
+  - `NOTE_OR_REPLY_GRAMMAR` `[[` exclusion in `body` + unconditional `edit_validation` `[[` guard + `parse_output` patch-in-EDIT recovery (`0` marker leaks across 86 evaluated turns).
+  - `0.55` retry temperature override on `final_attempt == true` across `CoachContext::generate` (`llama.rs`, `remote.rs`, `jobs/queue.rs`), preserving `0.2` attempt-1 sampling and byte-identical KV prefix caching.
+  - Rust-side dangling attribution cleanup in `[[DELETE]]` (`delete_span`) and `final_attempt` propagation in `ModelOutput::Patch` validation.
+  - Post-edit clinical grounding guard (`ungrounded_clinical_addition`) checking newly added diagnosis/medication terms against both `session.transcript` and `<current_note>` (0 prompt tokens; `D5` and `F5` both pass while grounded `sertraline` in `B8` stays allowed).
+  - Compact `prefix()` clarity (+24 words vs `305a4b5`: 284 → 308 words) and `PATCH_TARGET_RETRY` guidance. Reverted `[[INSERT_AFTER]]` / `[[INSERT_BEFORE]]` and long prompt bloat from earlier Stage 4/5 attempts (`27/43` → `22/43`).
+  - Verified two-run Gemma 4 E2B host eval consistency: **31/43 (72.1%)** in `/tmp/coach-eval-stage5b.jsonl` (583.44s) and **31/43 (72.1%)** in `/tmp/coach-eval-final-repeat.jsonl` (594.19s), up from `28/43 (65.1%)` at `305a4b5`. Unit tests: 240 passed (`--lib`), 253 passed (`--features remote-llm --lib`); `npm run check`: 0 errors, 0 warnings.

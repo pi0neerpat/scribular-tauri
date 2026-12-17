@@ -154,13 +154,18 @@ impl RemoteSummarizer {
             .map_err(|e| LlmError::Engine(format!("{url}: {e}")))
     }
 
-    fn completion_body(&self, request: &Generation, grammar: Option<&str>) -> String {
+    fn completion_body(
+        &self,
+        request: &Generation,
+        grammar: Option<&str>,
+        temperature: Option<f32>,
+    ) -> String {
         let p = &self.params;
         serde_json::to_string(&CompletionBody {
             grammar,
             prompt: super::format_gemma4_prompt(&request.prompt),
             n_predict: request.max_tokens,
-            temperature: p.temperature,
+            temperature: temperature.unwrap_or(p.temperature),
             top_p: p.top_p,
             min_p: 0.0, // llama-server defaults to 0.05; the local chain has no min-p filter.
             top_k: p.top_k,
@@ -240,10 +245,17 @@ impl CoachContext for RemoteCoachContext<'_> {
         &mut self,
         request: &Generation,
         grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
     ) -> Result<String> {
         self.0
-            .generate_batch(std::slice::from_ref(request), grammar, cancel, &mut |_| {})
+            .generate_batch(
+                std::slice::from_ref(request),
+                grammar,
+                temperature,
+                cancel,
+                &mut |_| {},
+            )
             .map(|mut outputs| outputs.remove(0))
     }
 }
@@ -279,7 +291,7 @@ impl Summarizer for RemoteSummarizer {
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
-        self.generate_batch(requests, None, cancel, on_event)
+        self.generate_batch(requests, None, None, cancel, on_event)
     }
 }
 
@@ -290,6 +302,7 @@ impl RemoteSummarizer {
         &self,
         requests: &[Generation],
         grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
@@ -302,7 +315,7 @@ impl RemoteSummarizer {
                 tauri::async_runtime::spawn(stream(
                     self.client.clone(),
                     url.clone(),
-                    self.completion_body(request, grammar),
+                    self.completion_body(request, grammar, temperature),
                     seq,
                     tx.clone(),
                 ))
@@ -596,7 +609,7 @@ mod tests {
         let grammar = r#"root ::= "ok""#;
         assert_eq!(
             context
-                .generate(&request(&prompt), Some(grammar), &cancel)
+                .generate(&request(&prompt), Some(grammar), Some(0.55), &cancel)
                 .unwrap(),
             "ok"
         );
@@ -604,6 +617,8 @@ mod tests {
         assert_eq!(body["grammar"], grammar);
         assert_eq!(body["cache_prompt"], true);
         assert_eq!(body["prompt"], prompt);
+        assert_eq!(body["temperature"], 0.55);
+        assert_eq!(body["top_p"], 0.9);
     }
 
     #[test]

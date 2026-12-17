@@ -213,7 +213,7 @@ impl LlamaSummarizer {
         Ok(self.model.vocab().tokenize(text.as_bytes(), true, true))
     }
 
-    fn sampler(&self, grammar: Option<&str>) -> Result<LlamaSampler> {
+    fn sampler(&self, grammar: Option<&str>, temperature: Option<f32>) -> Result<LlamaSampler> {
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
@@ -232,7 +232,7 @@ impl LlamaSummarizer {
             ),
             LlamaSampler::top_k(p.top_k),
             LlamaSampler::top_p(p.top_p, 1),
-            LlamaSampler::temp(p.temperature),
+            LlamaSampler::temp(temperature.unwrap_or(p.temperature)),
             LlamaSampler::dist(seed),
         ])))
     }
@@ -312,6 +312,7 @@ impl CoachContext for LlamaCoachContext<'_> {
         &mut self,
         request: &Generation,
         grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
     ) -> Result<String> {
         let prompt = self.model.format(&request.prompt)?;
@@ -322,7 +323,13 @@ impl CoachContext for LlamaCoachContext<'_> {
             // The tokenizer can merge across a text boundary.
             return self
                 .model
-                .generate_batch(std::slice::from_ref(request), grammar, cancel, &mut |_| {})
+                .generate_batch(
+                    std::slice::from_ref(request),
+                    grammar,
+                    temperature,
+                    cancel,
+                    &mut |_| {},
+                )
                 .map(|mut outputs| outputs.remove(0));
         };
         // Sequence zero holds the shared prefix even after the chat branch advances its attention window.
@@ -347,9 +354,9 @@ impl CoachContext for LlamaCoachContext<'_> {
             .add(prompt[last], last as i32, &[1], true)
             .map_err(engine)?;
         decode(&mut self.ctx, &mut batch)?;
-        let mut seq = self
-            .model
-            .sequence(prompt.len(), 0, request.max_tokens, grammar)?;
+        let mut seq =
+            self.model
+                .sequence(prompt.len(), 0, request.max_tokens, grammar, temperature)?;
         self.model.sample(
             &mut self.ctx,
             &mut batch,
@@ -419,7 +426,7 @@ impl Summarizer for LlamaSummarizer {
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
-        self.generate_batch(requests, None, cancel, on_event)
+        self.generate_batch(requests, None, None, cancel, on_event)
     }
 }
 
@@ -428,6 +435,7 @@ impl LlamaSummarizer {
         &self,
         requests: &[Generation],
         grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
@@ -478,6 +486,7 @@ impl LlamaSummarizer {
                 batch.n_tokens(),
                 request.max_tokens,
                 grammar,
+                temperature,
             )?);
             batch
                 .add(prompt[prompt.len() - 1], pos, &[seq_id as i32], true)
@@ -499,9 +508,10 @@ impl LlamaSummarizer {
         logits: i32,
         max_tokens: usize,
         grammar: Option<&str>,
+        temperature: Option<f32>,
     ) -> Result<Seq> {
         Ok(Seq {
-            sampler: self.sampler(grammar)?,
+            sampler: self.sampler(grammar, temperature)?,
             pos: pos as i32,
             logits,
             generated: 0,
@@ -602,14 +612,46 @@ mod tests {
         let path = std::env::var_os("SCRIBULAR_GEMMA_GGUF").expect("set SCRIBULAR_GEMMA_GGUF");
         let params = LlamaModelParams::default().with_vocab_only(true);
         let model = LlamaModel::load_from_file(backend().unwrap(), path, &params).unwrap();
-        LlamaSampler::grammar(&model, crate::coach::session::NOTE_OR_REPLY_GRAMMAR, "root")
-            .expect("session coach grammar compiles");
+        use llama_cpp_2::token::{data::LlamaTokenData, data_array::LlamaTokenDataArray};
+
+        let vocab = model.vocab();
+        for (mode, end) in [("EDIT", "NOTE"), ("REPLY", "REPLY")] {
+            for (body, allowed) in [
+                ("[<3/10] at [10:00]", true),
+                ("[[DELETE]]", false),
+                ("<[[", false),
+            ] {
+                let text = format!("MODE: {mode}\n{body}\n<<END_OF_{end}>>");
+                let mut grammar = LlamaSampler::grammar(
+                    &model,
+                    crate::coach::session::NOTE_OR_REPLY_GRAMMAR,
+                    "root",
+                )
+                .expect("session coach grammar compiles");
+                let accepted = vocab
+                    .tokenize(text.as_bytes(), false, false)
+                    .into_iter()
+                    .chain([vocab.eos()])
+                    .all(|token| {
+                        let mut candidates = LlamaTokenDataArray::new(
+                            vec![LlamaTokenData::new(token, 0.0, 0.0)],
+                            true,
+                        );
+                        grammar.apply(&mut candidates);
+                        let allowed = candidates.data[0].logit().is_finite();
+                        if allowed {
+                            grammar.accept(token);
+                        }
+                        allowed
+                    });
+                assert_eq!(accepted, allowed, "{text}");
+            }
+        }
 
         let prefix = crate::llm::format_gemma4_system_prefix(
             "Rules.\n\nTranscript:\nClient discussed sleep.",
         );
         let prompt = crate::llm::format_gemma4_coach_prompt(&prefix, &[("user", "Hi.")], true);
-        let vocab = model.vocab();
         let prefix_tokens = vocab.tokenize(prefix.as_bytes(), true, true);
         let prompt_tokens = vocab.tokenize(prompt.as_bytes(), true, true);
         assert!(prompt_tokens.starts_with(&prefix_tokens));

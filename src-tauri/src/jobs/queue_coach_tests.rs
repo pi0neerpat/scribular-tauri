@@ -403,6 +403,52 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
     }
 }
 
+#[test]
+fn coach_retry_raises_temperature_in_the_cached_context() {
+    #[derive(Default)]
+    struct CoachCalls(Vec<(String, Option<f32>)>);
+
+    impl CoachContext for &mut CoachCalls {
+        fn generate(
+            &mut self,
+            request: &Generation,
+            _: Option<&str>,
+            temperature: Option<f32>,
+            _: &AtomicBool,
+        ) -> crate::llm::Result<String> {
+            self.0.push((request.prompt.clone(), temperature));
+            Ok("Completion.".into())
+        }
+    }
+
+    let mut calls = CoachCalls::default();
+    let (model, _, _) = engine(true);
+    let mut prompt = SessionCoachPrompt::from("Current request: Edit.");
+    prompt.prefix = crate::llm::format_gemma4_system_prefix("Transcript.");
+    prompt.validate =
+        Box::new(|_, final_attempt| final_attempt.then_some(()).ok_or("Apply the change."));
+    let mut cache = ChatCache {
+        panel_id: prompt.panel_id.clone(),
+        prefix: prompt.prefix.clone(),
+        capacity: model.context_tokens(),
+        context: Some(Box::new(&mut calls)),
+    };
+    assert_eq!(
+        prompt.run(&*model, &mut cache, &AtomicBool::new(false)),
+        Ok("Completion.".into())
+    );
+    drop(cache);
+    assert_eq!(calls.0.len(), 2);
+    assert_eq!(calls.0[0].1, None);
+    assert_eq!(calls.0[1].1, Some(0.55));
+    assert!(calls
+        .0
+        .iter()
+        .all(|(text, _)| text.starts_with(&prompt.prefix)));
+    assert!(calls.0[1].0.contains("Revision needed: Apply the change."));
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 0);
+}
+
 struct FailingLoader;
 
 impl SummarizerLoader for FailingLoader {
