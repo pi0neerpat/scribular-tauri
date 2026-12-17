@@ -23,7 +23,6 @@ pub const PROGRESS_EVENT: &str = "session-coach://progress";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum SessionCoachStage {
     ReviewingRequest,
     CheckingTranscript,
@@ -32,7 +31,6 @@ pub enum SessionCoachStage {
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct SessionCoachProgress {
     pub job_id: String,
     pub session_id: String,
