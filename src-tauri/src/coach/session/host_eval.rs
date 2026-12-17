@@ -7,7 +7,8 @@ pub fn chain(
     store: &Store,
     id: &str,
     requests: &[&str],
-    mut score: impl FnMut(usize, &str, Result<(bool, &str), &'static str>, u128),
+    accept_after_turn: Option<usize>,
+    mut score: impl FnMut(usize, &str, Result<(bool, &str), &'static str>, u128, bool),
 ) {
     let mut cache = ChatCache::default();
     for (index, &request) in requests.iter().enumerate() {
@@ -25,20 +26,19 @@ pub fn chain(
             .map(|p| p.note.as_str());
         let draft = pending.unwrap_or(&session.summary);
         let start = std::time::Instant::now();
-        let (prompt, section, shortening) =
-            build_prompt(&session, id.into(), &chat, pending, request).unwrap();
+        let prompt = build_prompt(&session, id.into(), &chat, pending, request).unwrap();
         let result = prompt
             .run(model, &mut cache, &AtomicBool::new(false))
             .and_then(|raw| {
-                resolve_output(
-                    &raw,
-                    &session.summary,
-                    draft,
-                    &session.transcript,
-                    section.as_ref(),
-                    shortening.as_deref(),
-                )
+                finished_output(&raw, &session.summary, pending)
+                    .map(|output| match output {
+                        CoachOutput::Edit(note) => (true, note),
+                        CoachOutput::Reply(reply) => (false, reply),
+                    })
+                    .map_err(|_| "The coach returned an invalid response.")
             });
+        let accepted =
+            accept_after_turn == Some(index + 1) && result.as_ref().is_ok_and(|(edit, _)| *edit);
         score(
             index,
             draft,
@@ -47,6 +47,7 @@ pub fn chain(
                 .map(|(edit, text)| (*edit, text.as_str()))
                 .map_err(|e| *e),
             start.elapsed().as_millis(),
+            accepted,
         );
         chat.append(SessionCoachMessage::person(request));
         chat.save(store, id).unwrap();
@@ -57,7 +58,7 @@ pub fn chain(
                 chat.append(message);
                 if index + 1 == requests.len() {
                     chat.keep();
-                } else if index == requests.len() / 2 {
+                } else if accepted {
                     chat.accept(&candidate_id);
                     store
                         .accept_coach_candidate_with_chat(

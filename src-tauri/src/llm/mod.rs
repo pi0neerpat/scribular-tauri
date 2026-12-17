@@ -3,6 +3,70 @@
 
 pub mod prompt;
 
+pub(crate) fn format_gemma4_system_prefix(system: &str) -> String {
+    format_gemma4_turn("system", system)
+}
+
+pub(crate) fn format_gemma4_turn(role: &str, content: &str) -> String {
+    format!("<|turn>{role}\n{}\n<turn|>\n", content.trim())
+}
+
+pub(crate) fn format_gemma4_user_prompt(prompt: &str) -> String {
+    format!("{}<|turn>model\n", format_gemma4_turn("user", prompt))
+}
+
+pub(crate) fn format_gemma4_chat_prompt(prefix: &str, turns: &[(&str, &str)]) -> String {
+    let mut prompt = prefix.to_owned();
+    for (role, content) in turns {
+        prompt.push_str(&format_gemma4_turn(role, content));
+    }
+    prompt.push_str("<|turn>model\n");
+    prompt
+}
+
+pub(crate) fn format_gemma4_coach_prompt(
+    prefix: &str,
+    turns: &[(&str, &str)],
+    thinking: bool,
+) -> String {
+    let mut prompt = format_gemma4_chat_prompt(prefix, turns);
+    if thinking {
+        prompt.push_str("<|channel>thought\n");
+    }
+    prompt
+}
+
+pub(crate) fn format_gemma4_prompt(prompt: &str) -> String {
+    if prompt.starts_with("<|turn>system\n") {
+        prompt.to_owned()
+    } else {
+        format_gemma4_user_prompt(prompt)
+    }
+}
+
+#[cfg(test)]
+mod coach_prompt_tests {
+    use super::*;
+
+    #[test]
+    fn system_prefix_is_the_exact_prefix_of_followup_turns() {
+        let prefix = format_gemma4_system_prefix("static rules\n\nTranscript:\nclient fact");
+        let turns = [
+            ("user", "<saved_note>note</saved_note> request"),
+            ("model", "MODE: EDIT\nnote\n<<END_OF_NOTE>>"),
+            ("user", "follow up"),
+        ];
+        let prompt = format_gemma4_coach_prompt(&prefix, &turns, true);
+        assert_eq!(
+            prompt.strip_suffix("<|channel>thought\n").unwrap(),
+            format_gemma4_chat_prompt(&prefix, &turns)
+        );
+        assert_eq!(format_gemma4_prompt(&prompt), prompt);
+        assert!(prompt.starts_with(&prefix));
+        assert!(!prefix.contains("saved_note"));
+    }
+}
+
 #[cfg(not(feature = "fake-engines"))]
 pub mod llama;
 
@@ -49,7 +113,7 @@ pub enum GenEvent<'a> {
 /// One completion request in a batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Generation {
-    /// The user turn; the engine wraps it in the model's chat template.
+    /// A user turn or complete native Gemma 4 prompt.
     pub prompt: String,
     /// Stop after this many generated tokens even without end-of-turn.
     pub max_tokens: usize,

@@ -1,89 +1,149 @@
-# Session Coach: real multi-turn chat with history
-
-Date: 2026-12-11. Approved by Patrick in conversation (brainstorm 2026-12-10/11).
-Base: `2026-12-08-coach-unrestricted-llm-chat-spec.md` (approved 2026-12-08). This spec is the **Session Coach half** of that spec (its R1–R5, AS1–AS4 where they apply to Session Coach), plus multi-turn chat, chat history and a larger context. The Note Style Coach half (R6–R10 of the 12-08 spec) is a separate follow-up PR and is out of scope here.
-Evidence: `plans/evidence/2026-12-10-coach-context-benchmark.md`.
+# Session Coach: Real Multi-Turn Chat — Tauri Spec
+Status: draft for cwf; Date: 2026-12-16 (resets 2026-12-11 PR #109 spec)
+Base: `plans/2026-12-08-coach-unrestricted-llm-chat-spec.md`; Evidence: `plans/evidence/2026-12-10-coach-context-benchmark.md`.
 
 ## Summary
-
-The Session Coach becomes a real chat about the session and the note edits. The user can ask anything about the session ("did the client mention sleep?") or ask for any edit ("sound warmer"); the coach either replies in chat or proposes a note edit (existing Changes / Before / After + Use This flow). The chat keeps earlier turns as context. The chat is saved with the note; after the app closes or 12 hours pass it collapses to a "Restore chat history" button that reopens it read-only.
+- **What:** A real, unrestricted multi-turn Session Coach chat where clinicians can ask questions, chat naturally, or request any note edit across any note format, with local 12-hour/session-scoped chat history.
+- **Why:** Clinicians expect natural conversation and reliable edits on unstructured paragraphs, bullet lists, SOAP, or DAP notes—without rigid keyword routers, broken section assumptions, or canned `"That would leave the note as it is"` errors on greetings or follow-ups.
+- **User-visible change:**
+  - **New:** Native multi-turn conversation with full proposal diff awareness (so follow-ups like `"undo that"` or `"you removed the goal, not the quote"` work accurately), fast transcript prefix reuse even after clicking `Use This`, and saved read-only chat history across restarts or 12 hours.
+  - **Changed:** All requests go through one unified natural-language model pipeline instead of hardcoded phrase routers, word-count gates, or rigid quote/sentence pickers.
+  - **Removed:** Canned keyword rejections, phrase-matching section splicers, and hard exact-substring traps on chat replies.
+- **Size / risk:** M (about 2–3 days). Main risk is small on-device model (Gemma 4 E2B) dropping untouched sentences on targeted edits or emitting cosmetic no-ops; mitigated via incremental, eval-verified non-restrictive aids (optional surgical edit ops, bounded thinking, soft corrective retry).
+- **Needs from Patrick:** None beyond the approved 2026-12-11 defaults (all IPC, UI, and persistence choices remain unchanged).
 
 ## User workflow
+```mermaid
+flowchart LR
+  A[Open session & Coach] --> B[Prefill transcript KV prefix]:::new
+  B --> C[Send any message or edit ask]:::changed
+  C --> D{Coach decides mode}:::changed
+  D -- Chat reply / refusal --> E[Show reply in chat]:::new
+  D -- Note edit --> F[Show Changes / Before / After]
+  F --> G[Use This or Keep the Old One]
+  G -- Use This --> H[Save note, keep transcript KV cache]:::new
+  A -. App restart or 12h .-> I[Restore chat history read-only]:::new
+  classDef new fill:#d4f4dd,stroke:#2d8a4e
+  classDef changed fill:#fff3c4,stroke:#b58900
+```
+**UX impact:**
+- Every prompt—greetings, questions, clarifications, unsupported asks, or arbitrary note edits on any note shape—flows naturally through one conversational coach.
+- Accepting an edit (`Use This`) preserves the prefilled transcript KV cache, keeping follow-up turns fast (1–2 s instead of re-prefilling 12K tokens).
+- Closing the app or waiting 12 hours collapses the old conversation behind `Restore chat history` (read-only) while letting the clinician start a fresh chat without losing the old record until they send a new message.
 
-1. Open a session, open Coach. The transcript and current note are loaded into the model in the background while the panel opens (prefill), so the first question is fast.
-2. Ask a question → a chat reply grounded in the transcript/note. Ask for an edit → a proposal with Use This.
-3. Follow-ups see the earlier turns of this chat (real multi-turn).
-4. Close the app, or wait 12 hours since the last message: on next open the old chat is not shown live. A "Restore chat history" button appears instead.
-5. Restore → the same chat renders exactly as before, chat input disabled, proposals shown with Use This disabled. The user must close the history view to start a new chat.
-6. A new chat starts empty. It sees the transcript and the current note, not the old conversation. When the new chat gets its first message it replaces the saved chat for that note.
+---
+
+## Intent (why users need it; who)
+Clinicians reviewing a finished session note in Scribular use Session Coach to ask questions about what happened in the session and iteratively refine their clinical note—whether that note is an unstructured single paragraph, plain bullets, SOAP, DAP, or custom headings.
+
+PR #109's initial implementation introduced a fragile tangle of hardcoded phrase matchers (`SectionEdit::from_request`), rigid sentence/quote pickers, word-count retry gates, single-turn prompt flattening, and transcript-invalidating KV prefixes. In real use on an unstructured paragraph note (`"helo"` → `"add a quote at the end"` → `"Add some goals..."` → `Use This` → `"Actually, can you remove that quote?"`), the coach returned `"That would leave the note as it is..."` on `"helo"` and removed the newly added goals instead of the quote.
+
+This spec resets Session Coach to an **unrestricted-first architecture** powered by Gemma 4's native multi-turn chat template, keeping static transcript context cached across `Use This`, giving the model full visibility into prior edit diffs, and validating every change against a real semantic evaluation suite with zero `_ => true` shortcuts.
+
+## Tauri state today (what exists, what is missing, with file refs)
+What already exists and should be **preserved** (IPC, storage, UI, hardware limits):
+- **Tauri commands & events (`src-tauri/src/coach/session.rs`):** `SessionCoachOutcome` (`Candidate { candidate_id, note }`, `Reply { message }`), `SessionCoachResult`, `SessionCoachStopped`, `SessionCoachMessage`, `SessionCoachProposal`, `SessionCoachChat`, `session_coach_chat`, `session_coach_prefill`, `session_coach_clear`, `session_coach_close`, `session_coach_start`, `session_coach_keep`, `session_coach_accept`, `session_coach_stop`, `cancel_for_gate`.
+- **Encrypted local persistence (`src-tauri/src/store/sessions.rs`, `migrations.rs`):** Encrypted `coach_chat` JSON column per session, deleted with the session or via Delete All, 12-hour/process-owner live rule (`SavedChat::live`), read-only restore UI.
+- **PHI-safe style learning (`src-tauri/src/coach/session_style.rs`):** `StyleRule` allowlist preventing client PHI from leaking into saved Note Styles.
+- **Frontend UI (`src/lib/components/SessionCoach.svelte`, `src/lib/types/*.ts`):** Chat bubbles, `Changes / Before / After` diff view, `Use This` / `Keep the Old One`, `Restore chat history` read-only mode, `Thinking…` indicator, `Cancel`.
+- **Engine & context infrastructure (`src-tauri/src/llm/llama.rs`, `remote.rs`, `jobs/queue.rs`):** Physical-RAM context caps (16K `< 16 GB`, 32K `≥ 16 GB`), `ChatCache` + `LlamaCoachContext` KV-cache prefix reuse (`seq 0` copied to `seq 1`), `RemoteSummarizer` debug overlay against host `llama-server`.
+
+**Broken / to reset in current branch:**
+- **`src-tauri/src/coach/session.rs`:** ~900 lines of phrase-matching `SectionEdit::from_request` routers, `revise_section` word-equality splicers, `is_question`, `unsupported_diagnosis`, `shortening_options` / `REMOVE <n>`, `quote_choices` top-10 keyword picker, `bullet_count`/`expand`/`condense` word-count retry gates, exact-substring `quotes_grounded` hard rejection on replies, and blind `prompt_turns()` history that hides what changed in prior proposals.
+- **`src-tauri/src/llm/llama.rs` & `remote.rs`:** `format_gemma4_user_prompt` flattens system instructions, transcript, note, chat history, and current request into a single `<|turn>user` block instead of using Gemma 4's native `<|turn>system` + `<|turn>user` / `<|turn>model` multi-turn format.
+- **`src-tauri/src/coach/session.rs` & `jobs/queue.rs`:** `prefix()` embeds `session.summary` alongside `session.transcript`, forcing a full 12K-token KV-cache rebuild every time the user clicks `Use This` (or edits the note). Output token budget (`COACH_OUTPUT_TOKENS = 512`) is tight for expansions/rewrites unless scaled with note size.
+- **`src-tauri/tests/coach_host_eval.rs` & `src-tauri/src/coach/session/host_eval.rs`:** Contains `_ => true` catch-all assertions, tests only DAP notes (missing unstructured single-paragraph Chain E and unseen paraphrases/reversals), lacks cosmetic no-op / duplicate-sentence checks, and does not export structured JSONL traces.
+
+## Goals / Non-goals / Anti-goals
+
+### Goals (6 Core Principles)
+1. **Unrestricted First, Aids Not Restrictions:** Gemma 4 E2B handles all natural-language requests through one clean, unified conversational pipeline—zero phrase-matching intent routers, zero keyword/word-count gates, zero rigid DAP-heading assumptions, zero exact-substring traps on replies. Any aid (surgical edit op, bounded thinking, soft retry) is layered in incrementally after the unrestricted baseline and kept ONLY if full semantic evals prove higher accuracy with zero regressions.
+2. **Works on ANY Note Shape:** Unstructured single-paragraph notes, plain bullet lists, SOAP notes, DAP notes, or arbitrary custom headings. Never assume or require `Data:`/`Assessment:`/`Plan:` headings.
+3. **Natural Conversation & Multi-Turn Fidelity:** Greetings/chitchat (`"helo"`, `"thanks"`), questions, clarifications, and impossible/ungrounded requests receive natural, helpful chat replies—never `"That would leave the note as it is"`. Multi-turn history fed to the model includes what actually changed in prior proposals (compact diff or before/after summary derived from `SavedChat`) plus saved-note vs. pending-draft clarity so user corrections (`"You just removed the goal. You didn't remove the quote."`) fix the exact mistake cleanly.
+4. **Native Gemma 4 Multi-Turn Prompting & KV-Cache Preservation:** Use Gemma 4's native `<|turn>system` + `<|turn>user` / `<|turn>model` chat template (shared across `llama.rs` and `remote.rs`). Keep the static `system + transcript` prefix in KV `seq 0` and place the mutable `<current_note>` + multi-turn chat turns in the suffix so clicking `Use This` preserves the 12K-token transcript KV cache.
+5. **Minimal Non-Destructive Guardrails:** Preserve the Tauri IPC contract, `session_style.rs` PHI allowlist, encrypted storage, 12h/restart read-only history, cancellation, and RAM-based 16K/32K caps. Use minimal structured output / grammar (or surgical edit ops + full-rewrite fallback) purely to separate a chat reply from a note edit, with generous output token budget. Guard against cosmetic-only no-ops (e.g., changing only `Data:` → `(Data)` with zero prose words changed) and unintended verbatim sentence duplication via a soft corrective retry—never hard-reject valid prose edits.
+6. **Real Semantic Evaluation Contract (Zero `_ => true`):** Every eval turn is verified for actual semantic correctness against user intent, factual grounding, preservation of untouched sentences, and absence of cosmetic no-ops or duplicates, with automated JSONL export (`COACH_EVAL_OUT`) for turn-by-turn inspection.
+
+### Non-goals
+- Changing Note Style Coach (`plans/2026-12-08-coach-unrestricted-llm-chat-spec.md` R6–R10).
+- Changing the frontend UI, Tauri IPC signatures, or SQLite schema/migrations already established on this branch.
+- Cloud/external LLM inference in shipping builds (`remote-llm` remains test/eval-only).
+- Multi-device chat sync or chat export.
+
+### Anti-goals
+- Never reintroduce `SectionEdit::from_request` phrase routing, `is_question` word-list routing, `shortening_options`, `quote_choices`, or word-count retry gates (`expand`, `condense`, `bullet_count`).
+- Never emit `"That would leave the note as it is..."` on greetings, chitchat, questions, or impossible requests.
+- Never log PHI (transcripts, notes, user messages, model outputs) to diagnostics logs.
+- Never break `session_style.rs` PHI allowlist or `Use This` / `Keep the Old One` semantics.
+- Never claim eval passes using `_ => true` catch-all branches.
 
 ## Requirements
 
-### From the 12-08 spec (Session Coach part, unchanged)
-- **R1** Remove `UNSUPPORTED` / `supported()` from `src-tauri/src/coach/session.rs`; every non-empty request reaches the pipeline (keep the existing instant section fast-paths).
-- **R2** `SessionCoachOutcome::Reply { message: String }`.
-- **R3** Dual-mode LLM protocol: `MODE: EDIT` + revised note + `<<END_OF_NOTE>>`, or `MODE: REPLY` + reply + `<<END_OF_REPLY>>`. Unparseable output → retry once, then the distinct error from R5.
-- **R4** Replace the verbatim-sentence `grounded()` check with prompt-level grounding + exact-quote verification (any `"..."` quote must exist in transcript/note) + non-empty diff. Keep the `session_style.rs` PHI allowlist locked.
-- **R5** Distinct runtime errors: "This session is too long for the coach." / "The coach couldn't load. Try again." / "I couldn't finish that right now. Try again." Keep the "Thinking…" indicator and Cancel.
+### Unified Unrestricted Pipeline & Native Gemma 4 Prompting
+- **R1 (Remove Restrictive Routing):** Remove `SectionEdit`, `revise_section`, `is_question`, `unsupported_diagnosis`, `shortening_options`, `selected_sentence`, `remove_sentence`, `quote_choices`, `append_quote`, word-count retry gates (`expand`, `condense`, `bullet_count`), and exact-substring reply rejection (`quotes_grounded` on replies) from `src-tauri/src/coach/session.rs`. Every non-empty user request flows through one unified conversational pipeline.
+- **R2 (Native Gemma 4 Chat Format):** Replace `format_gemma4_user_prompt` single-turn flattening in `src-tauri/src/llm/llama.rs` and `src-tauri/src/llm/remote.rs` with a shared Gemma 4 multi-turn formatter supporting:
+  - `<|turn>system\n...\n<turn|>` for role instructions and static session transcript source material.
+  - Alternating `<|turn>user\n...\n<turn|>` and `<|turn>model\n...\n<turn|>` turns for prior chat history, followed by the current user turn and `<|turn>model\n`.
+  - Optional bounded thinking channel (`<|channel>thought\n...\n<channel|>`) stripped cleanly before parsing if enabled in an eval-verified aid stage.
+- **R3 (KV-Cache Prefix Split & `Use This` Preservation):** Separate the static KV prefix (`system` rules + session `transcript`) from the mutable suffix (current saved note, optional pending draft + compact diff vs. saved note, trimmed multi-turn chat history, and current request). Changing the saved note via `Use This` must NOT invalidate the transcript prefix in `ChatCache` / `LlamaCoachContext`.
+- **R4 (Any Note Shape & Dual-Mode Output):** Prompt and parser must work identically on unstructured single paragraphs, bullet lists, SOAP, DAP, and custom headings. Output protocol cleanly distinguishes conversational chat replies (`REPLY`) from note edits (`EDIT` — full rewrite and/or eval-verified surgical edit ops such as replace/delete/append applied cleanly in Rust) without ever truncating long rewrites (output budget scaled generously with current note token count).
 
-### New: multi-turn chat
-- **R6** Each coach request includes the prior turns of the current chat (user messages, coach replies, and a short marker for proposals: "proposed an edit to <section>; accepted/not accepted"). Oldest turns are dropped first if the prompt would exceed the context cap; the transcript and current note are never dropped in favour of chat turns.
-- **R7** The current note sent to the model is the note as it is now (including accepted edits).
+### Conversation Quality, History & Draft Awareness
+- **R5 (Natural Greetings, Questions & Grounded Refusals):** Greetings (`"helo"`, `"hi"`, `"thanks"`), meta-questions, session questions, and ungrounded clinical requests (e.g., unsupported diagnoses/medications not in the transcript or note) produce natural, helpful `SessionCoachOutcome::Reply` messages—never `"That would leave the note as it is"`.
+- **R6 (Proposal-Aware Chat History & Draft Clarity):** `SavedChat::prompt_turns()` (without altering `SavedChat` JSON/DB schema) derives concise, accurate context for each prior proposal—including whether it was accepted, rejected (`Keep the Old One`), or superseded, and a compact summary/diff of what changed—so follow-ups like `"undo that"`, `"add that to Data"`, or `"you removed the goal, not the quote"` resolve accurately. When a pending draft exists, the model clearly sees both `<saved_note>` and `<pending_draft>` (or what the pending draft changed).
+- **R7 (Oldest-Turn Trimming & Error Mapping):** `SessionCoachPrompt::budget` trims oldest chat turns first to stay within the RAM-based context cap (16K `< 16 GB`, 32K `≥ 16 GB`), never dropping the transcript or current note. Preserve distinct error messages (`"This session is too long for the coach."`, `"The coach couldn't load. Try again."`, `"I couldn't finish that right now. Try again."`) and cancellation.
 
-### New: chat history
-- **R8** Persist the Session Coach chat locally with its note (same database/storage as the note, same delete and retention rules: deleting the note or sessions deletes the chat; "Delete All" clears it). One saved chat per note.
-- **R9** A chat is **live** until the app quits or 12 hours pass since its last message. After that it is **historical**: on open, the coach panel shows a "Restore chat history" button instead of the conversation, plus an empty new-chat composer.
-- **R10** Restore opens the historical chat read-only: same rendering as live, composer disabled, Use This disabled on proposals, and a clear close control. While the history view is open the user cannot start a new chat; closing it returns to the new-chat state.
-- **R11** A new chat replaces the saved chat only when it gets its first message (opening and closing the panel does not wipe history). The new chat does not include the old conversation as model context.
-- **R12** Saved chats contain PHI: never log message text; store only on device, alongside the note.
+### Minimal Non-Destructive Guardrails & Preserved Contracts
+- **R8 (Cosmetic No-Op & Duplicate Protection via Soft Retry):** Validate proposed edits in `session.rs` against:
+  1. Empty or identical output (`== saved_note` and `== current_draft`),
+  2. Pure cosmetic punctuation/formatting no-ops (e.g., changing `Data:` → `(Data)` with zero prose words changed when prose edit was requested),
+  3. Unintended verbatim duplicate sentences introduced by full-note rewrites,
+  4. Prompt-tag echoing (`<earlier_chat>`, `<saved_note>`, etc.).
+  Trigger at most one soft corrective retry with a brief specific hint; never hard-reject valid paraphrasing, tone changes, or non-quote prose edits.
+- **R9 (Preserved IPC, Storage, History & PHI Boundaries):** Preserve `SessionCoachOutcome`, `SessionCoachMessage`, `SessionCoachProposal`, `SessionCoachChat`, `session_style.rs` `StyleRule` allowlist, encrypted `coach_chat` storage, 12-hour/restart read-only history, `SessionCoach.svelte`, and zero PHI logging.
 
-### New: context size and latency
-- **R13** Context cap by physical memory (`physical_memory_bytes` already exists): **16K tokens on Macs with < 16 GB RAM, 32K on ≥ 16 GB**. `n_ctx` stays sized per request (`llama.rs:308-315`); only the cap changes from 8192 (`llama.rs:51,61`).
-- **R14** Keep the llama context / KV cache for the open coach chat instead of rebuilding it per request (`llama.rs:319`), so follow-ups reuse the transcript prefix (benchmark: 1–2 s vs ~55 s at 16K). Release it when the coach panel closes, the session changes, or the note changes in a way that invalidates the prefix (rebuild then).
-- **R15** Prefill: when the coach panel opens, start evaluating the transcript + note prefix in the background, cancellable, without blocking the UI. A question sent before prefill finishes waits for it (shows "Thinking…").
-- **R16** If the transcript + note + minimum chat still exceed the cap, show R5's "This session is too long for the coach." (no silent truncation of the transcript).
-
-### Natural-language editing
-
-- **R17** Treat everyday wording, fragments, typos, shorthand and reversals as instructions in context. Support successive changes to length, tone, wording, headings, lists, quotes and section structure. A valid edit proposes a changed note. Preserve unrelated content. Use the latest pending draft until the clinician accepts or discards it.
-- **R18** Answer questions from the transcript and note without replacing a pending draft. Resolve follow-ups such as “add that to Data” against chat history. Explain missing evidence in chat, including unsupported diagnoses. Never invent a quote or clinical fact.
-- **R19** Shipping builds use the local engine. For synthetic tests only, the `remote-llm` debug overlay sends the same Gemma prompts and grammar to the VM host. The host supports 131,072 tokens per slot. Never send real client data to it.
-
-## Non-recording host evaluation
-
-From `src-tauri`, run the following with the host llama-server running.
-
-```sh
-export SCRIBULAR_LLM_URL=http://192.168.64.1:5801
-export CARGO_TARGET_DIR=/Users/admin/cargo-target/scribular-tauri-session-coach-chat
-curl -fsS --max-time 3 "$SCRIBULAR_LLM_URL/health" &&
-  cargo test --features remote-llm --test coach_host_eval -- --ignored --nocapture
-```
-
-The ignored test seeds an isolated encrypted database with a fictional 50-minute transcript and DAP note for chains A–C and the built-in sample for D. Each chain refines proposals, accepts a revision and keeps the old version at the end. Check all 32 turns for the expected mode, grounded details and requested edits. No audio input or local inference is needed.
+### Real Semantic Evaluation & JSONL Export
+- **R10 (Host Eval Suite & JSONL Trace):** `src-tauri/tests/coach_host_eval.rs` and `src-tauri/src/coach/session/host_eval.rs` must:
+  - Contain **zero** `_ => true` catch-all assertions; every single turn across all chains has explicit semantic assertions (expected mode, factual grounding, preservation of untouched content, no cosmetic no-ops, no verbatim sentence duplication).
+  - Include **Chain E** (unstructured single-paragraph note reproducing the exact user failure: `"helo"` → `"add a quote at the end"` → `"Add some goals that they mentioned they want to complete."` + accept → `"Actually, can you remove that quote?"` → follow-up edit/correction) and **Chain F** (unseen paraphrases, mixed question+edit, reversal/undo, grounding trap).
+  - Support `COACH_EVAL_OUT=<path>` to emit per-turn JSONL (`chain`, `turn`, `request`, `expected_intent`, `before_note`, `after_note_or_reply`, `mode`, `accepted`, `latency_ms`) for independent semantic grading.
 
 ## Acceptance scenarios
+- **AS1 (automated, `log/db/state`):** `cargo test --lib` passes with updated unit tests covering: native multi-turn formatting in `llama.rs` and `remote.rs`, KV prefix invariance across `Use This`, proposal-diff-aware `SavedChat::prompt_turns()`, soft corrective retry on cosmetic no-ops/verbatim duplicates, 16K/32K cap selection, 12h/restart history expiry, and `session_style.rs` PHI allowlist. Covers R1–R9.
+- **AS2 (automated, `log/db/state`):** Running `COACH_EVAL_OUT=/tmp/coach-eval.jsonl cargo test --features remote-llm --test coach_host_eval -- --ignored --nocapture` against host `llama-server` (`http://192.168.64.1:5801`) passes with zero failures, zero `_ => true` branches, Chain E 100% semantically accurate, ≥ 85–90/100 overall semantic accuracy across all turns, zero clinical hallucinations, zero cosmetic no-ops, and verified consistency on a repeat run. Covers R1–R8, R10.
+- **AS3 (automated, `log/db/state`):** `pnpm check` and frontend tests (`pnpm test`) continue passing cleanly with zero regressions. Baseline rule: any failure `origin/main` reproduces at the same step does not block. Covers R9.
+- **AS4 (automated, `ui-script`):** Existing Session Coach uitests (`session-coach-w6.uitest`, `session-coach-chat.uitest`, `session-coach-open-ended.uitest`, `session-coach-real-edits.uitest`, `session-coach-clear.uitest`, `session-coach-recorded.uitest`) remain compatible with preserved IPC/UI contracts. Baseline rule applies. Covers R9.
 
-- **AS1** (automated, `cargo test`) R1–R4 parser/grounding tests from the 12-08 spec; R6 turn trimming keeps transcript + note; R13 cap selection for 8 GB and 16 GB; R9 live/historical rule (app restart flag and 12 h boundary); R11 replace-on-first-message; R8 note delete removes the chat.
-- **AS2** (automated, `npm test` + `npm run check`) `SessionCoach.svelte`: conversational reply bubble; Restore chat history button; read-only view with disabled composer and disabled Use This; close returns to new chat.
-- **AS3** (automated, uitest in the isolated `uitest` session, debug build) `session-coach-w6.uitest` updated: ask a question about a fixture fact → reply contains a phrase from the fixture transcript; ask an edit → proposal + Use This; quit and relaunch → "Restore chat history" visible → restore shows the earlier turns with input disabled → close → new chat works. Retire the sc-14 refusal assertion (12-08 decision 3).
-- **AS4** (manual, Patrick, real Mac) Real session on an 8 GB and a ≥16 GB Mac: answer quality on early-session facts, first-question latency after prefill, follow-up latency, peak memory.
+## Design notes (modules, commands/events, data model + migration, UI components)
+- **Where it runs / data flow:** On-device `JobQueue` worker thread (`src-tauri/src/jobs/queue.rs`) holds `ChatCache` with `LlamaCoachContext` (or `RemoteCoachContext` in `remote-llm` test builds). Prefill loads `<|turn>system\n...transcript...<turn|>` into KV `seq 0`. Each user message copies `seq 0` → `seq 1`, appends `<|turn>user` / `<|turn>model` history + `<current_note>` + `<pending_draft>` (if any) + current request, and generates with generous `max_tokens`.
+- **Modules touched:**
+  - `src-tauri/src/llm/llama.rs` & `src-tauri/src/llm/remote.rs`: shared Gemma 4 multi-turn prompt formatter (`system` + alternating `user`/`model` turns) and `coach_context` prefix tokenization aligned to the `system` turn boundary.
+  - `src-tauri/src/jobs/queue.rs` & `src-tauri/src/jobs/queue_coach_tests.rs`: structured turns passed cleanly through `SessionCoachPrompt` / `budget()` (trimming oldest user/model pairs first), `COACH_OUTPUT_TOKENS` scaled generously for rewrites/thinking.
+  - `src-tauri/src/coach/session.rs`: strip all restrictive phrase routers / splicers / word-count gates / reply quote traps; implement unified native multi-turn prompt builder, diff-aware `SavedChat::prompt_turns()`, clean `REPLY` / `EDIT` (+ optional surgical ops if verified by evals) parser, and soft cosmetic/duplicate retry.
+  - `src-tauri/src/coach/session/host_eval.rs` & `src-tauri/tests/coach_host_eval.rs`: zero `_ => true`, deterministic anti-regression guards, Chain E & Chain F, `COACH_EVAL_OUT` JSONL writer.
+- **Commands & events:** Unchanged (`session_coach_*`, `session-coach://result`, `session-coach://stopped`).
+- **Migration:** None (`SavedChat` JSON schema unchanged; proposal diffs are derived from existing `base` and `note` fields on `SessionCoachProposal`).
+- **UI components:** `SessionCoach.svelte` and `src/lib/types/*.ts` remain unchanged unless an absolute blocker is discovered (none expected).
+- **Spec author's calls:**
+  - *Keep `SavedChat` schema unchanged:* Derive compact diffs from `proposal.base` and `proposal.note` at prompt-build time so zero SQLite migration or frontend changes are needed.
+  - *Incrementally validate aids against the unrestricted baseline:* Start with a pure unrestricted baseline (Stage 0) and test surgical edit ops, bounded `<|channel>thought`, and soft retries one at a time against real `llama-server` evals, keeping only what measurably raises semantic accuracy.
 
-## Non-goals
+## Dependencies and security check
+**New dependencies: none.**
+- [x] No new crates or npm packages.
+- [x] Privacy boundary preserved: zero PHI in logs; `session_style.rs` `StyleRule` allowlist unchanged; `remote-llm` compiled out of shipping builds.
 
-- Note Style Coach changes (12-08 R6–R10): separate PR.
-- Syncing chats across devices; exporting chats.
-- Multiple saved chats per note.
+## Out of scope
+- Note Style Coach (`plans/2026-12-08-coach-unrestricted-llm-chat-spec.md` R6–R10).
+- Frontend UI redesign or IPC changes.
+- Cross-device chat sync or export.
 
-## Decisions (made)
+## Decisions for Patrick (with recommended default)
+1. **Incremental non-restrictive aids:** Layer surgical edit ops, bounded thinking, and soft corrective retries onto the unrestricted baseline only when evals show measurable improvement with zero regressions. **Default:** Accepted.
+2. **Zero-migration proposal diff history:** Derive compact proposal diffs from existing `SessionCoachProposal.base` and `.note` fields in `SavedChat::prompt_turns()`. **Default:** Accepted.
 
-- Chat scope: real chat about the session and edits (Patrick).
-- History: fades after app close or 12 h; Restore → view-only; must close to start new (Patrick).
-- Persistence only for Session Coach (Patrick).
-- Context: 16K / 32K by RAM, keep KV for the chat, prefill on open (benchmark recommendation).
-- Storage, one-chat-per-note replacement, new chat without old turns, Use This disabled in history (proposed, not contested).
+## Size and PR split
+**M, about 2–3 days. Single PR reset on `feat/session-coach-chat`** (replaces PR #109's restrictive `session.rs` routing while keeping its persistence, KV cache, and UI work intact).
 
 ## Execution notes
-
-- Reviewer: Cubic. Harness per CLAUDE.md (codex-bravo).
-- Verify with a debug build per `CLAUDE.md` E2E rules; uitest runs in the isolated `uitest` session.
+- **2026-12-16:** Reset spec written in `plans/2026-12-11-session-coach-chat-spec.md`. Implementation and incremental semantic evals executed via Codex (`gpt-6.3-astra`) against `http://192.168.64.1:5801` with `COACH_EVAL_OUT` JSONL grading. Do not commit or push to `origin` until verified.

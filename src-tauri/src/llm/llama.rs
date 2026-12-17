@@ -86,11 +86,6 @@ fn engine(e: impl std::fmt::Display) -> LlmError {
     LlmError::Engine(e.to_string())
 }
 
-// shortcut: only the plain user turn used here; expand if summarization adds system or tool messages.
-pub(crate) fn format_gemma4_user_prompt(prompt: &str) -> String {
-    format!("<|turn>user\n{}\n<turn|>\n<|turn>model\n", prompt.trim())
-}
-
 /// llama.cpp allows one backend per process.
 fn backend() -> Result<&'static LlamaBackend> {
     static BACKEND: OnceLock<std::result::Result<LlamaBackend, String>> = OnceLock::new();
@@ -214,7 +209,7 @@ impl LlamaSummarizer {
 
     /// Encodes `prompt` as Gemma 4's user turn, ready for the model's reply.
     fn format(&self, prompt: &str) -> Result<Vec<LlamaToken>> {
-        let text = format_gemma4_user_prompt(prompt);
+        let text = super::format_gemma4_prompt(prompt);
         Ok(self.model.vocab().tokenize(text.as_bytes(), true, true))
     }
 
@@ -393,7 +388,7 @@ impl Summarizer for LlamaSummarizer {
         if prefix.is_empty() {
             return Ok(None);
         }
-        let text = format!("<|turn>user\n{}", prefix.trim_start());
+        let text = prefix.to_owned();
         let mut prefix = self.model.vocab().tokenize(text.as_bytes(), true, true);
         // Leave a token of overlap for the tokenizer at the end of the shared prefix.
         prefix.pop();
@@ -478,7 +473,12 @@ impl LlamaSummarizer {
         let mut seqs = Vec::with_capacity(requests.len());
         for (seq_id, (prompt, request)) in prompts.iter().zip(requests).enumerate() {
             let pos = prompt.len() as i32 - 1;
-            seqs.push(self.sequence(prompt.len(), batch.n_tokens(), request.max_tokens, grammar)?);
+            seqs.push(self.sequence(
+                prompt.len(),
+                batch.n_tokens(),
+                request.max_tokens,
+                grammar,
+            )?);
             batch
                 .add(prompt[prompt.len() - 1], pos, &[seq_id as i32], true)
                 .map_err(engine)?;
@@ -591,8 +591,34 @@ mod tests {
     #[test]
     fn gemma_4_formats_a_user_turn_without_thinking() {
         assert_eq!(
-            format_gemma4_user_prompt("  summarize this  "),
+            crate::llm::format_gemma4_user_prompt("  summarize this  "),
             "<|turn>user\nsummarize this\n<turn|>\n<|turn>model\n"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a local Gemma 4 E2B GGUF"]
+    fn gemma_4_coach_grammar_and_cache_prefix() {
+        let path = std::env::var_os("SCRIBULAR_GEMMA_GGUF").expect("set SCRIBULAR_GEMMA_GGUF");
+        let params = LlamaModelParams::default().with_vocab_only(true);
+        let model = LlamaModel::load_from_file(backend().unwrap(), path, &params).unwrap();
+        LlamaSampler::grammar(&model, crate::coach::session::NOTE_OR_REPLY_GRAMMAR, "root")
+            .expect("session coach grammar compiles");
+
+        let prefix = crate::llm::format_gemma4_system_prefix(
+            "Rules.\n\nTranscript:\nClient discussed sleep.",
+        );
+        let prompt = crate::llm::format_gemma4_coach_prompt(&prefix, &[("user", "Hi.")], true);
+        let vocab = model.vocab();
+        let prefix_tokens = vocab.tokenize(prefix.as_bytes(), true, true);
+        let prompt_tokens = vocab.tokenize(prompt.as_bytes(), true, true);
+        assert!(prompt_tokens.starts_with(&prefix_tokens));
+
+        let delimiter = vocab.tokenize(b"<channel|>", false, true);
+        assert_eq!(delimiter.len(), 1);
+        assert_eq!(
+            vocab.token_to_piece(delimiter[0], false, None),
+            b"<channel|>"
         );
     }
 

@@ -99,7 +99,7 @@ impl Summarizer for Scripted {
     }
 
     fn context_tokens(&self) -> usize {
-        1100
+        1906
     }
 
     fn count_tokens(&self, text: &str) -> crate::llm::Result<usize> {
@@ -303,53 +303,68 @@ fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
             "fact ".repeat(555)
         ),
         turns: vec![
-            format!("User: old turn. {}\n", "old ".repeat(35)),
-            "User: recent question.\nCoach: recent reply.\n".into(),
+            (
+                format!("old turn. {}", "old ".repeat(330)),
+                "old reply".into(),
+            ),
+            ("recent question".into(), "recent reply".into()),
         ],
         draft: None,
         edit_source: None,
         suffix: "\nCurrent request: follow up.".into(),
+        thinking: false,
         grammar: None,
         validate: Box::new(|_, _| Ok(())),
     };
     let (generation, tokens) = prompt.budget(model.as_ref(), "").unwrap();
-    assert_eq!(tokens, model.prompt_tokens(&generation.prompt).unwrap() + generation.max_tokens);
+    assert_eq!(
+        tokens,
+        model.prompt_tokens(&generation.prompt).unwrap() + generation.max_tokens
+    );
     assert!(generation.prompt.starts_with(&prompt.prefix));
-    assert!(generation.prompt.ends_with(&prompt.suffix));
+    assert!(generation.prompt.contains(&prompt.suffix));
+    assert!(generation.prompt.ends_with("<|turn>model\n"));
     assert!(generation.prompt.contains("recent reply"));
     assert!(!generation.prompt.contains("old turn"));
     prompt.draft = Some("oversized draft ".repeat(400));
     assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
     prompt.draft = None;
-    prompt.edit_source = Some("word ".repeat(600));
+    prompt.edit_source = Some("word ".repeat(900));
     prompt.prefix = "short session".into();
     assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
     prompt.edit_source = Some("word ".repeat(400));
-    assert_eq!(prompt.budget(model.as_ref(), "").unwrap().0.max_tokens, 912);
+    assert_eq!(
+        prompt.budget(model.as_ref(), "").unwrap().0.max_tokens,
+        1424
+    );
     prompt.edit_source = None;
     prompt.prefix = "fact ".repeat(555);
-    prompt.prefix.push_str(&"more source ".repeat(70));
+    prompt.prefix.push_str(&"more source ".repeat(180));
     assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
 }
 
 #[test]
-fn coach_prefill_is_reused_until_the_note_or_panel_changes() {
+fn coach_prefill_is_reused_as_the_note_grows_until_the_prefix_or_panel_changes() {
     let (model, _, _) = engine(true);
     let cancel = AtomicBool::new(false);
     let mut cache = ChatCache::default();
     cache
-        .prepare(&*model, "panel", "note", 600, &cancel)
+        .prepare(&*model, "panel", "transcript", 600, &cancel)
         .unwrap();
     cache
-        .prepare(&*model, "panel", "note", 800, &cancel)
+        .prepare(&*model, "panel", "transcript", 800, &cancel)
+        .unwrap();
+    // A Use This follow-up can carry a substantially larger pending note while reusing the transcript prefix.
+    cache
+        .prepare(&*model, "panel", "transcript", 1500, &cancel)
         .unwrap();
     assert_eq!(model.prefills.load(Ordering::Relaxed), 1);
 
     cache
-        .prepare(&*model, "panel", "edited note", 800, &cancel)
+        .prepare(&*model, "panel", "changed transcript", 800, &cancel)
         .unwrap();
     cache
-        .prepare(&*model, "new panel", "edited note", 800, &cancel)
+        .prepare(&*model, "new panel", "changed transcript", 800, &cancel)
         .unwrap();
     assert_eq!(model.prefills.load(Ordering::Relaxed), 3);
 }
@@ -364,7 +379,7 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
         let (model, _, _) = engine(true);
         let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
         let (done, result) = mpsc::channel();
-        let mut prompt = SessionCoachPrompt::from("Speak in reply mode.");
+        let mut prompt = SessionCoachPrompt::from("Current request: Speak in reply mode.");
         prompt.validate = Box::new(move |_, final_attempt| {
             if valid_on_retry && final_attempt {
                 Ok(())
@@ -382,7 +397,9 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
         assert_eq!(result.recv_timeout(WAIT).unwrap(), expected);
         let calls = model.calls.lock().unwrap();
         assert_eq!(calls.len(), 2);
-        assert!(calls[1][0].contains("exact output format"));
+        assert!(calls[1][0].contains(
+            "Current request: Speak in reply mode.\nRevision needed: Use the exact output format."
+        ));
     }
 }
 
@@ -467,7 +484,9 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     let recorder = Recorder::new(
         store.clone(),
         queue.clone(),
-        Arc::new(FakeTranscriberLoader(Arc::new(FakeTranscriber::new(Vec::new())))),
+        Arc::new(FakeTranscriberLoader(Arc::new(FakeTranscriber::new(
+            Vec::new(),
+        )))),
         events,
         Arc::new(FakeMicrophone(source.clone())),
         Arc::new(FakeSystemAudio {
@@ -493,26 +512,50 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
         .unwrap();
 
     let request = "What did the client say about sleep?";
-    session_coach_start(window.clone(), session.id.clone(), request.into(), None, "panel".into()).unwrap();
+    session_coach_start(
+        window.clone(),
+        session.id.clone(),
+        request.into(),
+        None,
+        "panel".into(),
+    )
+    .unwrap();
     assert!(queue.wait_idle(WAIT));
     let calls = loader.summarizer.calls();
     let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
-    assert!(prompt.ends_with(request));
+    assert!(prompt.contains(&format!("Current request: {request}")));
+    assert!(prompt.ends_with("<|turn>model\n"));
     assert!(prompt.contains(transcript));
     assert!(prompt.contains("MODE: REPLY"));
-    assert!(!prompt.contains("MODE: EDIT"));
+    assert!(prompt.contains("MODE: EDIT"));
+    assert!(prompt.contains("MODE: PATCH"));
 
     let sample_id = store.restore_samples().unwrap();
     let sample = store.get_session(&sample_id).unwrap().unwrap();
     assert!(sample.is_sample && sample.prompt_id.is_none());
     let request = "Why was the client stressed?";
-    session_coach_start(window.clone(), sample_id.clone(), request.into(), None, "sample".into()).unwrap();
+    session_coach_start(
+        window.clone(),
+        sample_id.clone(),
+        request.into(),
+        None,
+        "sample".into(),
+    )
+    .unwrap();
     assert!(queue.wait_idle(WAIT));
     let calls = loader.summarizer.calls();
-    let prompt = &calls.iter().find(|call| call[0].prompt.ends_with(request)).unwrap()[0].prompt;
+    let prompt = &calls
+        .iter()
+        .find(|call| {
+            call[0]
+                .prompt
+                .contains(&format!("Current request: {request}"))
+        })
+        .unwrap()[0]
+        .prompt;
     assert!(prompt.contains(&sample.transcript));
     assert!(prompt.contains(&sample.summary));
-    assert!(!prompt.contains("MODE: EDIT"));
+    assert!(prompt.contains("MODE: EDIT"));
     assert!(store.coach_chat(&sample_id).unwrap().is_some());
     session_coach_clear(window.clone(), sample_id.clone(), "sample".into()).unwrap();
     assert!(store.coach_chat(&sample_id).unwrap().is_none());
@@ -522,7 +565,11 @@ fn session_coach_start_sends_an_open_ended_question_to_the_model() {
     session_coach_start(window, sample_id, edit.into(), None, "fresh".into()).unwrap();
     assert!(queue.wait_idle(WAIT));
     let calls = loader.summarizer.calls();
-    let prompt = &calls.iter().find(|call| call[0].prompt.ends_with(edit)).unwrap()[0].prompt;
+    let prompt = &calls
+        .iter()
+        .find(|call| call[0].prompt.contains(&format!("Current request: {edit}")))
+        .unwrap()[0]
+        .prompt;
     assert!(prompt.contains("MODE: EDIT"));
     assert!(!prompt.contains(request));
 }

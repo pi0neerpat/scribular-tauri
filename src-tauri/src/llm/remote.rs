@@ -13,7 +13,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    llama::{self, format_gemma4_user_prompt, LlamaLoader, Params},
+    llama::{self, LlamaLoader, Params},
     CoachContext, GenEvent, Generation, LlmError, Result, Summarizer, SummarizerLoader,
 };
 use crate::models::ModelManager;
@@ -158,7 +158,7 @@ impl RemoteSummarizer {
         let p = &self.params;
         serde_json::to_string(&CompletionBody {
             grammar,
-            prompt: format_gemma4_user_prompt(&request.prompt),
+            prompt: super::format_gemma4_prompt(&request.prompt),
             n_predict: request.max_tokens,
             temperature: p.temperature,
             top_p: p.top_p,
@@ -270,7 +270,7 @@ impl Summarizer for RemoteSummarizer {
     }
 
     fn prompt_tokens(&self, prompt: &str) -> Result<usize> {
-        self.tokenize(&format_gemma4_user_prompt(prompt), true)
+        self.tokenize(&super::format_gemma4_prompt(prompt), true)
     }
 
     fn generate(
@@ -587,18 +587,23 @@ mod tests {
         let (root, bodies) = stub(|_, _, s| sse_reply(s, &sse(&["ok"]), 4096));
         let model = summarizer(&root);
         let cancel = AtomicBool::new(false);
-        let mut context = model.coach_context("p", 100, &cancel).unwrap().unwrap();
+        let prefix = crate::llm::format_gemma4_system_prefix("transcript");
+        let prompt = crate::llm::format_gemma4_chat_prompt(
+            &prefix,
+            &[("user", "hello"), ("model", "hi"), ("user", "ping")],
+        );
+        let mut context = model.coach_context(&prefix, 100, &cancel).unwrap().unwrap();
         let grammar = r#"root ::= "ok""#;
         assert_eq!(
             context
-                .generate(&request("ping"), Some(grammar), &cancel)
+                .generate(&request(&prompt), Some(grammar), &cancel)
                 .unwrap(),
             "ok"
         );
         let body: serde_json::Value = serde_json::from_str(&bodies.lock().unwrap()[0]).unwrap();
         assert_eq!(body["grammar"], grammar);
         assert_eq!(body["cache_prompt"], true);
-        assert_eq!(body["prompt"], format_gemma4_user_prompt("ping"));
+        assert_eq!(body["prompt"], prompt);
     }
 
     #[test]

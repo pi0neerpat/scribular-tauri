@@ -22,7 +22,7 @@ use crate::llm::{CoachContext, Generation, LlmError, Summarizer, SummarizerLoade
 
 const COACH_LONG: &str = "This session is too long for the coach.";
 const COACH_LOAD: &str = "The coach couldn't load. Try again.";
-const COACH_OUTPUT_TOKENS: usize = 512;
+const COACH_OUTPUT_TOKENS: usize = 1024;
 use crate::store::{SessionStatus, Store, StoreError};
 
 #[derive(Debug)]
@@ -90,10 +90,11 @@ pub(crate) struct SessionCoachJob {
 pub(crate) struct SessionCoachPrompt {
     pub panel_id: String,
     pub prefix: String,
-    pub turns: Vec<String>,
+    pub turns: Vec<(String, String)>,
     pub draft: Option<String>,
     pub edit_source: Option<String>,
     pub suffix: String,
+    pub thinking: bool,
     pub grammar: Option<&'static str>,
     pub validate: Box<dyn Fn(&str, bool) -> Result<(), &'static str> + Send>,
 }
@@ -138,26 +139,28 @@ impl SessionCoachPrompt {
         retry: &str,
     ) -> Result<(Generation, usize), &'static str> {
         // A complete replacement needs room for the current note and the requested additions.
-        let max_tokens = match &self.edit_source {
-            Some(note) => {
-                COACH_OUTPUT_TOKENS + model.count_tokens(note).map_err(|_| COACH_FAILED)?
-            }
-            None => COACH_OUTPUT_TOKENS,
-        };
+        let max_tokens = COACH_OUTPUT_TOKENS
+            + self
+                .edit_source
+                .as_deref()
+                .map(|note| model.count_tokens(note))
+                .transpose()
+                .map_err(|_| COACH_FAILED)?
+                .unwrap_or(0);
         let draft = self.draft.as_deref().unwrap_or_default();
         // Most chats fit. Tokenize the whole prompt once, dropping oldest turns only if needed.
         for start in 0..=self.turns.len() {
-            let mut prompt = self.prefix.clone();
+            let mut turns = Vec::with_capacity((self.turns.len() - start) * 2 + 1);
             if start < self.turns.len() {
-                prompt.push_str("\n\n<earlier_chat>\n");
-                for turn in &self.turns[start..] {
-                    prompt.push_str(turn);
+                for (user, coach) in &self.turns[start..] {
+                    turns.push(("user", user.as_str()));
+                    turns.push(("model", coach.as_str()));
                 }
-                prompt.push_str("</earlier_chat>\n");
             }
-            prompt.push_str(draft);
-            prompt.push_str(&self.suffix);
-            prompt.push_str(retry);
+            let current = format!("{draft}{}{retry}", self.suffix);
+            turns.push(("user", current.as_str()));
+            let prompt =
+                crate::llm::format_gemma4_coach_prompt(&self.prefix, &turns, self.thinking);
             let tokens = model.prompt_tokens(&prompt).map_err(|_| COACH_FAILED)?;
             if tokens + max_tokens <= model.context_tokens() {
                 return Ok((Generation { prompt, max_tokens }, tokens + max_tokens));
@@ -177,6 +180,7 @@ impl From<&str> for SessionCoachPrompt {
             draft: None,
             edit_source: None,
             suffix: prompt.into(),
+            thinking: false,
             grammar: None,
             validate: Box::new(|_, _| Ok(())),
         }
@@ -211,8 +215,7 @@ impl<'a> ChatCache<'a> {
             return Ok(());
         }
         *self = Self::default();
-        // Leave room for a few turns while keeping allocation proportional to the session.
-        let capacity = (tokens + 2048).min(model.context_tokens());
+        let capacity = model.context_tokens();
         self.context = model.coach_context(prefix, capacity, cancel)?;
         self.panel_id = panel.into();
         self.prefix = prefix.into();
