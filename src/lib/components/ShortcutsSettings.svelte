@@ -27,16 +27,18 @@
     'shell-transcript': ['Find and view', 'Transcript'], 'shell-audio': ['Find and view', 'Audio'],
     'shell-manage-styles': ['Find and view', 'Note Styles'], 'shell-previous': ['Find and view', 'Previous Session'],
     'shell-next': ['Find and view', 'Next Session'], 'shell-sidebar': ['Find and view', 'Show or Hide Sidebar'],
+    'shell-zoom-in': ['Find and view', 'Zoom In'], 'shell-zoom-out': ['Find and view', 'Zoom Out'],
+    'shell-zoom-reset': ['Find and view', 'Actual Size'],
     'native-fullscreen': ['Find and view', 'Enter Full Screen'],
     'native-cut': ['Notes and sessions', 'Cut'], 'native-copy': ['Notes and sessions', 'Copy'],
     'native-paste': ['Notes and sessions', 'Paste'], 'native-select-all': ['Notes and sessions', 'Select All'],
     'shell-settings': ['Scribular and windows', 'Settings…'], 'shell-help': ['Scribular and windows', 'Scribular Help'],
     'shell-quit': ['Scribular and windows', 'Quit Scribular'], 'shell-close': ['Scribular and windows', 'Close Window'],
     'native-hide': ['Scribular and windows', 'Hide Scribular'], 'native-hide-others': ['Scribular and windows', 'Hide Others'],
-    'native-minimize': ['Scribular and windows', 'Minimize'], 'shell-main': ['Scribular and windows', 'Scribular'],
+    'native-minimize': ['Scribular and windows', 'Minimize'],
   };
   const groups = ['Recording', 'Notes and sessions', 'Find and view', 'Scribular and windows'];
-  const keyGlyphs: Record<string, string> = { backspace: '⌫', up: '↑', down: '↓' };
+  const keyGlyphs: Record<string, string> = { backspace: '⌫', up: '↑', down: '↓', '=': '+', equal: '+', plus: '+', '-': '-', minus: '-' };
 
   function display(chord: string | null): string {
     if (!chord) return 'Not set';

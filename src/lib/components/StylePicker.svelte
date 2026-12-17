@@ -51,7 +51,7 @@
     }}
     onfocusout={closeOnBlur}>
     <summary bind:this={summary} aria-label={label + (selected ? ` · ${selected.name}` : '')}>
-      <Doc size={14} /> {selected?.name ?? label} <ChevronDown size={14} />
+      <Doc size={14} /> <span>{selected?.name ?? label}</span> <ChevronDown size={14} />
     </summary>
     <Popover open class="style-options">
       <div class="choices">
@@ -97,17 +97,20 @@
 {/if}
 
 <style>
-  details { display: inline-block; position: relative; vertical-align: top; }
+  details { display: inline-block; max-width: 100%; position: relative; vertical-align: top; }
   summary, .select-pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: var(--theme-card); color: var(--theme-text); }
-  summary { cursor: pointer; min-height: var(--control-height); padding: 0 8px; }
+  summary { box-sizing: border-box; cursor: pointer; min-height: var(--control-height); max-width: 100%; padding: 0 8px; }
+  summary span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  summary :global(svg) { flex: none; }
   summary::-webkit-details-marker { display: none; }
-  .native-picker { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .select-pill { display: inline-grid; }
+  .native-picker { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; white-space: nowrap; }
+  .native-picker > span:first-child { flex: none; }
+  .select-pill { display: inline-grid; min-width: 0; max-width: 100%; grid-template-columns: minmax(0, max-content); }
   .select-pill > :global(*) { grid-area: 1 / 1; }
   .select-pill :global(svg) { pointer-events: none; z-index: 1; }
   .select-pill :global(svg:first-child) { justify-self: start; margin-inline-start: 8px; }
   .select-pill :global(svg:last-child) { justify-self: end; margin-inline-end: 8px; }
-  .native-picker .select-pill select { appearance: none; border: 0; border-radius: 999px; padding: 2px 26px; min-height: var(--control-height); background: transparent; color: inherit; }
+  .native-picker .select-pill select { appearance: none; min-width: 0; border: 0; border-radius: 999px; padding: 2px 26px; min-height: var(--control-height); background: transparent; color: inherit; text-overflow: ellipsis; }
   details :global(.style-options) { inset-inline: auto 0; }
   details :global(.style-options::before) { inset-inline: auto 12px; }
   .choices, .coach-actions, .manage { display: grid; }

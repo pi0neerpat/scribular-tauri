@@ -20,6 +20,7 @@ remote-llm = []
 tauri-build = { version = "=2.7.1", features = [] }
 
 [dev-dependencies]
+muda = { version = "=0.20.0", default-features = false }
 tauri = { version = "=2.12.1", features = ["test"] }
 
 [dependencies]

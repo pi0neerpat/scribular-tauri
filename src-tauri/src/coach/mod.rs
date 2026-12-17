@@ -1,4 +1,5 @@
 pub(crate) mod commands;
+pub(crate) mod dictation;
 mod extract;
 mod interpret;
 pub(crate) mod practice;

@@ -29,6 +29,7 @@ use std::{
 use tauri::{Emitter, Manager};
 
 use audio::{AudioCapCli, CpalMicrophone};
+use coach::dictation::CoachDictation;
 use commands::{Heartbeat, LockedState, TauriJobEvents, HEARTBEAT_EVENT};
 use jobs::{JobQueue, Recorder};
 use llm::SummarizerLoader;
@@ -161,10 +162,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(QuitConfirmed(AtomicBool::new(false)))
         .manage(shortcuts::Registration::default())
+        .manage(shell::zoom::ZoomState::default())
         .manage(commands::SummaryNotices::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
             commands::open_settings,
+            commands::adjust_zoom,
             commands::set_shell_menu_state,
             commands::set_main_window_visible,
             commands::get_onboarding_state,
@@ -215,6 +218,9 @@ pub fn run() {
             coach::commands::coach_choose,
             coach::commands::coach_save,
             coach::commands::coach_cancel,
+            commands::start_coach_dictation,
+            commands::stop_coach_dictation,
+            commands::cancel_coach_dictation,
             coach::session::session_coach_chat,
             coach::session::session_coach_clear,
             coach::session::session_coach_prefill,
@@ -290,6 +296,9 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
+                }
+                if let Some(dictation) = window.app_handle().try_state::<Arc<CoachDictation>>() {
+                    dictation.cancel();
                 }
                 coach::discard(window.app_handle(), coach::CoachCancelReason::Closed);
                 if window.app_handle().tray_by_id("main").is_some() {
@@ -389,6 +398,7 @@ pub fn run() {
                 );
             }
             let store = Arc::new(opened?);
+            shell::zoom::restore(app.handle(), &store);
             store.seed_samples_if_needed()?;
             let panic_pending = log_dir.join("panic.pending");
             if panic_pending.exists() {
@@ -449,6 +459,7 @@ pub fn run() {
             let (coach, coach_changed) = coach::Coach::new();
             app.manage(Arc::new(coach));
             app.manage(Arc::new(coach::session::SessionCoach::default()));
+            app.manage(Arc::new(CoachDictation::new(Arc::new(CpalMicrophone))));
             // Audio capture stays real under `fake-engines`; only the models
             // are faked.
             let recorder = Arc::new(Recorder::new_with_speakers(
@@ -528,6 +539,9 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::Exit => {
+                if let Some(dictation) = app.try_state::<Arc<CoachDictation>>() {
+                    dictation.cancel();
+                }
                 if let Some(recorder) = app.try_state::<Arc<Recorder>>() {
                     recorder.shutdown();
                 }

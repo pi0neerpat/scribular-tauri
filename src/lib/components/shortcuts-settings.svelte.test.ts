@@ -11,6 +11,7 @@ const getShortcutBindings = vi.fn(async () => [
   ['shell-settings', 'CmdOrCtrl+,'],
   ['shell-help', 'CmdOrCtrl+Shift+/'],
   ['shell-previous', 'Alt+CmdOrCtrl+Up'],
+  ['shell-zoom-in', 'CmdOrCtrl+Equal'], ['shell-zoom-out', 'CmdOrCtrl+Minus'], ['shell-zoom-reset', 'CmdOrCtrl+0'],
 ]);
 const setShortcutCapture = vi.fn(async (capturing: boolean) => {
   active = capturing ? null : saved.toggleRecording;
@@ -36,6 +37,18 @@ it('displays the native Settings, Help, and navigation shortcuts as Mac glyphs',
     expect(glyphs).toEqual(expect.arrayContaining(['⌘,', '⌘?', '⌥⌘↑']));
     expect(target.textContent).toContain('Scribular Help');
   });
+});
+
+it('displays zoom shortcuts with readable key glyphs', async () => {
+  target = document.body.appendChild(document.createElement('div'));
+  app = mount(ShortcutsSettings, { target });
+  await vi.waitFor(() => {
+    const glyphs = Array.from(target.querySelectorAll('kbd'), (key) => key.textContent);
+    expect(glyphs).toEqual(expect.arrayContaining(['⌘+', '⌘-', '⌘0']));
+  });
+  expect(target.textContent).toContain('Zoom In');
+  expect(target.textContent).toContain('Zoom Out');
+  expect(target.textContent).toContain('Actual Size');
 });
 
 it.each(['Escape', 'blur'])('keeps the switch off and retries the attempted setting after capture ends with %s', async (cancel) => {

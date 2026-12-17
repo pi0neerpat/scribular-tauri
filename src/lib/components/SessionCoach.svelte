@@ -4,6 +4,7 @@
     retrySummaryModel, sessionCoachAccept, sessionCoachChat, sessionCoachClear, sessionCoachClose, sessionCoachKeep,
     sessionCoachPrefill, sessionCoachStart, sessionCoachStop, sessionCoachStyleDiscard,
   } from '../api';
+  import { appendDictation, createCoachVoice } from '../coach-voice.svelte';
   import type { CoachAvailability } from '../types/CoachAvailability';
   import type { Session } from '../types/Session';
   import type { SessionCoachChat } from '../types/SessionCoachChat';
@@ -94,6 +95,22 @@
       ? 'Summaries unavailable · Coach unavailable.'
       : availability?.sessionMessage ?? 'Checking whether the coach is available…');
   const reasonId = $props.id();
+  const voice = createCoachVoice({
+    isDisabled: () => !visible || restoring || blocked || pending || stopping || accepting,
+    onTranscript: (text) => { input = appendDictation(input, text); },
+  });
+
+  $effect(() => {
+    sessionId;
+    return () => {
+      voice.cancel();
+      voice.clearError();
+    };
+  });
+
+  $effect(() => {
+    if (!visible || restoring || blocked || pending || stopping || accepting) untrack(voice.cancel);
+  });
 
   function reply(text: string) {
     messages.push({ side: 'coach', text, proposal: null });
@@ -203,6 +220,8 @@
 
   async function send(request: string) {
     if (!request || pending || stopping || accepting || blocked || restoring) return;
+    voice.cancel();
+    voice.clearError();
     const current = ++sequence;
     let requestStart: typeof starting = null;
     pending = true;
@@ -286,6 +305,8 @@
 
   async function clearChat() {
     if (pending || stopping || accepting || restoring) return;
+    voice.cancel();
+    voice.clearError();
     accepting = true;
     const current = ++sequence;
     try {
@@ -440,7 +461,9 @@
       <ChatComposer bind:value={input} label="Ask Coach to change the note"
         placeholder={restoring ? 'Chat history is read-only' : blocked && !pending ? reason : 'Ask about this session or change the note…'}
         describedBy={blocked && !pending ? reasonId : undefined} hideValue={blocked && !pending}
-        disabled={restoring || blocked || stopping || accepting} onSend={send} onStop={pending ? stop : undefined} />
+        disabled={restoring || blocked || stopping || accepting} oninput={voice.clearError}
+        voiceState={voice.status} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
+        onSend={send} onStop={pending ? stop : undefined} />
       {#if restoring}
         <Button onclick={() => { restoring = false; proposalViews = {}; }}>Close chat history</Button>
       {:else}
@@ -458,7 +481,7 @@
 <style>
   .coach-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .coach-slot { flex: none; border-block-start: 1px solid var(--theme-separator); padding: 7px 4px 0; display: flex; align-items: center; gap: 6px; }
-  .coach-slot :global(form) { flex: 1; min-width: 0; }
+  .coach-slot :global(.chat-composer) { flex: 1; min-width: 0; }
   .coach-slot > :global(button) { flex: none; }
   .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
   .live-status { width: fit-content; padding: 4px 7px; }

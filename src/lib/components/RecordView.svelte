@@ -918,13 +918,20 @@
     backdrop-filter: blur(16px);
   }
   .record-plate :global([role='toolbar']) {
+    height: auto;
+    min-height: 52px;
+    padding-block: 6px;
     padding-inline-start: var(--toolbar-leading-space, 12px);
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px 8px;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
   }
   h2, h3, p { margin: 0; }
-  h2 { flex: 1; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
+  h2 { flex: 1 0 auto; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
   h3 { font-size: var(--font-size-headline); }
-  .style-pill { min-width: 0; }
+  .style-pill { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  .record-plate :global(.trial-pill) { flex: none; margin-inline-start: auto; }
   .style-pill :global(label) { display: flex; align-items: center; gap: 6px; }
   .style-pill :global(select) {
     min-width: 0;
@@ -934,9 +941,6 @@
     padding: 2px 6px;
     background: var(--theme-card);
     color: var(--theme-text);
-  }
-  @container (max-width: 460px) {
-    .style-pill :global(label > span:first-child) { position: absolute; clip-path: inset(50%); }
   }
   .idle, .record-controls { margin-block: auto; text-align: center; overflow-wrap: anywhere; }
   .idle {
@@ -982,7 +986,10 @@
   .source-control { position: relative; margin-block-start: 3px; }
   .source-control :global(label) { cursor: pointer; }
   .source-control :global(input[type='radio']) { inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
-  .source-control :global(label > span) { padding: 4px 10px 4px 28px; }
+  .source-control :global(label > span) { padding: 4px 10px 4px 28px; white-space: nowrap; }
+  @container (max-width: 320px) {
+    .source-control :global(label > span) { padding-inline-end: 7px; }
+  }
   .source-icon { position: absolute; top: 50%; translate: 0 -50%; pointer-events: none; }
   .room-icon { left: 10px; display: grid; }
   .source-control :global(label:nth-of-type(2) > span)::before,

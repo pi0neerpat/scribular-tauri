@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { coachAnswer, coachBuild, coachCancel, coachChoose, coachInterpret, coachOpen, coachPractice, coachSamples, coachSave, onCoachProgress, onCoachResult, retrySummaryModel } from '../api';
   import { Button, ChatBubble, ChatComposer, ChevronDown, DiffView, Doc, Menu, Popover, ProgressBar, ReplyBar, ReplyChips, SegmentedControl, Sheet, Sparkles } from '../ui';
+  import { appendDictation, createCoachVoice } from '../coach-voice.svelte';
   import { exampleError, readExample } from '../coach-example';
   import type { CoachTarget } from '../coach-context';
   import type { Check } from '../types/Check';
@@ -71,6 +72,15 @@
   let fileInput = $state<HTMLInputElement>();
   let nameInput = $state<HTMLInputElement>();
   const saveForm = $props.id();
+  const voiceDisabled = $derived(step !== 2 || !!proposal || blocked || !!work || (!question && !note));
+  const voice = createCoachVoice({
+    isDisabled: () => voiceDisabled,
+    onTranscript: (text) => { reply = appendDictation(reply, text, 500); },
+  });
+
+  $effect(() => {
+    if (voiceDisabled) untrack(voice.cancel);
+  });
 
   // The event can arrive before the launch request resolves, especially with a fake engine.
   onMount(() => {
@@ -88,6 +98,7 @@
 
     return () => {
       disposed = true;
+      voice.cancel();
       void progress.then((remove) => remove()).catch(() => {});
       void result.then((remove) => remove()).catch(() => {});
       if (draft && !committed) void coachCancel(draft.id).catch(() => {});
@@ -243,6 +254,8 @@
     const exampleQuestion = draft.question;
     const message = answer?.trim() ?? null;
     if (message === '' || (message === null && !exampleQuestion)) return;
+    voice.cancel();
+    voice.clearError();
     work = 'reply';
     attempt = 0;
     error = '';
@@ -428,7 +441,9 @@
               {/if}
               <ChatComposer bind:value={reply} label="Reply to the coach" maxlength={500}
                 placeholder={work === 'reading' ? 'The coach is reading your example…' : question ? 'Or type your own answer…' : note ? 'What would you like different?' : 'You can ask for changes once the note is ready'}
-                disabled={blocked || !!work || (!question && !note)} onSend={(answer) => void respond(answer)} />
+                disabled={voiceDisabled} oninput={voice.clearError}
+                voiceState={voice.status} voiceError={voice.error} onVoiceToggle={voice.toggle} onVoiceCancel={voice.cancel}
+                onSend={(answer) => void respond(answer)} />
             {/if}
           </section>
           <section class="practice-note" aria-label="Practice note">
@@ -534,6 +549,9 @@
   .adjust-title { font-weight: var(--font-weight-headline); margin: 5px 24px 0; font-size: var(--font-size-title); }
   .adjust-title:focus { outline: none; }
   .preview { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 8px 16px 10px; color: var(--theme-text); }
+  @media (max-width: 560px) {
+    .preview { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(175px, 1fr) minmax(160px, 1fr); overflow: auto; }
+  }
   .practice-note { padding: 8px; background: var(--theme-surface); border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); }
   .conversation, .practice-note { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
   .conversation { padding: 8px; border: 1px solid var(--theme-separator); border-radius: var(--radius-sheet); background: var(--theme-surface); }

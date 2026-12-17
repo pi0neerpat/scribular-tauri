@@ -13,6 +13,7 @@ import type { PracticeNote } from '../types/PracticeNote';
 import type { PromptList } from '../types/PromptList';
 
 const rpc = vi.hoisted(() => ({
+  startCoachDictation: vi.fn(), stopCoachDictation: vi.fn(), cancelCoachDictation: vi.fn(),
   coachOpen: vi.fn(), coachSamples: vi.fn(), coachBuild: vi.fn(), coachAnswer: vi.fn(),
   coachPractice: vi.fn(), coachInterpret: vi.fn(), coachChoose: vi.fn(), coachSave: vi.fn(),
   coachCancel: vi.fn(), onCoachProgress: vi.fn(), onCoachResult: vi.fn(),
@@ -329,4 +330,36 @@ it('counts writing attempts and offers the terse Shorter chip', async () => {
   shorter.click();
   await vi.waitFor(() => expect(rpc.coachInterpret).toHaveBeenCalledWith('draft', 'Make it shorter'));
   expect(target.textContent).toContain('Make it shorter');
+});
+
+it('cancels dictation with Escape and appends subsequent speech within the reply limit', async () => {
+  rpc.coachOpen.mockResolvedValue({ ...original, isAdjustment: true });
+  rpc.startCoachDictation.mockResolvedValue('dictation');
+  rpc.stopCoachDictation.mockResolvedValue('more text than fits');
+  rpc.cancelCoachDictation.mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  await start({ styleId: 'saved' }, onClose);
+  emitNote({ ...active, isAdjustment: true });
+  const field = target.querySelector<HTMLInputElement>('input[aria-label="Reply to the coach"]')!;
+  const typed = 'a'.repeat(494);
+  textInput(field, typed);
+
+  button('Dictate message').click();
+  await vi.waitFor(() => expect(button('Stop dictating')).toBeDefined());
+  const listening = button('Stop dictating');
+  listening.focus();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  listening.dispatchEvent(escape);
+  flushSync();
+  expect(escape.defaultPrevented).toBe(true);
+  expect(rpc.cancelCoachDictation).toHaveBeenCalledOnce();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(target.querySelector('[aria-label="Stop making this style?"]')).toBeNull();
+  expect(field.value).toBe(typed);
+
+  button('Dictate message').click();
+  await vi.waitFor(() => expect(button('Stop dictating')).toBeDefined());
+  button('Stop dictating').click();
+  await vi.waitFor(() => expect(field.value).toBe(typed + ' more'));
+  expect(rpc.coachInterpret).not.toHaveBeenCalled();
 });

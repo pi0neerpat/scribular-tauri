@@ -1,6 +1,7 @@
 pub mod menu;
 pub(crate) mod recording;
 pub mod tray;
+pub mod zoom;
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 

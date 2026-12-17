@@ -16,6 +16,7 @@ use crate::backgrounds::Backgrounds;
 use ts_rs::TS;
 
 use crate::audio::{AudioApp, Privacy};
+use crate::coach::dictation::{CoachDictation, BUSY, CANCELLED};
 use crate::jobs::{
     JobEvents, JobQueue, RecordError, Recorder, RecordingState, SessionLevel, SessionProgress,
     SessionSegments, SummaryDelta, TranscriptWaiting,
@@ -194,6 +195,14 @@ pub(crate) fn export_ipc_types(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportE
 #[tauri::command]
 pub fn open_settings(app: AppHandle, pane: String) -> Result<(), String> {
     crate::shell::menu::open_settings(&app, &pane)
+}
+
+#[tauri::command]
+pub fn adjust_zoom(
+    app: AppHandle,
+    action: crate::shell::zoom::ZoomAction,
+) -> Result<f64, String> {
+    crate::shell::zoom::adjust(&app, action)
 }
 
 #[tauri::command]
@@ -1508,6 +1517,9 @@ pub async fn start_recording(
     let recorder = Arc::clone(&recorder);
     tauri::async_runtime::spawn_blocking(move || {
         let _action = action;
+        if let Some(dictation) = app.try_state::<Arc<CoachDictation>>() {
+            dictation.cancel();
+        }
         let session = recorder
             .start(mode, app_id.as_deref(), &title)
             .map_err(|e| e.to_string())?;
@@ -1518,6 +1530,54 @@ pub async fn start_recording(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn start_coach_dictation(
+    dictation: State<'_, Arc<CoachDictation>>,
+    recorder: State<'_, Arc<Recorder>>,
+    stt: State<'_, Arc<dyn TranscriberLoader>>,
+    licensing: State<'_, Arc<Licensing>>,
+) -> Result<String, String> {
+    licensing.require_access()?;
+    let (action, _) = crate::shell::recording::Action::begin(None).map_err(|_| BUSY)?;
+    let id = dictation.reserve(
+        recorder.is_recording() || recorder.current().is_some(),
+        stt.as_ref(),
+    )?;
+    let dictation = Arc::clone(&dictation);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _action = action;
+        dictation.start_reserved(id).map(|id| id.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn stop_coach_dictation(
+    dictation: State<'_, Arc<CoachDictation>>,
+    stt: State<'_, Arc<dyn TranscriberLoader>>,
+    id: String,
+) -> Result<String, String> {
+    let id = id.parse().map_err(|_| CANCELLED)?;
+    let dictation = Arc::clone(&dictation);
+    let stt = Arc::clone(&stt);
+    tauri::async_runtime::spawn_blocking(move || dictation.stop_and_transcribe(id, stt))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) fn cancel_coach_dictation(dictation: State<'_, Arc<CoachDictation>>, id: Option<String>) {
+    match id {
+        Some(id) => {
+            if let Ok(id) = id.parse() {
+                dictation.cancel_id(id);
+            }
+        }
+        None => dictation.cancel(),
+    }
 }
 
 /// Stops recording and starts transcription; returns the session id.
@@ -2164,6 +2224,7 @@ mod tests {
                 "set_recording_settings",
                 "update_speaker_map",
                 "start_recording",
+                "start_coach_dictation",
                 "transcribe_file",
             ]
         );

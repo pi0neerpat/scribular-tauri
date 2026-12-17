@@ -5,6 +5,8 @@ use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
 };
 
+use super::zoom::{self, ZoomAction};
+
 // Fixed app bindings live here so the menu and later shortcut settings use the same map.
 pub const BINDINGS: &[(&str, &str)] = &[
     ("shell-settings", "CmdOrCtrl+,"),
@@ -24,7 +26,9 @@ pub const BINDINGS: &[(&str, &str)] = &[
     ("shell-previous", "Alt+CmdOrCtrl+Up"),
     ("shell-next", "Alt+CmdOrCtrl+Down"),
     ("shell-sidebar", "Ctrl+CmdOrCtrl+S"),
-    ("shell-main", "CmdOrCtrl+0"),
+    ("shell-zoom-reset", "CmdOrCtrl+0"),
+    ("shell-zoom-in", "CmdOrCtrl+="),
+    ("shell-zoom-out", "CmdOrCtrl+-"),
     ("shell-help", "CmdOrCtrl+Shift+/"),
     ("shell-undo", "CmdOrCtrl+Z"),
     ("shell-redo", "Shift+CmdOrCtrl+Z"),
@@ -94,6 +98,21 @@ fn set_enabled(
     Ok(())
 }
 
+fn zoom_action(id: &str) -> Option<ZoomAction> {
+    match id {
+        "shell-zoom-in" => Some(ZoomAction::In),
+        "shell-zoom-out" => Some(ZoomAction::Out),
+        "shell-zoom-reset" => Some(ZoomAction::Reset),
+        _ => None,
+    }
+}
+
+fn disabled_by_coach(id: &str) -> bool {
+    id.starts_with("shell-")
+        && !matches!(id, "shell-close" | "shell-quit")
+        && zoom_action(id).is_none()
+}
+
 fn overlay_coach_menu(app: &AppHandle, open: bool) {
     let Some(menu) = app.menu() else { return };
     let states = app.state::<CoachMenuState>();
@@ -106,9 +125,7 @@ fn overlay_coach_menu(app: &AppHandle, open: bool) {
                     for entry in sub.items().unwrap_or_default() {
                         if let tauri::menu::MenuItemKind::MenuItem(item) = entry {
                             let id = item.id().as_ref().to_owned();
-                            if id.starts_with("shell-")
-                                && !matches!(id.as_str(), "shell-close" | "shell-quit")
-                            {
+                            if disabled_by_coach(&id) {
                                 if let Ok(enabled) = item.is_enabled() {
                                     baseline.insert(id, enabled);
                                 }
@@ -123,9 +140,7 @@ fn overlay_coach_menu(app: &AppHandle, open: bool) {
             if let tauri::menu::MenuItemKind::Submenu(sub) = top {
                 for entry in sub.items().unwrap_or_default() {
                     if let tauri::menu::MenuItemKind::MenuItem(item) = entry {
-                        if item.id().as_ref().starts_with("shell-")
-                            && !matches!(item.id().as_ref(), "shell-close" | "shell-quit")
-                        {
+                        if disabled_by_coach(item.id().as_ref()) {
                             let _ = item.set_enabled(false);
                         }
                     }
@@ -168,7 +183,7 @@ pub fn open_settings(app: &AppHandle, pane: &str) -> Result<(), String> {
         .into(),
     );
     super::restore_dock_icon(app);
-    WebviewWindowBuilder::new(app, "settings", url)
+    let window = WebviewWindowBuilder::new(app, "settings", url)
         .title("Scribular Settings")
         .inner_size(640.0, 480.0)
         .resizable(false)
@@ -186,6 +201,7 @@ pub fn open_settings(app: &AppHandle, pane: &str) -> Result<(), String> {
             }
         })
         .map_err(|e| e.to_string())?;
+    zoom::apply_current(app, &window);
     Ok(())
 }
 
@@ -224,7 +240,11 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         }
         return;
     }
-    if crate::coach::is_open(app) && !matches!(id, "shell-close" | "shell-quit") {
+    if let Some(action) = zoom_action(id) {
+        let _ = zoom::adjust(app, action);
+        return;
+    }
+    if crate::coach::is_open(app) && disabled_by_coach(id) {
         return;
     }
     if id == "shell-settings" || id == "shell-shortcuts" {
@@ -335,6 +355,26 @@ pub fn sync_recording_state(app: &AppHandle, state: Option<&crate::jobs::Recordi
                 if let Some(tauri::menu::MenuItemKind::MenuItem(item)) = sub.get(id) {
                     let _ = item.set_text(title);
                     let _ = set_enabled(app, &item, enabled);
+                }
+            }
+        }
+    }
+}
+
+pub fn sync_zoom_state(app: &AppHandle, level: f64) {
+    let Some(menu) = app.menu() else { return };
+    for top in menu.items().unwrap_or_default() {
+        if let tauri::menu::MenuItemKind::Submenu(sub) = top {
+            for (id, enabled) in [
+                ("shell-zoom-in", level < zoom::MAX),
+                ("shell-zoom-out", level > zoom::MIN),
+                (
+                    "shell-zoom-reset",
+                    (level - zoom::DEFAULT).abs() > zoom::EPSILON,
+                ),
+            ] {
+                if let Some(tauri::menu::MenuItemKind::MenuItem(item)) = sub.get(id) {
+                    let _ = item.set_enabled(enabled);
                 }
             }
         }
@@ -510,6 +550,15 @@ pub fn build(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
     ] {
         item(&app.handle(), &view, id, title, enabled, None)?;
     }
+    view.append(&P::separator(app)?)?;
+    for (id, title, enabled) in [
+        ("shell-zoom-reset", "Actual Size", false),
+        ("shell-zoom-in", "Zoom In", true),
+        ("shell-zoom-out", "Zoom Out", true),
+    ] {
+        item(&app.handle(), &view, id, title, enabled, None)?;
+    }
+    view.append(&P::separator(app)?)?;
     view.append(&P::fullscreen(app, None)?)?;
     menu.append(&view)?;
 
@@ -614,6 +663,30 @@ pub fn build(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_bindings_parse_in_both_accelerator_parsers() {
+        use std::str::FromStr;
+
+        for (id, expected) in [
+            ("shell-zoom-reset", "CmdOrCtrl+0"),
+            ("shell-zoom-in", "CmdOrCtrl+="),
+            ("shell-zoom-out", "CmdOrCtrl+-"),
+        ] {
+            let chord = binding(id).unwrap();
+            assert_eq!(chord, expected);
+            assert!(!disabled_by_coach(id));
+            assert!(
+                muda::accelerator::Accelerator::from_str(chord).is_ok(),
+                "{chord}"
+            );
+            assert!(
+                tauri_plugin_global_shortcut::Shortcut::from_str(chord).is_ok(),
+                "{chord}"
+            );
+        }
+        assert_eq!(binding("shell-main"), None);
+    }
 
     #[test]
     fn recording_labels_and_availability_follow_owner_state() {

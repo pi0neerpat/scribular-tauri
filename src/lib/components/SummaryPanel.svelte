@@ -677,6 +677,10 @@
   }
   .actions > * { flex: none; }
   .actions > .style-pill { flex: 0 1 auto; min-width: 0; }
+  @container (max-width: 300px) {
+    .actions { gap: 4px; }
+    .copy-action :global(button), [role='tab'] { padding-inline: 8px; white-space: nowrap; }
+  }
   .copied-check { margin-inline-end: 4px; }
   .style-pill :global(summary), .style-pill :global(.select-pill) { border: 1px solid var(--theme-separator); }
   .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { opacity: .5; }

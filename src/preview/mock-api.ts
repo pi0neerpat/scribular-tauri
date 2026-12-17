@@ -55,6 +55,14 @@ import {
 } from './fixtures';
 
 type UnlistenFn = () => void;
+export type ZoomAction = 'in' | 'out' | 'reset';
+const zoomLevels = [0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.4, 1.5];
+let zoom = 1;
+export async function adjustZoom(action: ZoomAction): Promise<number> {
+  if (action === 'reset') zoom = 1;
+  else zoom = zoomLevels[Math.max(0, Math.min(zoomLevels.length - 1, zoomLevels.indexOf(zoom) + (action === 'in' ? 1 : -1)))];
+  return zoom;
+}
 type SpeakerMap = Record<string, string>;
 export type FileDrop = { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number };
 
@@ -317,6 +325,10 @@ export async function setActivePrompt(id: string): Promise<PromptList> {
   promptList = { ...promptList, activeId: id, createdId: null };
   return structuredClone(promptList);
 }
+
+export async function startCoachDictation(): Promise<string> { return crypto.randomUUID(); }
+export async function stopCoachDictation(_id: string): Promise<string> { return 'Make the note more concise.'; }
+export async function cancelCoachDictation(_id?: string): Promise<void> {}
 
 export async function coachSamples(): Promise<CoachSample[]> { return []; }
 export async function coachOpen(_styleId: string | null): Promise<CoachDraft> { throw new Error('Preview stub'); }

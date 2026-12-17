@@ -2,10 +2,12 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import Settings from './lib/components/Settings.svelte';
 import { installFrontendErrorHandlers } from './lib/frontend-errors';
+import { installZoomShortcuts } from './lib/zoom';
 import { followAccessState } from './lib/license';
 import './theme.css';
 
 installFrontendErrorHandlers();
+installZoomShortcuts();
 
 import { openExternalLink } from './lib/api';
 

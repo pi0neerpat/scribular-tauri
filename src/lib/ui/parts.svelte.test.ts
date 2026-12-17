@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { createRawSnippet, flushSync, mount, unmount, type Component } from 'svelte';
+import { createRawSnippet, flushSync, mount, tick, unmount, type Component } from 'svelte';
+import { fromStore, writable } from 'svelte/store';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   Alert, Badge, Button, Callout, Card, ChatBubble, ChatComposer, DiffView, ReplyBar, ReplyChips, FormRow, IconButton, KeyCap, LevelMeter, Menu, Popover,
@@ -171,6 +172,34 @@ it('Menu navigates by keyboard, cannot activate a disabled item, and restores fo
   expect(action).not.toHaveBeenCalled();
   key(remove, 'Escape');
   expect(onDismiss).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(opener);
+});
+
+it('Menu keeps focus inside when an action replaces its items and restores the opener on Escape', async () => {
+  const opener = document.body.appendChild(document.createElement('button'));
+  cleanups.push(() => opener.remove());
+  opener.focus();
+  const onDismiss = vi.fn();
+  const confirm = vi.fn();
+  const items = writable<{ label: string; action: () => void; keepOpen?: boolean; destructive?: boolean; disabled?: boolean }[]>([
+    { label: 'Delete', keepOpen: true, action: () => items.set([
+      { label: 'Unavailable', disabled: true, action: vi.fn() },
+      { label: 'Confirm Delete', destructive: true, action: confirm },
+    ]) },
+  ]);
+  const currentItems = fromStore(items);
+  const target = render(Menu, { label: 'Actions', get items() { return currentItems.current; }, onDismiss });
+  const menu = target.querySelector<HTMLElement>('[role="menu"]')!;
+  menu.querySelector('button')!.click();
+  expect(menu.contains(document.activeElement)).toBe(true);
+  await tick();
+  const destructive = menu.querySelector('button.destructive');
+  expect(destructive?.textContent).toBe('Confirm Delete');
+  expect(document.activeElement).toBe(destructive);
+  expect(onDismiss).not.toHaveBeenCalled();
+  destructive!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(onDismiss).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(opener);
 });
 
