@@ -1,7 +1,7 @@
 //! Summarization jobs (KTD7): an in-memory FIFO queue with one worker, the
 //! session state machine, and the progress events the UI listens to.
 
-mod queue;
+pub(crate) mod queue;
 mod retention;
 mod session;
 pub mod state;
@@ -14,8 +14,8 @@ use crate::store::{AudioSource, SessionStatus};
 use crate::stt::TranscriptSegment;
 
 pub(crate) use queue::PracticeJob;
-pub(crate) use queue::SessionCoachJob;
 pub use queue::{JobError, JobQueue};
+pub(crate) use queue::{SessionCoachJob, SessionCoachPrompt};
 pub use retention::{spawn_retention, SWEEP_EVERY};
 pub use session::{RecordError, Recorder};
 

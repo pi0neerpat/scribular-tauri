@@ -7,6 +7,11 @@ import type { CoachAvailability } from '../types/CoachAvailability';
 const api = vi.hoisted(() => ({
   sessionCoachStart: vi.fn(), sessionCoachStop: vi.fn().mockResolvedValue(undefined),
   sessionCoachAccept: vi.fn(), retrySummaryModel: vi.fn(),
+  sessionCoachClear: vi.fn().mockResolvedValue(undefined),
+  sessionCoachChat: vi.fn().mockResolvedValue(null),
+  sessionCoachPrefill: vi.fn().mockResolvedValue(undefined),
+  sessionCoachClose: vi.fn().mockResolvedValue(undefined),
+  sessionCoachKeep: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../api', () => api);
 const { default: SessionCoach } = await import('./SessionCoach.svelte');
@@ -16,8 +21,8 @@ const ready = { reason: null, message: null, sessionMessage: null, retry: null }
 function setup(beforeAccept?: () => Promise<boolean>) {
   const target = document.createElement('div');
   const state = $state<{ session: Session; availability: CoachAvailability }>({ session: saved, availability: ready });
-  const app = mount(SessionCoach, { target, props: { beforeAccept, get session() { return state.session; }, get availability() { return state.availability; } } });
-  const button = (label: string) => [...target.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
+  const app = mount(SessionCoach, { target, props: { beforeAccept, onUpdate: (session: Session) => { state.session = session; }, get session() { return state.session; }, get availability() { return state.availability; } } });
+  const button = (label: string, scope: ParentNode = target) => [...scope.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
   const send = (request: string) => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
     input.value = request;
@@ -30,6 +35,7 @@ function setup(beforeAccept?: () => Promise<boolean>) {
 
 afterEach(() => {
   api.sessionCoachStart.mockReset();
+  api.sessionCoachChat.mockReset().mockResolvedValue(null);
   api.sessionCoachAccept.mockReset();
   api.sessionCoachStop.mockReset().mockResolvedValue(undefined);
 });
@@ -53,12 +59,17 @@ it('explains a failed draft save in chat and lets the person retry the same prop
     ui.button('Use This').click();
     await vi.waitFor(() => expect(chat?.textContent).toContain('Updated this session note.'));
     expect(api.sessionCoachAccept).toHaveBeenCalledExactlyOnceWith('one', 'a');
+    const proposal = chat?.querySelector('[aria-label="Earlier proposal"]');
+    expect(proposal?.querySelector('.comparison')?.textContent).toContain('Proposed note');
+    expect(ui.button('Use This')).toBeUndefined();
+    expect(ui.button('Keep the Old One')).toBeUndefined();
+    expect(proposal?.querySelector('[aria-label="Selected — matches current session note"]')?.textContent).toContain('Current note');
   } finally {
     await unmount(ui.app);
   }
 });
 
-it('keeps the saved note, replaces a candidate after follow-up, and drops chat on leave', async () => {
+it('keeps the saved note, keeps the old note and shows the next proposal', async () => {
   const callbacks: ((result: unknown) => void)[] = [];
   api.sessionCoachStart.mockImplementation(async (_id, _request, onResult) => {
     callbacks.push(onResult);
@@ -71,15 +82,18 @@ it('keeps the saved note, replaces a candidate after follow-up, and drops chat o
   flushSync();
   expect(ui.target.textContent).toContain('First note');
   ui.button('Keep the Old One').click();
-  flushSync();
-  expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One');
+  await vi.waitFor(() => expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One'));
+  expect(ui.button('Use This')).toBeUndefined();
+  expect(ui.button('Keep the Old One')).toBeUndefined();
   expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Kept your note as it was.');
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
   callbacks[1]({ jobId: 'job-2', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Second note' } });
   flushSync();
   expect(ui.target.textContent).toContain('Second note');
-  expect(ui.target.textContent).not.toContain('First note');
+  expect(ui.target.textContent).toContain('First note');
+  expect([...ui.target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.trim() === 'Use This').map((button) => button.disabled)).toEqual([false]);
   expect(ui.state.session.summary).toBe('Saved note');
   unmount(ui.app);
   const fresh = setup();
@@ -103,6 +117,7 @@ it('disables candidate actions during follow-up and ignores a stopped late resul
   flushSync();
   ui.send('Add bullets');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
+  expect(ui.target.querySelector('[role="status"]')?.textContent).toContain('Reviewing your request');
   expect(ui.button('Use This').disabled).toBe(true);
   ui.button('Stop').click();
   flushSync();
@@ -144,12 +159,13 @@ it('restores a candidate after failure and compares a successful follow-up to th
 
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(3));
-  expect(api.sessionCoachStart.mock.lastCall?.slice(4)).toEqual([['Shorten Plan'], 'a']);
+  expect(api.sessionCoachStart.mock.lastCall?.[4]).toBe('a');
   callbacks[2]({ jobId: 'job-3', sessionId: 'one', outcome: { kind: 'candidate', candidateId: 'b', note: 'Combined note' } });
   flushSync();
-  expect(ui.target.querySelector('del')?.textContent).toBe('Saved');
-  expect(ui.target.querySelector('ins')?.textContent).toBe('Combined');
-  expect(ui.button('Use This').disabled).toBe(false);
+  const active = ui.target.querySelector('[aria-label="Candidate note"]');
+  expect(active?.querySelector('del')?.textContent).toBe('Saved');
+  expect(active?.querySelector('ins')?.textContent).toBe('Combined');
+  expect(ui.button('Use This', active!).disabled).toBe(false);
   unmount(ui.app);
 });
 
@@ -167,7 +183,8 @@ it('shows stale acceptance and the shared availability reason', async () => {
   flushSync();
   ui.button('Use This').click();
   await vi.waitFor(() => expect(ui.target.textContent).toContain('note changed'));
-  expect(ui.target.textContent).not.toContain('New note');
+  expect(ui.target.querySelector('[aria-label="Candidate note"]')).toBeNull();
+  expect(ui.button('Use This')).toBeUndefined();
   ui.state.availability = { reason: 'loadFailed', message: 'Failed', sessionMessage: 'Summaries could not load', retry: 'tryAgain' };
   flushSync();
   const input = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
@@ -184,7 +201,7 @@ it('stops a job whose start response arrives after Stop', async () => {
   api.sessionCoachStart.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const ui = setup();
   ui.send('Shorten Plan');
-  flushSync();
+  await vi.waitFor(() => expect(api.sessionCoachStart).toHaveBeenCalled());
   ui.button('Stop').click();
   finish({ jobId: 'late-job', unlisten });
   await vi.waitFor(() => expect(api.sessionCoachStop).toHaveBeenCalledWith('late-job'));
@@ -192,7 +209,7 @@ it('stops a job whose start response arrives after Stop', async () => {
   unmount(ui.app);
 });
 
-it('keeps candidate actions disabled while acceptance is pending', async () => {
+it('hides candidate actions while acceptance is pending', async () => {
   let result!: (value: unknown) => void;
   let finish!: (value: Session) => void;
   api.sessionCoachStart.mockImplementation(async (_id, _request, onResult) => {
@@ -207,8 +224,8 @@ it('keeps candidate actions disabled while acceptance is pending', async () => {
   flushSync();
   ui.button('Use This').click();
   flushSync();
-  expect(ui.button('Use This').disabled).toBe(true);
-  expect(ui.button('Keep the Old One').disabled).toBe(true);
+  expect(ui.button('Use This')).toBeUndefined();
+  expect(ui.button('Keep the Old One')).toBeUndefined();
   finish({ ...saved, summary: 'New note' });
   await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.'));
   unmount(ui.app);
@@ -233,9 +250,12 @@ it('shows moved and repeated lines in their actual order', async () => {
   ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="Before"]')!.dispatchEvent(new Event('change'));
   flushSync();
   expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'B', 'A']);
+  const end = ui.target.querySelector<HTMLElement>('.chat-end')!;
+  end.scrollIntoView = vi.fn();
   ui.target.querySelector<HTMLInputElement>('input[type="radio"][value="After"]')!.dispatchEvent(new Event('change'));
   flushSync();
   expect([...comparison().children].map((row) => row.textContent)).toEqual(['A', 'A', 'B']);
+  await vi.waitFor(() => expect(end.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' }));
   unmount(ui.app);
 });
 
@@ -270,4 +290,166 @@ it('keeps model recovery available beside the disabled composer', async () => {
   ui.button('Try Again').click();
   await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Summaries still could not load.'));
   unmount(ui.app);
+});
+
+
+it('restores read-only history and starts a fresh conversation after closing it', async () => {
+  const historical = {
+    expiresAt: null, candidateId: null,
+    messages: [
+      { side: 'person', text: 'Did the client sleep?', proposal: null },
+      { side: 'coach', text: 'They slept for six hours.', proposal: null },
+      { side: 'coach', text: 'Previously accepted', proposal: { id: 'older', note: 'Saved note', base: 'First note', section: 'the note', accepted: true } },
+      { side: 'coach', text: 'Suggested change', proposal: { id: 'old', note: 'Saved note', base: 'Earlier note', section: 'the note', accepted: true } },
+    ],
+  };
+  api.sessionCoachChat.mockResolvedValueOnce(historical);
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, result) => {
+    result({ jobId: 'new', sessionId: 'one', outcome: { kind: 'reply', message: 'We discussed sleep.' } });
+    return { jobId: 'new', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  try {
+    await vi.waitFor(() => expect(ui.button('Restore chat history')).toBeDefined());
+    const input = ui.target.querySelector('input')!;
+    expect(input.disabled).toBe(false);
+    expect(ui.button('Send').compareDocumentPosition(ui.button('Restore chat history')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ui.button('Restore chat history').parentElement).toBe(ui.button('Send').closest('form')?.parentElement);
+    expect(ui.target.textContent).not.toContain('They slept for six hours.');
+    ui.button('Restore chat history').click();
+    flushSync();
+    expect(input.disabled).toBe(true);
+    expect(ui.button('Clear chat')).toBeUndefined();
+    expect(ui.button('Use This')).toBeUndefined();
+    expect(ui.button('Keep the Old One')).toBeUndefined();
+    const proposals = ui.target.querySelectorAll('[aria-label="Earlier proposal"] .proposal');
+    expect(proposals[0].classList.contains('current')).toBe(false);
+    expect(proposals[1].classList.contains('current')).toBe(true);
+    expect(proposals[1].querySelector('.comparison')?.textContent).toContain('Saved note');
+    expect(ui.target.querySelector('[aria-label="Selected — matches current session note"]')).toBeTruthy();
+    ui.state.session = { ...saved, summary: 'Manually changed note' };
+    flushSync();
+    expect(ui.target.querySelector('[aria-label="Selected — matches current session note"]')).toBeNull();
+    expect(ui.target.textContent).toContain('They slept for six hours.');
+    ui.button('Close chat history').click();
+    flushSync();
+    expect(input.disabled).toBe(false);
+    expect(ui.button('Restore chat history')).toBeDefined();
+    ui.send('What did we discuss?');
+    await vi.waitFor(() => expect(ui.target.textContent).toContain('We discussed sleep.'));
+    expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
+    expect(ui.button('Restore chat history')).toBeUndefined();
+    expect(ui.target.textContent).not.toContain('They slept for six hours.');
+  } finally {
+    await unmount(ui.app);
+  }
+});
+
+it('shows the full note in Changes and highlights only the edited text', async () => {
+  const base = 'Data:\nThe client felt tired.\n\nPlan:\nReview the sleep diary.';
+  api.sessionCoachStart.mockImplementationOnce(async (_id, _request, result) => {
+    result({ jobId: 'new', sessionId: 'one', outcome: {
+      kind: 'candidate', candidateId: 'a', note: base.replace('felt tired', 'felt rested'),
+    } });
+    return { jobId: 'new', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  try {
+    ui.state.session = { ...saved, summary: base };
+    ui.send('Update Data');
+    const changes = await vi.waitFor(() => {
+      const comparison = ui.target.querySelector('[aria-label="Note changes"]');
+      expect(comparison).toBeTruthy();
+      return comparison!;
+    });
+    expect(changes.textContent).toContain('Review the sleep diary.');
+    expect(changes.querySelector('ins')?.textContent).toBe('rested.');
+    expect(changes.querySelector('del')?.textContent).toBe('tired.');
+  } finally {
+    await unmount(ui.app);
+  }
+});
+
+it.each([false, true])('shows coach progress and removes it immediately on stop (reduced motion: %s)', async (reduced) => {
+  api.sessionCoachStart.mockResolvedValue({ jobId: 'job', unlisten: vi.fn() });
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  const ui = setup();
+  const progress = () => ui.target.querySelector('.live-status');
+  const active = () => progress()?.querySelector('[aria-current="step"]')?.textContent?.trim();
+  try {
+    ui.send('Shorten Plan');
+    await vi.waitFor(() => expect(api.sessionCoachStart).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
+    const [, , , onStopped, , , onProgress] = api.sessionCoachStart.mock.lastCall!;
+    expect(progress()?.querySelector('.speaker')?.textContent?.trim()).toBe('Coach');
+    expect(active()).toBe('Reviewing your request');
+    onProgress('applying_changes');
+    flushSync();
+    if (!reduced) {
+      expect(active()).toBe('Reviewing your request');
+      vi.advanceTimersByTime(240);
+      flushSync();
+      expect(active()).toBe('Checking the transcript');
+      vi.advanceTimersByTime(240);
+      flushSync();
+    }
+    expect(active()).toBe('Applying your changes');
+    onProgress('checking_transcript');
+    flushSync();
+    expect(active()).toBe('Applying your changes');
+    onStopped({ jobId: 'job', sessionId: 'one' });
+    flushSync();
+    expect(progress()).toBeNull();
+    expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Stopped. Your note is unchanged.');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await unmount(ui.app);
+  }
+});
+
+it('anchors decisions to the preview, scrolls after three requests, and clears the thread', async () => {
+  const callbacks: ((result: unknown) => void)[] = [];
+  api.sessionCoachStart.mockImplementation(async (_id, _request, result) => {
+    callbacks.push(result);
+    return { jobId: 'job', unlisten: vi.fn() };
+  });
+  const ui = setup();
+  ui.target.className = 'session-scroll';
+  ui.target.scrollTo = vi.fn();
+  const top = () => ui.button('Scroll to top of session');
+  try {
+    for (const [index, request] of ['Shorten Plan', 'Why?', 'What else?'].entries()) {
+      ui.send(request);
+      await vi.waitFor(() => expect(callbacks).toHaveLength(index + 1));
+      const status = ui.target.querySelector('.live-status');
+      expect(status?.textContent).toContain('Reviewing your request');
+      expect(status?.textContent).toContain('Checking the transcript');
+      expect(status?.textContent).toContain('Applying your changes');
+      expect(status?.closest('.message')).toBeNull();
+      expect(ui.button('Clear chat').disabled).toBe(true);
+      callbacks[index]({ jobId: 'job', sessionId: 'one', outcome: index === 0
+        ? { kind: 'candidate', candidateId: 'a', note: 'A new note' }
+        : { kind: 'reply', message: 'A later reply.' } });
+      flushSync();
+      expect(ui.target.querySelector('.live-status')).toBeNull();
+      if (index < 2) expect(top()).toBeUndefined();
+    }
+    const preview = ui.target.querySelector('[aria-label="Candidate note"]')!;
+    expect(preview.textContent).not.toContain('A later reply.');
+    expect(ui.button('Use This', preview)).toBeDefined();
+    expect(ui.button('Keep the Old One', preview)).toBeDefined();
+    top().click();
+    expect(ui.target.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    ui.button('Clear chat').click();
+    await vi.waitFor(() => expect(ui.button('Clear chat')).toBeUndefined());
+    expect(api.sessionCoachClear).toHaveBeenCalledWith('one', expect.any(String));
+    expect(ui.target.querySelector('[role="log"]')?.textContent?.trim()).toBe('');
+    expect(top()).toBeUndefined();
+    ui.send('New question');
+    await vi.waitFor(() => expect(callbacks).toHaveLength(4));
+    expect(api.sessionCoachStart.mock.lastCall?.[4]).toBeNull();
+  } finally {
+    await unmount(ui.app);
+  }
 });

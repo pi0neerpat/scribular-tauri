@@ -103,19 +103,48 @@ describe('api', () => {
     }
   });
 
-  it('subscribes to session coach results before invoking start', async () => {
+  it('subscribes to all session coach events before invoking start', async () => {
     const order: string[] = [];
     const unlisten = vi.fn();
     listen.mockImplementation(async (name) => { order.push(name); return unlisten; });
     invoke.mockImplementation(async (name) => { order.push(name); return 'job-1'; });
     const started = await sessionCoachStart('session-1', 'Shorten this', vi.fn(), vi.fn());
-    expect(order).toEqual(['session-coach://result', 'session-coach://stopped', 'session_coach_start']);
+    expect(order).toEqual([
+      'session-coach://result', 'session-coach://stopped', 'session-coach://progress', 'session_coach_start',
+    ]);
     expect(invoke).toHaveBeenCalledWith('session_coach_start', {
-      sessionId: 'session-1', request: 'Shorten this', priorRequests: [], priorCandidateId: null,
+      sessionId: 'session-1', request: 'Shorten this', priorCandidateId: null, panelId: '',
     });
     expect(started.jobId).toBe('job-1');
     started.unlisten();
-    expect(unlisten).toHaveBeenCalledTimes(2);
+    expect(unlisten).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['result', 'stopped'])('buffers early coach progress and %s, then removes all listeners', async (terminalEvent) => {
+    const job = { jobId: 'job-1', sessionId: 'session-1' };
+    const terminal = terminalEvent === 'result'
+      ? { ...job, outcome: { kind: 'reply', message: 'Done.' } }
+      : job;
+    const seen = vi.fn();
+    const unlisten = vi.fn();
+    listen.mockResolvedValue(unlisten);
+    const emit = (event: string, payload: object) =>
+      listen.mock.calls.find(([name]) => name === `session-coach://${event}`)?.[1]({ payload });
+    invoke.mockImplementation(async () => {
+      emit('progress', { ...job, stage: 'reviewing_request' });
+      emit('progress', { ...job, jobId: 'old-job', stage: 'applying_changes' });
+      emit('progress', { ...job, sessionId: 'other-session', stage: 'applying_changes' });
+      emit('progress', { ...job, stage: 'checking_transcript' });
+      emit(terminalEvent, terminal);
+      emit('progress', { ...job, stage: 'applying_changes' });
+      return job.jobId;
+    });
+
+    const started = await sessionCoachStart('session-1', 'Shorten this', seen, seen, null, '', seen);
+    expect(seen.mock.calls).toEqual([['reviewing_request'], ['checking_transcript'], [terminal]]);
+    expect(unlisten).toHaveBeenCalledTimes(3);
+    started.unlisten();
+    expect(unlisten).toHaveBeenCalledTimes(3);
   });
 
   it('delivers an immediate session coach reply during start', async () => {

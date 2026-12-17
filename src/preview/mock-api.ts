@@ -26,7 +26,9 @@ import type { RecordingSettings } from '../lib/types/RecordingSettings';
 import type { RecordingSource } from '../lib/types/RecordingSource';
 import type { RecordingState } from '../lib/types/RecordingState';
 import type { Session } from '../lib/types/Session';
+import type { SessionCoachChat } from '../lib/types/SessionCoachChat';
 import type { SessionCoachResult } from '../lib/types/SessionCoachResult';
+import type { SessionCoachStage } from '../lib/types/SessionCoachStage';
 import type { SessionCoachStopped } from '../lib/types/SessionCoachStopped';
 import type { SessionCoachStylePreview } from '../lib/types/SessionCoachStylePreview';
 import type { SessionLevel } from '../lib/types/SessionLevel';
@@ -345,25 +347,49 @@ export async function sessionCoachStart(
   _request: string,
   onResult: (result: SessionCoachResult) => void,
   _onStopped: (stopped: SessionCoachStopped) => void,
-  _priorRequests: string[] = [],
   priorCandidateId: string | null = null,
+  _panelId = "",
+  onProgress?: (stage: SessionCoachStage) => void,
 ): Promise<{ jobId: string; unlisten: () => void }> {
   const jobId = 'preview-coach-job';
-  if (priorCandidateId && (config.screen === 'sc-17' || config.screen === 'sc-22')) {
-    return { jobId, unlisten: () => {} };
+  const stages: SessionCoachStage[] = ['reviewing_request', 'checking_transcript', 'applying_changes'];
+  const timers = stages.map((stage, index) => setTimeout(() => onProgress?.(stage), index * 300));
+  const unlisten = () => timers.forEach((timer) => clearTimeout(timer));
+  const hold = priorCandidateId && (config.screen === 'sc-17' || config.screen === 'sc-22');
+  if (!hold) {
+    timers.push(setTimeout(() => {
+      unlisten();
+      onResult({
+        jobId,
+        sessionId,
+        outcome: config.screen === 'sc-14'
+          ? { kind: 'reply', message: 'The client used paced breathing to settle.' }
+          : priorCandidateId
+            ? { kind: 'candidate', candidateId: 'combined', note: combinedProposal }
+            : { kind: 'candidate', candidateId: 'assessment', note: assessmentProposal },
+      });
+    }, stages.length * 300));
   }
-  const timer = setTimeout(() => onResult({
-    jobId,
-    sessionId,
-    outcome: config.screen === 'sc-14'
-      ? { kind: 'reply', message: "I can change length, quotes and sections. Ask for one of those changes." }
-      : priorCandidateId
-        ? { kind: 'candidate', candidateId: 'combined', note: combinedProposal }
-        : { kind: 'candidate', candidateId: 'assessment', note: assessmentProposal },
-  }), 30);
-  return { jobId, unlisten: () => clearTimeout(timer) };
+  return { jobId, unlisten };
 }
 
+export async function sessionCoachChat(sessionId: string): Promise<SessionCoachChat | null> {
+  if (config.screen !== 'sc-history' || sessionId !== config.targetSessionId) return null;
+  return {
+    expiresAt: null, candidateId: null,
+    messages: [
+      { side: 'person', text: 'What helped the client settle?', proposal: null },
+      { side: 'coach', text: 'The client used paced breathing to settle.', proposal: null },
+      { side: 'person', text: 'Use bullet points in Assessment.', proposal: null },
+      { side: 'coach', text: "Here's the change. Use it, or keep the old one?",
+        proposal: { id: 'assessment', base: sessions.get(sessionId)!.summary, note: assessmentProposal, section: 'Assessment', accepted: false } },
+    ],
+  };
+}
+export async function sessionCoachPrefill(_sessionId: string, _panelId: string) {}
+export async function sessionCoachClear(sessionId: string, _panelId: string) { clearAcceptedStyleEditFor(sessionId); }
+export async function sessionCoachClose(_panelId: string) {}
+export async function sessionCoachKeep(_sessionId: string, _candidateId: string) {}
 export async function sessionCoachStop(_jobId: string): Promise<void> {}
 export async function sessionCoachAccept(sessionId: string, candidateId: string): Promise<Session> {
   const current = sessions.get(sessionId);

@@ -6,7 +6,7 @@ import Foundation
 public enum Requirement: String, CaseIterable, Equatable {
     /// The app under test is a release bundle (not under `<target>/debug/bundle/`).
     case releaseBuild = "release-build"
-    /// Summaries and Session Coach run on-device: uitest sends no `SCRIBULAR_LLM_URL`.
+    /// Legacy Coach requirement allows the local engine or the VM host.
     case onDeviceLLM = "on-device-llm"
     /// The operator has verified that playback reaches the default microphone.
     case micFixture = "mic-fixture"
@@ -53,8 +53,8 @@ public func unmetReason(_ requirement: Requirement, context: RequirementContext)
         guard isDebugBundle(context.appPath) else { return nil }
         return "the app under test is a debug bundle (\(context.appPath)); build a release bundle with `npm run tauri -- build --bundles app` and pass it with --app"
     case .onDeviceLLM:
-        guard let url = context.llmURL else { return nil }
-        return "Session Coach refuses a remote LLM and uitest would pass SCRIBULAR_LLM_URL=\(HostLLM.redacted(url)); rerun with SCRIBULAR_LLM_URL= to force on-device"
+        guard let url = context.llmURL, url != HostLLM.url else { return nil }
+        return "Session Coach requires the local model or the VM host at \(HostLLM.url)"
     case .micFixture:
         guard !context.micFixtureReady else { return nil }
         return "fixture playback must reach the default microphone; verify the audio route, then rerun with UITEST_MIC_FIXTURE=1"

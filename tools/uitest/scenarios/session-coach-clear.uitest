@@ -1,0 +1,52 @@
+# Ask follow-ups with a pending edit, then clear it and start a fresh chat on the sample.
+requires on-device-llm
+launch
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+click-child 1 in "Session history"
+expect "This is an example."
+expect "Ask Coach to change the note"
+expect-disabled "Send"
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Shorten Data" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect "Candidate note" timeout 400s
+click "After" in "Candidate note"
+expect-within "Data:" in "Candidate note"
+expect-within "Assessment:" in "Candidate note"
+expect-not-within "Client reported working overtime and feeling unable to keep up." in "Candidate note"
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "What did their boss keep giving them?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+screenshot "sample-coach-progress"
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
+expect-not "Earlier proposal"
+expect-within "projects" in "Coach conversation"
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "Can you tell me more about why they were reluctant to push back?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
+expect-not "Earlier proposal"
+expect-not-within "Try again." in "Coach conversation"
+expect-not-within "That would leave the note" in "Coach conversation"
+dump-fictional-text in "Coach conversation"
+screenshot "sample-followups"
+click "Scroll to top of session"
+wait 1s
+screenshot "sample-top"
+press "Clear chat" in "Session Coach"
+expect-not "Candidate note"
+expect-not "Clear chat"
+expect-not "Scroll to top of session"
+expect "Client reported working overtime and feeling unable to keep up."
+click "Ask Coach to change the note" in "Session Coach"
+paste-verified "What was making work stressful?" in "Session Coach" timeout 90s
+click "Send" in "Session Coach"
+expect-within "overtime" in "Coach conversation" timeout 400s
+expect-not "Candidate note"
+expect-not-within "Shorten Data" in "Coach conversation"
+quit

@@ -130,6 +130,7 @@
   }
   let resultFetch = 0;
   let busy = $state(false);
+  let stopping = $state(false);
   let error = $state<string | null>(null);
   let denied = $state<Privacy | null>(null);
   let microphoneBlockedBySystem = $state(false);
@@ -529,8 +530,10 @@
   }
 
   async function stopWithCount(numSpeakers: number | null) {
+    if (busy) return;
     askSpeakerCount = false;
     busy = true;
+    stopping = true;
     try {
       const id = await stopRecording(numSpeakers);
       capture = null;
@@ -540,6 +543,7 @@
       error = String(e);
     } finally {
       busy = false;
+      stopping = false;
     }
   }
 
@@ -737,7 +741,7 @@
           <button class="disc stop-button" bind:this={stopButton} aria-label="Stop" onclick={stop} disabled={busy || askSpeakerCount}>
             <span class="stop-mark" aria-hidden="true"></span>
           </button>
-          <span aria-hidden="true" inert={askSpeakerCount}>Stop</span>
+          <span role={stopping ? 'status' : undefined} aria-hidden={!stopping} inert={askSpeakerCount}>{stopping ? 'Stopping…' : 'Stop'}</span>
           <Popover open={askSpeakerCount} class="speaker-popover" role="dialog" aria-modal="true" aria-labelledby={speakerTitleId} tabindex={-1} onkeydown={confineDialogFocus}>
             <h3 id={speakerTitleId}>How many people spoke?</h3>
             <p>You can fix names afterwards.</p>

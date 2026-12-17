@@ -20,6 +20,7 @@ const MIGRATIONS: &[Migration] = &[
     v9_note_redo,
     samples::refresh_legacy_sample,
     v11_note_style_intro,
+    v12_session_coach_chat,
 ];
 
 fn v11_note_style_intro(tx: &Transaction) -> Result<()> {
@@ -38,6 +39,11 @@ fn v11_note_style_intro(tx: &Transaction) -> Result<()> {
              INSERT OR IGNORE INTO settings (key, value) VALUES ('{key}', '1');
          END;"
     ))?;
+    Ok(())
+}
+
+fn v12_session_coach_chat(tx: &Transaction) -> Result<()> {
+    tx.execute_batch("ALTER TABLE sessions ADD COLUMN coach_chat TEXT;")?;
     Ok(())
 }
 

@@ -1,5 +1,5 @@
-//! Test builds only (`remote-llm`): summaries from a host `llama-server`, so
-//! uitest runs in the VM don't wait on its CPU. Same prompt format, context
+//! Test builds only (`remote-llm`): summaries and Coach from a host `llama-server`, so
+//! uitest runs in the VM don't wait on its CPU. Same prompt format
 //! and sampling as [`super::llama`]; never compiled into shipping builds.
 
 use std::{
@@ -13,8 +13,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    llama::{self, format_gemma4_user_prompt, LlamaLoader, Params},
-    GenEvent, Generation, LlmError, Result, Summarizer, SummarizerLoader,
+    llama::{self, LlamaLoader, Params},
+    CoachContext, GenEvent, Generation, LlmError, Result, Summarizer, SummarizerLoader,
 };
 use crate::models::ModelManager;
 
@@ -73,11 +73,14 @@ enum Piece {
 
 /// A struct, not `json!`, so `f32` sampling values keep their f32 text (0.2, not 0.2000000029).
 #[derive(Serialize)]
-struct CompletionBody {
+struct CompletionBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grammar: Option<&'a str>,
     prompt: String,
     n_predict: usize,
     temperature: f32,
     top_p: f32,
+    min_p: f32,
     top_k: i32,
     repeat_last_n: i32,
     repeat_penalty: f32,
@@ -151,13 +154,20 @@ impl RemoteSummarizer {
             .map_err(|e| LlmError::Engine(format!("{url}: {e}")))
     }
 
-    fn completion_body(&self, request: &Generation) -> String {
+    fn completion_body(
+        &self,
+        request: &Generation,
+        grammar: Option<&str>,
+        temperature: Option<f32>,
+    ) -> String {
         let p = &self.params;
         serde_json::to_string(&CompletionBody {
-            prompt: format_gemma4_user_prompt(&request.prompt),
+            grammar,
+            prompt: super::format_gemma4_prompt(&request.prompt),
             n_predict: request.max_tokens,
-            temperature: p.temperature,
+            temperature: temperature.unwrap_or(p.temperature),
             top_p: p.top_p,
+            min_p: 0.0, // llama-server defaults to 0.05; the local chain has no min-p filter.
             top_k: p.top_k,
             repeat_last_n: p.repeat_last_n,
             repeat_penalty: p.repeat_penalty,
@@ -227,9 +237,51 @@ async fn stream(
     let _ = tx.send((seq, result.map_or_else(Piece::Err, |()| Piece::Done)));
 }
 
+// llama-server caches the common prefix of successive full prompts.
+struct RemoteCoachContext<'a>(&'a RemoteSummarizer);
+
+impl CoachContext for RemoteCoachContext<'_> {
+    fn generate(
+        &mut self,
+        request: &Generation,
+        grammar: Option<&str>,
+        temperature: Option<f32>,
+        cancel: &AtomicBool,
+        on_generation_start: &mut dyn FnMut(),
+    ) -> Result<String> {
+        let mut started = false;
+        self.0
+            .generate_batch(
+                std::slice::from_ref(request),
+                grammar,
+                temperature,
+                cancel,
+                &mut |event| {
+                    if matches!(event, GenEvent::Token { .. }) && !started {
+                        started = true;
+                        on_generation_start();
+                    }
+                },
+            )
+            .map(|mut outputs| outputs.remove(0))
+    }
+}
+
 impl Summarizer for RemoteSummarizer {
+    fn coach_context(
+        &self,
+        _prefix: &str,
+        _capacity: usize,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Box<dyn CoachContext + '_>>> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(LlmError::Cancelled);
+        }
+        Ok(Some(Box::new(RemoteCoachContext(self))))
+    }
+
     fn context_tokens(&self) -> usize {
-        self.params.context_tokens as usize
+        131_072 // Host llama-server context per slot.
     }
 
     fn count_tokens(&self, text: &str) -> Result<usize> {
@@ -237,14 +289,27 @@ impl Summarizer for RemoteSummarizer {
     }
 
     fn prompt_tokens(&self, prompt: &str) -> Result<usize> {
-        self.tokenize(&format_gemma4_user_prompt(prompt), true)
+        self.tokenize(&super::format_gemma4_prompt(prompt), true)
     }
 
-    /// The caller is a plain worker thread: the streams run on tauri's
-    /// runtime while this thread drains them, so `cancel` is seen promptly.
     fn generate(
         &self,
         requests: &[Generation],
+        cancel: &AtomicBool,
+        on_event: &mut dyn FnMut(GenEvent<'_>),
+    ) -> Result<Vec<String>> {
+        self.generate_batch(requests, None, None, cancel, on_event)
+    }
+}
+
+impl RemoteSummarizer {
+    /// The caller is a plain worker thread: the streams run on tauri's
+    /// runtime while this thread drains them, so `cancel` is seen promptly.
+    fn generate_batch(
+        &self,
+        requests: &[Generation],
+        grammar: Option<&str>,
+        temperature: Option<f32>,
         cancel: &AtomicBool,
         on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> Result<Vec<String>> {
@@ -257,7 +322,7 @@ impl Summarizer for RemoteSummarizer {
                 tauri::async_runtime::spawn(stream(
                     self.client.clone(),
                     url.clone(),
-                    self.completion_body(request),
+                    self.completion_body(request, grammar, temperature),
                     seq,
                     tx.clone(),
                 ))
@@ -444,8 +509,8 @@ mod tests {
     }
 
     #[test]
-    fn context_is_params_cap() {
-        assert_eq!(summarizer("http://127.0.0.1:1").context_tokens(), 8192);
+    fn context_matches_host_slot() {
+        assert_eq!(summarizer("http://127.0.0.1:1").context_tokens(), 131_072);
     }
 
     #[test]
@@ -538,14 +603,50 @@ mod tests {
     }
 
     #[test]
+    fn coach_sends_grammar_with_cached_prompt() {
+        let (root, bodies) = stub(|_, _, s| sse_reply(s, &sse(&["ok"]), 4096));
+        let model = summarizer(&root);
+        let cancel = AtomicBool::new(false);
+        let prefix = crate::llm::format_gemma4_system_prefix("transcript");
+        let prompt = crate::llm::format_gemma4_chat_prompt(
+            &prefix,
+            &[("user", "hello"), ("model", "hi"), ("user", "ping")],
+        );
+        let mut context = model.coach_context(&prefix, 100, &cancel).unwrap().unwrap();
+        let grammar = r#"root ::= "ok""#;
+        let mut generation_started = false;
+        assert_eq!(
+            context
+                .generate(
+                    &request(&prompt),
+                    Some(grammar),
+                    Some(0.55),
+                    &cancel,
+                    &mut || generation_started = true,
+                )
+                .unwrap(),
+            "ok"
+        );
+        assert!(generation_started);
+        let body: serde_json::Value = serde_json::from_str(&bodies.lock().unwrap()[0]).unwrap();
+        assert_eq!(body["grammar"], grammar);
+        assert_eq!(body["cache_prompt"], true);
+        assert_eq!(body["prompt"], prompt);
+        assert_eq!(body["temperature"], 0.55);
+        assert_eq!(body["top_p"], 0.9);
+    }
+
+    #[test]
     fn completion_body_carries_params() {
         let (root, bodies) = stub(|_, _, s| sse_reply(s, &sse(&["ok"]), 4096));
         run(&summarizer(&root), &[request("ping")]).0.unwrap();
         let body = bodies.lock().unwrap()[0].clone();
+        assert!(!body.contains("\"grammar\""));
         for field in [
             r#""n_predict":77"#,
             r#""temperature":0.2"#,
             r#""top_p":0.9"#,
+            r#""min_p":0.0"#,
             r#""stream":true"#,
         ] {
             assert!(body.contains(field), "{field} missing from {body}");

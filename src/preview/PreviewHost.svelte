@@ -57,13 +57,18 @@
       await waitFor('idle or recording composer', () =>
         (screen === 'sc-21'
           ? composer.disabled && composer.placeholder.startsWith('Recording in progress ·')
-          : !composer.disabled && composer.placeholder === 'Ask the Coach for a change…') || null);
+          : !composer.disabled && composer.placeholder === 'Ask about this session or change the note…') || null);
+      return;
+    }
+    if (screen === 'sc-history') {
+      (await button('Restore chat history')).click();
+      await button('Close chat history');
       return;
     }
     if (screen === 'sc-14') {
-      await send('Add a diagnosis.');
+      await send('What helped the client settle?');
       await waitFor('Coach reply', () =>
-        document.querySelector('[role="log"]')?.textContent?.includes('I can change length, quotes and sections.') || null);
+        document.querySelector('[role="log"]')?.textContent?.includes('The client used paced breathing to settle.') || null);
       return;
     }
     await send('Use bullet points in Assessment.');
@@ -73,15 +78,17 @@
     await send('Also shorten Plan.');
     if (screen === 'sc-17' || screen === 'sc-22') {
       const stop = await button('Stop');
-      await waitFor('superseded proposal disabled', () =>
-        [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Candidate note"] button')]
-          .some((el) => el.textContent?.trim() === 'Use This' && el.disabled) || null);
-      if (screen === 'sc-22') {
-        stop.click();
-        await button('Use This');
-        await waitFor('stopped confirmation', () =>
-          document.querySelector('[role="log"]')?.textContent?.includes('Stopped. Your note and earlier proposal are unchanged.') || null);
+      if (screen === 'sc-17') {
+        await waitFor('Coach checking the transcript', () =>
+          document.querySelector('.live-status .active')?.textContent?.includes('Checking the transcript') || null);
+        // Offscreen WKWebView can capture the unfurl animation before it paints.
+        document.querySelector('.live-status')?.getAnimations().forEach((animation) => animation.finish());
+        return;
       }
+      stop.click();
+      await button('Use This');
+      await waitFor('stopped confirmation', () =>
+        document.querySelector('[role="log"]')?.textContent?.includes('Stopped. Your note and earlier proposal are unchanged.') || null);
       return;
     }
     await waitFor('combined proposal', () =>
@@ -94,6 +101,7 @@
       return;
     }
     (await button('Use This')).click();
+    await waitFor('Current note', () => document.querySelector('.proposal.current'));
     await button('Also use this for my Brief DAP style');
     await waitFor('Coach Undo', () =>
       document.querySelector('.undo')?.textContent?.includes('Changed with the Coach ·') || null);

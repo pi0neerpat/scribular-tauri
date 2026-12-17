@@ -80,6 +80,7 @@ impl JobEvents for CoachCancelled {
 
 struct Scripted {
     attempts: AtomicUsize,
+    prefills: AtomicUsize,
     calls: Mutex<Vec<Vec<String>>>,
     limits: Mutex<Vec<Vec<usize>>>,
     first: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
@@ -87,8 +88,18 @@ struct Scripted {
 }
 
 impl Summarizer for Scripted {
+    fn coach_context(
+        &self,
+        _: &str,
+        _: usize,
+        _: &AtomicBool,
+    ) -> crate::llm::Result<Option<Box<dyn crate::llm::CoachContext + '_>>> {
+        self.prefills.fetch_add(1, Ordering::Relaxed);
+        Ok(None)
+    }
+
     fn context_tokens(&self) -> usize {
-        1100
+        1906
     }
 
     fn count_tokens(&self, text: &str) -> crate::llm::Result<usize> {
@@ -103,8 +114,11 @@ impl Summarizer for Scripted {
         &self,
         requests: &[Generation],
         cancel: &AtomicBool,
-        _: &mut dyn FnMut(GenEvent<'_>),
+        on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> crate::llm::Result<Vec<String>> {
+        if requests[0].prompt.contains("Current request:") {
+            on_event(GenEvent::Token { seq: 0, text: "." });
+        }
         self.calls
             .lock()
             .unwrap()
@@ -179,6 +193,7 @@ fn engine(pass: bool) -> (Arc<Scripted>, mpsc::Receiver<()>, mpsc::Sender<()>) {
     (
         Arc::new(Scripted {
             attempts: AtomicUsize::new(0),
+            prefills: AtomicUsize::new(0),
             calls: Mutex::default(),
             limits: Mutex::default(),
             first: Mutex::new(Some((arrived, wait))),
@@ -282,6 +297,372 @@ fn cancelled_practice_drops_the_result_and_has_no_persisted_job() {
 }
 
 #[test]
+fn coach_context_trims_whole_old_turns_before_current_note_or_transcript() {
+    let (model, _, _) = engine(true);
+    let mut prompt = SessionCoachPrompt {
+        panel_id: "test".into(),
+        prefix: format!(
+            "Transcript: {}Current saved note: note.",
+            "fact ".repeat(555)
+        ),
+        turns: vec![
+            (
+                format!("old turn. {}", "old ".repeat(330)),
+                "old reply".into(),
+            ),
+            ("recent question".into(), "recent reply".into()),
+        ],
+        draft: None,
+        edit_source: None,
+        suffix: "\nCurrent request: follow up.".into(),
+        thinking: false,
+        grammar: None,
+        validate: Box::new(|_, _| Ok(())),
+    };
+    let (generation, tokens) = prompt.budget(model.as_ref(), "").unwrap();
+    assert_eq!(
+        tokens,
+        model.prompt_tokens(&generation.prompt).unwrap() + generation.max_tokens
+    );
+    assert!(generation.prompt.starts_with(&prompt.prefix));
+    assert!(generation.prompt.contains(&prompt.suffix));
+    assert!(generation.prompt.ends_with("<|turn>model\n"));
+    assert!(generation.prompt.contains("recent reply"));
+    assert!(!generation.prompt.contains("old turn"));
+    prompt.draft = Some("oversized draft ".repeat(400));
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+    prompt.draft = None;
+    prompt.edit_source = Some("word ".repeat(900));
+    prompt.prefix = "short session".into();
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+    prompt.edit_source = Some("word ".repeat(400));
+    assert_eq!(
+        prompt.budget(model.as_ref(), "").unwrap().0.max_tokens,
+        1424
+    );
+    prompt.edit_source = None;
+    prompt.prefix = "fact ".repeat(555);
+    prompt.prefix.push_str(&"more source ".repeat(180));
+    assert_eq!(prompt.budget(model.as_ref(), ""), Err(COACH_LONG));
+}
+
+#[test]
+fn coach_prefill_is_reused_as_the_note_grows_until_the_prefix_or_panel_changes() {
+    let (model, _, _) = engine(true);
+    let cancel = AtomicBool::new(false);
+    let mut cache = ChatCache::default();
+    cache
+        .prepare(&*model, "panel", "transcript", 600, &cancel)
+        .unwrap();
+    cache
+        .prepare(&*model, "panel", "transcript", 800, &cancel)
+        .unwrap();
+    // A Use This follow-up can carry a substantially larger pending note while reusing the transcript prefix.
+    cache
+        .prepare(&*model, "panel", "transcript", 1500, &cancel)
+        .unwrap();
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 1);
+
+    cache
+        .prepare(&*model, "panel", "changed transcript", 800, &cancel)
+        .unwrap();
+    cache
+        .prepare(&*model, "new panel", "changed transcript", 800, &cancel)
+        .unwrap();
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn coach_retries_an_unparseable_completion_exactly_once() {
+    for (valid_on_retry, expected) in [
+        (false, Err(COACH_FAILED)),
+        (true, Ok("Real summary.".into())),
+    ] {
+        let (_db, store) = TestStore::new();
+        let (model, _, _) = engine(true);
+        let queue = JobQueue::new(store, Arc::new(Loader(model.clone())), Arc::new(Silent));
+        let (done, result) = mpsc::channel();
+        let mut prompt = SessionCoachPrompt::from("Current request: Speak in reply mode.");
+        prompt.validate = Box::new(move |_, final_attempt| {
+            if valid_on_retry && final_attempt {
+                Ok(())
+            } else {
+                Err("Use the exact output format.")
+            }
+        });
+        queue
+            .enqueue_session_coach(SessionCoachJob {
+                prompt,
+                cancel: Arc::default(),
+                progress: Box::new(|_| {}),
+                complete: Box::new(move |result| done.send(result).unwrap()),
+            })
+            .unwrap();
+        assert_eq!(result.recv_timeout(WAIT).unwrap(), expected);
+        let calls = model.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1][0].contains(
+            "Current request: Speak in reply mode.\nRevision needed: Use the exact output format."
+        ));
+    }
+}
+
+#[test]
+fn coach_progress_advances_once_across_a_retry() {
+    use crate::coach::session::SessionCoachStage::*;
+
+    for retry in [false, true] {
+        let (_db, store) = TestStore::new();
+        let (model, _, _) = engine(true);
+        model.first.lock().unwrap().take();
+        let queue = JobQueue::new(store, Arc::new(Loader(model)), Arc::new(Silent));
+        let (progress, stages) = mpsc::channel();
+        let (done, result) = mpsc::channel();
+        let mut prompt = SessionCoachPrompt::from("Current request: Edit.");
+        prompt.validate = Box::new(move |_, final_attempt| {
+            (!retry || final_attempt).then_some(()).ok_or("Retry once.")
+        });
+        queue
+            .enqueue_session_coach(SessionCoachJob {
+                prompt,
+                cancel: Arc::default(),
+                progress: Box::new(move |stage| progress.send(stage).unwrap()),
+                complete: Box::new(move |result| done.send(result).unwrap()),
+            })
+            .unwrap();
+
+        assert_eq!(
+            result.recv_timeout(WAIT).unwrap(),
+            Ok("Real summary.".into())
+        );
+        assert_eq!(
+            stages.try_iter().collect::<Vec<_>>(),
+            [ReviewingRequest, CheckingTranscript, ApplyingChanges]
+        );
+    }
+}
+
+#[test]
+fn coach_retry_raises_temperature_in_the_cached_context() {
+    #[derive(Default)]
+    struct CoachCalls(Vec<(String, Option<f32>)>);
+
+    impl CoachContext for &mut CoachCalls {
+        fn generate(
+            &mut self,
+            request: &Generation,
+            _: Option<&str>,
+            temperature: Option<f32>,
+            _: &AtomicBool,
+            on_generation_start: &mut dyn FnMut(),
+        ) -> crate::llm::Result<String> {
+            on_generation_start();
+            self.0.push((request.prompt.clone(), temperature));
+            Ok("Completion.".into())
+        }
+    }
+
+    let mut calls = CoachCalls::default();
+    let (model, _, _) = engine(true);
+    let mut prompt = SessionCoachPrompt::from("Current request: Edit.");
+    prompt.prefix = crate::llm::format_gemma4_system_prefix("Transcript.");
+    prompt.validate =
+        Box::new(|_, final_attempt| final_attempt.then_some(()).ok_or("Apply the change."));
+    let mut cache = ChatCache {
+        panel_id: prompt.panel_id.clone(),
+        prefix: prompt.prefix.clone(),
+        capacity: model.context_tokens(),
+        context: Some(Box::new(&mut calls)),
+    };
+    assert_eq!(
+        prompt.run(&*model, &mut cache, &AtomicBool::new(false), &mut |_| {}),
+        Ok("Completion.".into())
+    );
+    drop(cache);
+    assert_eq!(calls.0.len(), 2);
+    assert_eq!(calls.0[0].1, None);
+    assert_eq!(calls.0[1].1, Some(0.55));
+    assert!(calls
+        .0
+        .iter()
+        .all(|(text, _)| text.starts_with(&prompt.prefix)));
+    assert!(calls.0[1].0.contains("Revision needed: Apply the change."));
+    assert_eq!(model.prefills.load(Ordering::Relaxed), 0);
+}
+
+struct FailingLoader;
+
+impl SummarizerLoader for FailingLoader {
+    fn model_id(&self) -> String {
+        "fixture".into()
+    }
+
+    fn load(&self, _: &str) -> crate::llm::Result<Arc<dyn Summarizer>> {
+        Err(LlmError::Engine("fixture model load failed".into()))
+    }
+}
+
+#[test]
+fn session_coach_completion_reports_model_load_failure() {
+    let (_db, store) = TestStore::new();
+    let queue = JobQueue::new(store, Arc::new(FailingLoader), Arc::new(Silent));
+    let (done, result) = mpsc::channel();
+    queue
+        .enqueue_session_coach(SessionCoachJob {
+            prompt: "Shorten the note".into(),
+            cancel: Arc::default(),
+            progress: Box::new(|_| {}),
+            complete: Box::new(move |result| done.send(result).unwrap()),
+        })
+        .unwrap();
+    assert_eq!(
+        result.recv_timeout(WAIT).unwrap(),
+        Err("The coach couldn't load. Try again.")
+    );
+}
+
+#[test]
+fn session_coach_start_sends_an_open_ended_question_to_the_model() {
+    use crate::{
+        audio::Format,
+        coach::session::{session_coach_clear, session_coach_start, SessionCoach},
+        engines::fake::{
+            FakeLoader, FakeMicrophone, FakeSource, FakeSummarizer, FakeSystemAudio,
+            FakeTranscriber, FakeTranscriberLoader,
+        },
+        jobs::Recorder,
+        license::{api::FakeLicenseApi, Licensing, ManualClock},
+        models::{ModelManager, SummaryAvailability},
+    };
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let (db, store) = TestStore::new();
+    let session = store
+        .create_session(&NewSession {
+            title: "Fixture".into(),
+            input_mode: InputMode::Mic,
+            prompt_id: None,
+            model_id: None,
+        })
+        .unwrap();
+    let transcript = "Client reported trouble falling asleep.";
+    store
+        .update_session(
+            &session.id,
+            &SessionPatch {
+                transcript: Some(transcript.into()),
+                summary: Some("Discussed sleep.".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    store
+        .set_status(&session.id, SessionStatus::Done, None)
+        .unwrap();
+
+    let loader = Arc::new(FakeLoader::new(FakeSummarizer::new(2048)));
+    let events = Arc::new(Silent);
+    let queue = Arc::new(JobQueue::new(store.clone(), loader.clone(), events.clone()));
+    let models = Arc::new(ModelManager::new(db.0.with_extension("models"), vec![]));
+    models.set_summary_availability(SummaryAvailability::Ready);
+    let source = Arc::new(FakeSource::new(Format {
+        sample_rate: 48_000,
+        channels: 2,
+    }));
+    let recorder = Recorder::new(
+        store.clone(),
+        queue.clone(),
+        Arc::new(FakeTranscriberLoader(Arc::new(FakeTranscriber::new(
+            Vec::new(),
+        )))),
+        events,
+        Arc::new(FakeMicrophone(source.clone())),
+        Arc::new(FakeSystemAudio {
+            source,
+            app: String::new(),
+        }),
+    );
+    let licensing = Licensing::init(
+        store.clone(),
+        Arc::new(MemoryKeyStore::default()),
+        Arc::new(FakeLicenseApi::default()),
+        Arc::new(ManualClock::at(1_800_000_000_000)),
+    );
+    let app = tauri::test::mock_app();
+    assert!(app.manage(store.clone()));
+    assert!(app.manage(queue.clone()));
+    assert!(app.manage(models));
+    assert!(app.manage(Arc::new(recorder)));
+    assert!(app.manage(Arc::new(licensing)));
+    assert!(app.manage(Arc::new(SessionCoach::default())));
+    let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+        .build()
+        .unwrap();
+
+    let request = "What did the client say about sleep?";
+    session_coach_start(
+        window.clone(),
+        session.id.clone(),
+        request.into(),
+        None,
+        "panel".into(),
+    )
+    .unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls.first().expect("the question should reach the model")[0].prompt;
+    assert!(prompt.contains(&format!("Current request: {request}")));
+    assert!(prompt.ends_with("<|turn>model\n"));
+    assert!(prompt.contains(transcript));
+    assert!(prompt.contains("MODE: REPLY"));
+    assert!(prompt.contains("MODE: EDIT"));
+    assert!(prompt.contains("MODE: PATCH"));
+
+    let sample_id = store.restore_samples().unwrap();
+    let sample = store.get_session(&sample_id).unwrap().unwrap();
+    assert!(sample.is_sample && sample.prompt_id.is_none());
+    let request = "Why was the client stressed?";
+    session_coach_start(
+        window.clone(),
+        sample_id.clone(),
+        request.into(),
+        None,
+        "sample".into(),
+    )
+    .unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls
+        .iter()
+        .find(|call| {
+            call[0]
+                .prompt
+                .contains(&format!("Current request: {request}"))
+        })
+        .unwrap()[0]
+        .prompt;
+    assert!(prompt.contains(&sample.transcript));
+    assert!(prompt.contains(&sample.summary));
+    assert!(prompt.contains("MODE: EDIT"));
+    assert!(store.coach_chat(&sample_id).unwrap().is_some());
+    session_coach_clear(window.clone(), sample_id.clone(), "sample".into()).unwrap();
+    assert!(store.coach_chat(&sample_id).unwrap().is_none());
+    assert_eq!(store.get_session(&sample_id).unwrap().unwrap(), sample);
+    assert!(store.coach_chat(&session.id).unwrap().is_some());
+    let edit = "Could you make it warmer and add a strengths section?";
+    session_coach_start(window, sample_id, edit.into(), None, "fresh".into()).unwrap();
+    assert!(queue.wait_idle(WAIT));
+    let calls = loader.summarizer.calls();
+    let prompt = &calls
+        .iter()
+        .find(|call| call[0].prompt.contains(&format!("Current request: {edit}")))
+        .unwrap()[0]
+        .prompt;
+    assert!(prompt.contains("MODE: EDIT"));
+    assert!(!prompt.contains(request));
+}
+
+#[test]
 fn session_coach_job_leaves_saved_session_unchanged() {
     let _log_guard = crate::diag::log::TEST_LOG_LOCK
         .lock()
@@ -323,8 +704,9 @@ fn session_coach_job_leaves_saved_session_unchanged() {
     let (done, result) = mpsc::channel();
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("Shorten this: {sentinel}"),
+            prompt: format!("Shorten this: {sentinel}").as_str().into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -367,6 +749,7 @@ fn session_coach_completion_signals_availability() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -389,6 +772,7 @@ fn session_coach_completion_allows_follow_up_but_is_still_cancellable_and_runnin
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |_| {
                 completing.send(()).unwrap();
                 finish.recv_timeout(WAIT).unwrap();
@@ -407,6 +791,7 @@ fn session_coach_completion_allows_follow_up_but_is_still_cancellable_and_runnin
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Keep shortening the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();
@@ -424,8 +809,11 @@ fn cancelled_session_coach_drops_late_result() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -446,6 +834,7 @@ fn cancelled_session_coach_drops_late_result() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| next_done.send(result).unwrap()),
         })
         .unwrap();
@@ -490,8 +879,11 @@ fn real_summary_preempts_running_session_coach() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -592,8 +984,11 @@ fn as18_in_flight_session_coach_cannot_block_mic_start() {
     let cancel = Arc::new(AtomicBool::new(false));
     queue
         .enqueue_session_coach(SessionCoachJob {
-            prompt: format!("{INSTRUCTIONS}\nCombine them into a single"),
+            prompt: format!("{INSTRUCTIONS}\nCombine them into a single")
+                .as_str()
+                .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();

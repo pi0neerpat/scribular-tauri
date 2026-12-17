@@ -3,7 +3,7 @@ use std::sync::{
     Arc,
 };
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use super::*;
 use crate::{
@@ -22,19 +22,21 @@ pub(super) fn opaque_id() -> Result<String, &'static str> {
     Ok(bytes[..16].iter().map(|b| format!("{b:02x}")).collect())
 }
 
-pub(super) fn main_window(window: &WebviewWindow) -> Result<&AppHandle, &'static str> {
+pub(super) fn main_window<R: Runtime>(
+    window: &WebviewWindow<R>,
+) -> Result<&AppHandle<R>, &'static str> {
     (window.label() == "main")
         .then(|| window.app_handle())
         .ok_or(UNAVAILABLE)
 }
 
 fn get_state<T: Send + Sync + 'static>(
-    app: &AppHandle,
+    app: &AppHandle<impl Runtime>,
 ) -> Result<tauri::State<'_, Arc<T>>, &'static str> {
     app.try_state::<Arc<T>>().ok_or(UNAVAILABLE)
 }
 
-pub(super) fn available(app: &AppHandle) -> CoachAvailability {
+pub(super) fn available(app: &AppHandle<impl Runtime>) -> CoachAvailability {
     let components = (
         get_state::<Licensing>(app),
         get_state::<JobQueue>(app),
@@ -52,8 +54,10 @@ pub(super) fn available(app: &AppHandle) -> CoachAvailability {
 }
 
 #[tauri::command]
-pub fn get_coach_availability(app: AppHandle) -> CoachAvailability {
-    availability(&app)
+pub async fn get_coach_availability(app: AppHandle) -> Result<CoachAvailability, String> {
+    tauri::async_runtime::spawn_blocking(move || availability(&app))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 pub fn availability(app: &AppHandle) -> CoachAvailability {
