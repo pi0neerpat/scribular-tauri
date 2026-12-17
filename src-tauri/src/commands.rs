@@ -63,6 +63,7 @@ pub const EVENTS: &[&str] = &[
     crate::coach::CANCELLED_EVENT,
     crate::coach::session::RESULT_EVENT,
     crate::coach::session::STOPPED_EVENT,
+    crate::coach::session::PROGRESS_EVENT,
 ];
 
 /// The new [`AccessState`] after activation, removal, re-validation or a day
@@ -161,6 +162,8 @@ pub(crate) fn export_ipc_types(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportE
     crate::coach::session::SessionCoachChat::export_all(cfg)?;
     crate::coach::session::SessionCoachStylePreview::export_all(cfg)?;
     crate::coach::session::SessionCoachStopped::export_all(cfg)?;
+    crate::coach::session::SessionCoachStage::export_all(cfg)?;
+    crate::coach::session::SessionCoachProgress::export_all(cfg)?;
     PromptList::export_all(cfg)?;
     SummaryModel::export_all(cfg)?;
     ModelSpec::export_all(cfg)?;

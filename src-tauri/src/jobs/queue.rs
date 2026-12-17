@@ -84,6 +84,7 @@ pub(crate) struct PracticeJob {
 pub(crate) struct SessionCoachJob {
     pub prompt: SessionCoachPrompt,
     pub cancel: Arc<AtomicBool>,
+    pub progress: Box<dyn Fn(crate::coach::session::SessionCoachStage) + Send>,
     pub complete: Box<dyn FnOnce(Result<String, &'static str>) + Send>,
 }
 
@@ -105,7 +106,10 @@ impl SessionCoachPrompt {
         model: &'a dyn Summarizer,
         cache: &mut ChatCache<'a>,
         cancel: &AtomicBool,
+        progress: &mut dyn FnMut(crate::coach::session::SessionCoachStage),
     ) -> Result<String, &'static str> {
+        use crate::coach::session::SessionCoachStage::*;
+
         let mut retry = String::new();
         for final_attempt in [false, true] {
             if cancel.load(Ordering::Relaxed) {
@@ -115,6 +119,7 @@ impl SessionCoachPrompt {
                 Err(COACH_LONG) if !retry.is_empty() => self.budget(model, "")?,
                 other => other?,
             };
+            progress(CheckingTranscript);
             cache
                 .prepare(model, &self.panel_id, &self.prefix, tokens, cancel)
                 .map_err(|_| COACH_FAILED)?;
@@ -124,10 +129,19 @@ impl SessionCoachPrompt {
                     self.grammar,
                     final_attempt.then_some(0.55),
                     cancel,
+                    &mut || progress(ApplyingChanges),
                 ),
-                None => model
-                    .generate(&[request], cancel, &mut |_| {})
-                    .map(|outputs| outputs.into_iter().next().unwrap_or_default()),
+                None => {
+                    let mut started = false;
+                    model
+                        .generate(&[request], cancel, &mut |event| {
+                            if matches!(event, crate::llm::GenEvent::Token { .. }) && !started {
+                                started = true;
+                                progress(ApplyingChanges);
+                            }
+                        })
+                        .map(|outputs| outputs.into_iter().next().unwrap_or_default())
+                }
             }
             .map_err(|_| COACH_FAILED)?;
             match (self.validate)(&output, final_attempt) {
@@ -1034,9 +1048,19 @@ fn run_session_coach<'a>(
     model: Option<&'a dyn Summarizer>,
     cache: &mut ChatCache<'a>,
 ) -> bool {
+    use crate::coach::session::SessionCoachStage::*;
+
+    let mut current_stage = ReviewingRequest;
+    (job.progress)(current_stage);
+    let mut progress = |stage| {
+        if stage > current_stage {
+            current_stage = stage;
+            (job.progress)(stage);
+        }
+    };
     let result = crate::diag::panic::catch_unwind(|| {
         let model = model.ok_or(COACH_LOAD)?;
-        job.prompt.run(model, cache, &job.cancel)
+        job.prompt.run(model, cache, &job.cancel, &mut progress)
     });
     let healthy = result.is_ok();
     if !matches!(result, Ok(Ok(_))) && !matches!(result, Ok(Err(COACH_LONG))) {

@@ -314,6 +314,7 @@ impl CoachContext for LlamaCoachContext<'_> {
         grammar: Option<&str>,
         temperature: Option<f32>,
         cancel: &AtomicBool,
+        on_generation_start: &mut dyn FnMut(),
     ) -> Result<String> {
         let prompt = self.model.format(&request.prompt)?;
         let Some(suffix) = prompt
@@ -321,6 +322,7 @@ impl CoachContext for LlamaCoachContext<'_> {
             .filter(|suffix| !suffix.is_empty())
         else {
             // The tokenizer can merge across a text boundary.
+            let mut started = false;
             return self
                 .model
                 .generate_batch(
@@ -328,7 +330,12 @@ impl CoachContext for LlamaCoachContext<'_> {
                     grammar,
                     temperature,
                     cancel,
-                    &mut |_| {},
+                    &mut |event| {
+                        if matches!(event, super::GenEvent::Token { .. }) && !started {
+                            started = true;
+                            on_generation_start();
+                        }
+                    },
                 )
                 .map(|mut outputs| outputs.remove(0));
         };
@@ -357,6 +364,7 @@ impl CoachContext for LlamaCoachContext<'_> {
         let mut seq =
             self.model
                 .sequence(prompt.len(), 0, request.max_tokens, grammar, temperature)?;
+        on_generation_start();
         self.model.sample(
             &mut self.ctx,
             &mut batch,

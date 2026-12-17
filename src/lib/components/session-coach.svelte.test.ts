@@ -21,7 +21,7 @@ const ready = { reason: null, message: null, sessionMessage: null, retry: null }
 function setup(beforeAccept?: () => Promise<boolean>) {
   const target = document.createElement('div');
   const state = $state<{ session: Session; availability: CoachAvailability }>({ session: saved, availability: ready });
-  const app = mount(SessionCoach, { target, props: { beforeAccept, get session() { return state.session; }, get availability() { return state.availability; } } });
+  const app = mount(SessionCoach, { target, props: { beforeAccept, onUpdate: (session: Session) => { state.session = session; }, get session() { return state.session; }, get availability() { return state.availability; } } });
   const button = (label: string, scope: ParentNode = target) => [...scope.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label)!;
   const send = (request: string) => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
@@ -61,8 +61,9 @@ it('explains a failed draft save in chat and lets the person retry the same prop
     expect(api.sessionCoachAccept).toHaveBeenCalledExactlyOnceWith('one', 'a');
     const proposal = chat?.querySelector('[aria-label="Earlier proposal"]');
     expect(proposal?.querySelector('.comparison')?.textContent).toContain('Proposed note');
-    expect(ui.button('Use This').disabled).toBe(true);
-    expect(ui.button('Keep the Old One').disabled).toBe(true);
+    expect(ui.button('Use This')).toBeUndefined();
+    expect(ui.button('Keep the Old One')).toBeUndefined();
+    expect(proposal?.querySelector('[aria-label="Selected — matches current session note"]')?.textContent).toContain('Current note');
   } finally {
     await unmount(ui.app);
   }
@@ -82,6 +83,8 @@ it('keeps the saved note, keeps the old note and shows the next proposal', async
   expect(ui.target.textContent).toContain('First note');
   ui.button('Keep the Old One').click();
   await vi.waitFor(() => expect([...ui.target.querySelectorAll('[role="log"] .person')].at(-1)?.textContent?.trim()).toBe('Keep the Old One'));
+  expect(ui.button('Use This')).toBeUndefined();
+  expect(ui.button('Keep the Old One')).toBeUndefined();
   expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Kept your note as it was.');
   ui.send('Use bullet points');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
@@ -90,7 +93,7 @@ it('keeps the saved note, keeps the old note and shows the next proposal', async
   expect(ui.target.textContent).toContain('Second note');
   expect(ui.target.textContent).toContain('First note');
   expect([...ui.target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
-    button.textContent?.trim() === 'Use This').map((button) => button.disabled)).toEqual([true, false]);
+    button.textContent?.trim() === 'Use This').map((button) => button.disabled)).toEqual([false]);
   expect(ui.state.session.summary).toBe('Saved note');
   unmount(ui.app);
   const fresh = setup();
@@ -114,7 +117,7 @@ it('disables candidate actions during follow-up and ignores a stopped late resul
   flushSync();
   ui.send('Add bullets');
   await vi.waitFor(() => expect(callbacks).toHaveLength(2));
-  expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Thinking…');
+  expect(ui.target.querySelector('[role="status"]')?.textContent).toContain('Reviewing your request');
   expect(ui.button('Use This').disabled).toBe(true);
   ui.button('Stop').click();
   flushSync();
@@ -181,7 +184,7 @@ it('shows stale acceptance and the shared availability reason', async () => {
   ui.button('Use This').click();
   await vi.waitFor(() => expect(ui.target.textContent).toContain('note changed'));
   expect(ui.target.querySelector('[aria-label="Candidate note"]')).toBeNull();
-  expect(ui.button('Use This').disabled).toBe(true);
+  expect(ui.button('Use This')).toBeUndefined();
   ui.state.availability = { reason: 'loadFailed', message: 'Failed', sessionMessage: 'Summaries could not load', retry: 'tryAgain' };
   flushSync();
   const input = ui.target.querySelector<HTMLInputElement>('input[aria-label="Ask Coach to change the note"]')!;
@@ -206,7 +209,7 @@ it('stops a job whose start response arrives after Stop', async () => {
   unmount(ui.app);
 });
 
-it('keeps candidate actions disabled while acceptance is pending', async () => {
+it('hides candidate actions while acceptance is pending', async () => {
   let result!: (value: unknown) => void;
   let finish!: (value: Session) => void;
   api.sessionCoachStart.mockImplementation(async (_id, _request, onResult) => {
@@ -221,8 +224,8 @@ it('keeps candidate actions disabled while acceptance is pending', async () => {
   flushSync();
   ui.button('Use This').click();
   flushSync();
-  expect(ui.button('Use This').disabled).toBe(true);
-  expect(ui.button('Keep the Old One').disabled).toBe(true);
+  expect(ui.button('Use This')).toBeUndefined();
+  expect(ui.button('Keep the Old One')).toBeUndefined();
   finish({ ...saved, summary: 'New note' });
   await vi.waitFor(() => expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Updated this session note.'));
   unmount(ui.app);
@@ -296,7 +299,8 @@ it('restores read-only history and starts a fresh conversation after closing it'
     messages: [
       { side: 'person', text: 'Did the client sleep?', proposal: null },
       { side: 'coach', text: 'They slept for six hours.', proposal: null },
-      { side: 'coach', text: 'Suggested change', proposal: { id: 'old', note: 'Old revision', base: 'Saved note', section: 'the note', accepted: false } },
+      { side: 'coach', text: 'Previously accepted', proposal: { id: 'older', note: 'Saved note', base: 'First note', section: 'the note', accepted: true } },
+      { side: 'coach', text: 'Suggested change', proposal: { id: 'old', note: 'Saved note', base: 'Earlier note', section: 'the note', accepted: true } },
     ],
   };
   api.sessionCoachChat.mockResolvedValueOnce(historical);
@@ -316,9 +320,16 @@ it('restores read-only history and starts a fresh conversation after closing it'
     flushSync();
     expect(input.disabled).toBe(true);
     expect(ui.button('Clear chat')).toBeUndefined();
-    expect(ui.button('Use This').disabled).toBe(true);
-    expect(ui.button('Keep the Old One').disabled).toBe(true);
-    expect(ui.target.querySelector('[aria-label="Earlier proposal"] .comparison')?.textContent).toContain('Old revision');
+    expect(ui.button('Use This')).toBeUndefined();
+    expect(ui.button('Keep the Old One')).toBeUndefined();
+    const proposals = ui.target.querySelectorAll('[aria-label="Earlier proposal"] .proposal');
+    expect(proposals[0].classList.contains('current')).toBe(false);
+    expect(proposals[1].classList.contains('current')).toBe(true);
+    expect(proposals[1].querySelector('.comparison')?.textContent).toContain('Saved note');
+    expect(ui.target.querySelector('[aria-label="Selected — matches current session note"]')).toBeTruthy();
+    ui.state.session = { ...saved, summary: 'Manually changed note' };
+    flushSync();
+    expect(ui.target.querySelector('[aria-label="Selected — matches current session note"]')).toBeNull();
     expect(ui.target.textContent).toContain('They slept for six hours.');
     ui.button('Close chat history').click();
     flushSync();
@@ -359,6 +370,44 @@ it('shows the full note in Changes and highlights only the edited text', async (
   }
 });
 
+it.each([false, true])('shows coach progress and removes it immediately on stop (reduced motion: %s)', async (reduced) => {
+  api.sessionCoachStart.mockResolvedValue({ jobId: 'job', unlisten: vi.fn() });
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  const ui = setup();
+  const progress = () => ui.target.querySelector('.live-status');
+  const active = () => progress()?.querySelector('[aria-current="step"]')?.textContent?.trim();
+  try {
+    ui.send('Shorten Plan');
+    await vi.waitFor(() => expect(api.sessionCoachStart).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
+    const [, , , onStopped, , , onProgress] = api.sessionCoachStart.mock.lastCall!;
+    expect(progress()?.querySelector('.speaker')?.textContent?.trim()).toBe('Coach');
+    expect(active()).toBe('Reviewing your request');
+    onProgress('applying_changes');
+    flushSync();
+    if (!reduced) {
+      expect(active()).toBe('Reviewing your request');
+      vi.advanceTimersByTime(240);
+      flushSync();
+      expect(active()).toBe('Checking the transcript');
+      vi.advanceTimersByTime(240);
+      flushSync();
+    }
+    expect(active()).toBe('Applying your changes');
+    onProgress('checking_transcript');
+    flushSync();
+    expect(active()).toBe('Applying your changes');
+    onStopped({ jobId: 'job', sessionId: 'one' });
+    flushSync();
+    expect(progress()).toBeNull();
+    expect(ui.target.querySelector('[role="log"]')?.textContent).toContain('Stopped. Your note is unchanged.');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await unmount(ui.app);
+  }
+});
+
 it('anchors decisions to the preview, scrolls after three requests, and clears the thread', async () => {
   const callbacks: ((result: unknown) => void)[] = [];
   api.sessionCoachStart.mockImplementation(async (_id, _request, result) => {
@@ -373,12 +422,17 @@ it('anchors decisions to the preview, scrolls after three requests, and clears t
     for (const [index, request] of ['Shorten Plan', 'Why?', 'What else?'].entries()) {
       ui.send(request);
       await vi.waitFor(() => expect(callbacks).toHaveLength(index + 1));
-      expect(ui.target.querySelector('[role="status"]')?.textContent).toContain('Thinking…');
+      const status = ui.target.querySelector('.live-status');
+      expect(status?.textContent).toContain('Reviewing your request');
+      expect(status?.textContent).toContain('Checking the transcript');
+      expect(status?.textContent).toContain('Applying your changes');
+      expect(status?.closest('.message')).toBeNull();
       expect(ui.button('Clear chat').disabled).toBe(true);
       callbacks[index]({ jobId: 'job', sessionId: 'one', outcome: index === 0
         ? { kind: 'candidate', candidateId: 'a', note: 'A new note' }
         : { kind: 'reply', message: 'A later reply.' } });
       flushSync();
+      expect(ui.target.querySelector('.live-status')).toBeNull();
       if (index < 2) expect(top()).toBeUndefined();
     }
     const preview = ui.target.querySelector('[aria-label="Candidate note"]')!;

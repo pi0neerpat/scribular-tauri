@@ -11,8 +11,8 @@ expect "This is an example."
 click "Ask Coach to change the note" in "Session Coach" timeout 90s
 paste-verified "Add a diagnosis of GAD." in "Session Coach" timeout 90s
 click "Send" in "Session Coach" timeout 90s
-expect-within "Thinking…" in "Coach conversation" timeout 10s
-expect-not-within "Thinking…" in "Coach conversation" timeout 180s
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 180s
 expect-within "Coach" in "Coach conversation"
 expect-not-within "Try again." in "Coach conversation"
 expect-not-within "couldn’t find a change" in "Coach conversation"

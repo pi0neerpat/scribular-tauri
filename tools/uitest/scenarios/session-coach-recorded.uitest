@@ -46,8 +46,8 @@ screenshot "recorded-materials"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Why did you include those?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect-within "Thinking…" in "Coach conversation" timeout 10s
-expect-not-within "Thinking…" in "Coach conversation" timeout 400s
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
 expect "Scroll to top of session"
 expect-not "Earlier proposal"
 expect-not-within "Try again." in "Coach conversation"
@@ -55,6 +55,8 @@ dump-fictional-text in "Coach conversation"
 screenshot "recorded-followup"
 click "Use This" in "Candidate note"
 expect "Updated this session note."
+expect-not-within "Use This" in "Earlier proposal"
+expect-within "Current note" in "Earlier proposal"
 wait 500ms
 click "Scroll to top of session"
 wait 1s

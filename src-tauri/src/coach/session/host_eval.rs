@@ -28,7 +28,7 @@ pub fn chain(
         let start = std::time::Instant::now();
         let prompt = build_prompt(&session, id.into(), &chat, pending, request).unwrap();
         let result = prompt
-            .run(model, &mut cache, &AtomicBool::new(false))
+            .run(model, &mut cache, &AtomicBool::new(false), &mut |_| {})
             .and_then(|raw| {
                 finished_output(&raw, &session.summary, pending)
                     .map(|output| match output {

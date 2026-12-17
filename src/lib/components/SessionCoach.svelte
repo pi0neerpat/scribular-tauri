@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import {
     retrySummaryModel, sessionCoachAccept, sessionCoachChat, sessionCoachClear, sessionCoachClose, sessionCoachKeep,
     sessionCoachPrefill, sessionCoachStart, sessionCoachStop, sessionCoachStyleDiscard,
@@ -9,7 +9,8 @@
   import type { SessionCoachChat } from '../types/SessionCoachChat';
   import type { SessionCoachMessage } from '../types/SessionCoachMessage';
   import type { SessionCoachProposal } from '../types/SessionCoachProposal';
-  import { Button, ChatBubble, ChatComposer, DiffView, IconButton, ReplyChips, SegmentedControl } from '../ui';
+  import type { SessionCoachStage } from '../types/SessionCoachStage';
+  import { Button, ChatBubble, ChatComposer, DiffView, IconButton, ReplyChips, SegmentedControl, Sparkles } from '../ui';
 
   let { session, availability, onUpdate, onClear, beforeAccept, beforeSend, styleOffer, styleOfferPrompt, children, visible = true }: {
     session: Session;
@@ -39,6 +40,27 @@
   let pending = $state(false);
   let stopping = $state(false);
   let accepting = $state(false);
+  let backendStage = $state(0);
+  let displayStage = $state(0);
+  let stageTimer: ReturnType<typeof setTimeout> | undefined;
+  const stageLabels = ['Reviewing your request', 'Checking the transcript', 'Applying your changes'];
+  const stageIndices: Record<SessionCoachStage, number> = { reviewing_request: 0, checking_transcript: 1, applying_changes: 2 };
+  const currentProposalId = $derived((restoring ? history : messages)
+    .filter(({ proposal }) => proposal?.accepted === true && proposal.note.trim() === savedSummary.trim())
+    .at(-1)?.proposal?.id);
+
+  function clearStageTimer() {
+    clearTimeout(stageTimer);
+    stageTimer = undefined;
+  }
+
+  function advanceDisplayStage() {
+    if (!pending || displayStage >= backendStage) { clearStageTimer(); return; }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { displayStage = backendStage; return; }
+    if (!stageTimer) stageTimer = setTimeout(() => { stageTimer = undefined; displayStage++; advanceDisplayStage(); }, 240);
+  }
+
+  onDestroy(clearStageTimer);
   let chatEnd = $state<HTMLDivElement>();
   const userMessageCount = $derived(messages.filter(({ side, text }) =>
     side === 'person' && text !== 'Use This' && text !== 'Keep the Old One').length);
@@ -184,6 +206,8 @@
     const current = ++sequence;
     let requestStart: typeof starting = null;
     pending = true;
+    backendStage = displayStage = 0;
+    clearStageTimer();
     input = '';
     try {
       if (chatLoading) await chatLoading;
@@ -196,6 +220,7 @@
       messages.push({ side: 'person', text: request, proposal: null });
       requestStart = sessionCoachStart(session.id, request, (result) => {
         if (current !== sequence || result.sessionId !== session.id || (job && job !== result.jobId)) return;
+        clearStageTimer();
         pending = false;
         touchChat();
         history = [];
@@ -214,16 +239,21 @@
         } else reply(result.outcome.message);
       }, (stopped) => {
         if (current !== sequence || stopped.sessionId !== session.id || (job && job !== stopped.jobId)) return;
+        clearStageTimer();
         pending = false; job = null; history = []; touchChat(); stoppedReply();
         unlisten?.(); unlisten = null;
-      }, candidate?.id ?? null, panelId);
+      }, candidate?.id ?? null, panelId, (stage: SessionCoachStage) => {
+        if (current !== sequence || !pending) return;
+        backendStage = Math.max(backendStage, stageIndices[stage]);
+        advanceDisplayStage();
+      });
       starting = requestStart;
       const started = await requestStart;
       if (current === sequence) { history = []; touchChat(); }
       if (current === sequence && pending) { job = started.jobId; unlisten = started.unlisten; }
       else started.unlisten();
     } catch (error) {
-      if (current === sequence) { pending = false; job = null; reply(String(error)); input = request; }
+      if (current === sequence) { clearStageTimer(); pending = false; job = null; reply(String(error)); input = request; }
     } finally {
       if (starting === requestStart) starting = null;
     }
@@ -239,6 +269,7 @@
     const start = starting;
     sequence++;
     stopping = true;
+    clearStageTimer();
     pending = false;
     job = null;
     unlisten?.(); unlisten = null;
@@ -335,14 +366,20 @@
     {@const active = message.proposal.id === activeId}
     <section class="candidate" aria-label={active ? 'Candidate note' : 'Earlier proposal'}>
       {@render comparison(message.proposal)}
-      {@render proposalActions(!active || pending || stopping || accepting)}
+      {#if active && !restoring && !accepting}{@render proposalActions(pending || stopping)}{/if}
     </section>
   {/if}
 {/snippet}
 
 {#snippet comparison(proposal: Pick<SessionCoachProposal, 'id' | 'note' | 'base'>)}
   {@const tab = proposalViews[proposal.id] ?? 'Changes'}
-  <div class="proposal">
+  <div class="proposal" class:current={currentProposalId === proposal.id}>
+    {#if currentProposalId === proposal.id}
+      <div class="current-note" role="status" aria-label="Selected — matches current session note">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" /><path d="m4.5 8 2.2 2.2 4.8-5" /></svg>
+        <span>Current note</span>
+      </div>
+    {/if}
     <SegmentedControl label="Compare notes" options={tabs}
       bind:value={() => tab, (value) => selectView(proposal.id, value)} fullWidth />
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The full note scrolls independently.) -->
@@ -368,7 +405,22 @@
         {@render turn(message, restoring ? undefined : candidate?.id)}
       {/each}
       {#if pending}
-        <ChatBubble><span role="status" class="thinking">Thinking…</span></ChatBubble>
+        <div class="live-status" role="status" aria-live="polite" aria-label="Coach progress">
+          <div class="speaker"><Sparkles size={12} /> Coach</div>
+          <ol class="status-steps">
+            {#each stageLabels as label, index}
+              <li aria-current={index === displayStage ? 'step' : undefined} class:complete={index < displayStage}
+                class:active={index === displayStage} class:upcoming={index > displayStage}>
+                <span class="step-indicator">
+                  {#if index < displayStage}
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg>
+                  {/if}
+                </span>
+                <span>{label}</span>
+              </li>
+            {/each}
+          </ol>
+        </div>
       {/if}
     </div>
     {#if !restoring}{@render styleOffer?.()}{/if}
@@ -409,11 +461,31 @@
   .coach-slot :global(form) { flex: 1; min-width: 0; }
   .coach-slot > :global(button) { flex: none; }
   .conversation, .messages, .candidate { display: flex; flex-direction: column; gap: 5px; }
-  .thinking::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-inline-end: 6px; vertical-align: middle; }
+  .live-status { width: fit-content; padding: 4px 7px; }
+  .speaker { display: flex; align-items: center; gap: 4px; margin: 0 0 5px; font-size: var(--font-size-caption); color: var(--theme-secondary-text); }
+  .speaker :global(svg) { color: var(--theme-accent); }
+  .status-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .status-steps li { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-caption); }
+  .step-indicator { width: 14px; height: 14px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1.5px solid var(--theme-separator); border-radius: 50%; }
+  .step-indicator svg { width: 11px; height: 11px; fill: none; stroke: var(--theme-on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .complete .step-indicator { background: var(--theme-switch-on); border-color: var(--theme-switch-on); }
+  .complete { color: var(--theme-secondary-text); }
+  .active { color: var(--theme-text); }
+  .active .step-indicator { border-block-start-color: var(--theme-accent); border-inline-end-color: var(--theme-accent); }
+  .upcoming { color: var(--theme-secondary-text); }
+  .current-note { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; color: var(--theme-text); font-size: var(--font-size-caption); }
+  .current-note svg { width: 15px; height: 15px; fill: var(--theme-switch-on); stroke: var(--theme-on-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .current-note circle { stroke: none; }
+  .proposal.current { border-color: color-mix(in srgb, var(--theme-switch-on) 48%, var(--theme-separator)); }
   @media (prefers-reduced-motion: no-preference) {
-    .thinking::before { animation: pulse 1.5s ease-in-out infinite alternate; }
+    .live-status { animation: unfurl 180ms ease-out both; }
+    .active .step-indicator { animation: spin 1s linear infinite; }
   }
-  @keyframes pulse { from { opacity: .25; } to { opacity: .9; } }
+  @media (prefers-reduced-motion: reduce) {
+    .live-status { transition: none; }
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes unfurl { from { opacity: 0; clip-path: inset(0 0 100%); } to { opacity: 1; clip-path: inset(0); } }
   /* The design's 16px gap between the last reply buttons and the composer line, scrolled to the end, is this 4px
      plus the 12px bottom padding of the scroll area (SummaryPanel's .session-scroll); .chat-end cancels its flex gap. */
   .conversation:has(:global(.message)) { border-block-start: 1px solid var(--theme-separator); padding-block: 8px 4px; }

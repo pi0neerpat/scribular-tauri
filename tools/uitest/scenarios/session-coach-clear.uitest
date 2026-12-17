@@ -20,16 +20,16 @@ expect-not-within "Client reported working overtime and feeling unable to keep u
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What did their boss keep giving them?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect-within "Thinking…" in "Coach conversation" timeout 10s
-screenshot "sample-thinking"
-expect-not-within "Thinking…" in "Coach conversation" timeout 400s
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+screenshot "sample-coach-progress"
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
 expect-not "Earlier proposal"
 expect-within "projects" in "Coach conversation"
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Can you tell me more about why they were reluctant to push back?" in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect-within "Thinking…" in "Coach conversation" timeout 10s
-expect-not-within "Thinking…" in "Coach conversation" timeout 400s
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
 expect-not "Earlier proposal"
 expect-not-within "Try again." in "Coach conversation"
 expect-not-within "That would leave the note" in "Coach conversation"

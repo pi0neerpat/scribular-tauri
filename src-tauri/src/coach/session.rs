@@ -19,6 +19,25 @@ use crate::{
 
 pub const RESULT_EVENT: &str = "session-coach://result";
 pub const STOPPED_EVENT: &str = "session-coach://stopped";
+pub const PROGRESS_EVENT: &str = "session-coach://progress";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SessionCoachStage {
+    ReviewingRequest,
+    CheckingTranscript,
+    ApplyingChanges,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SessionCoachProgress {
+    pub job_id: String,
+    pub session_id: String,
+    pub stage: SessionCoachStage,
+}
 pub(crate) const FAILED: &str = "I couldn't finish that right now. Try again.";
 pub(crate) const NO_CHANGE_FALLBACK: &str =
     "I couldn’t produce a revised note. What would you like me to change?";
@@ -1076,6 +1095,20 @@ pub fn session_coach_start<R: Runtime>(
             let candidate_id = commands::opaque_id()?;
             let prompt = build_prompt(&session, panel_id, &chat, prior_note.as_deref(), &request)?;
             let cancel = Arc::new(AtomicBool::new(false));
+            let app_for_progress = app.clone();
+            let job_for_progress = job_id.clone();
+            let session_for_progress = session_id.clone();
+            let progress = move |stage| {
+                let _ = app_for_progress.emit_to(
+                    "main",
+                    PROGRESS_EVENT,
+                    SessionCoachProgress {
+                        job_id: job_for_progress.clone(),
+                        session_id: session_for_progress.clone(),
+                        stage,
+                    },
+                );
+            };
             let app_for_result = app.clone();
             let job_for_result = job_id.clone();
             let session_for_result = session_id.clone();
@@ -1178,6 +1211,7 @@ pub fn session_coach_start<R: Runtime>(
                 SessionCoachJob {
                     prompt,
                     cancel: Arc::clone(&cancel),
+                    progress: Box::new(progress),
                     complete: Box::new(completion),
                 },
                 || chat.save(&store, &session_id),

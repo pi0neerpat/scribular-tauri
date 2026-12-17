@@ -21,6 +21,8 @@ dump-fictional-text in "Candidate note"
 click "Use This" in "Candidate note"
 expect "Updated this session note."
 expect-not "Candidate note"
+expect-not-within "Use This" in "Earlier proposal"
+expect-within "Current note" in "Coach conversation"
 
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Add another direct quote from the client, this time about worrying about their job, to Assessment. Keep the overtime quote in Data." in "Session Coach" timeout 90s
@@ -33,6 +35,7 @@ expect-not-within "Earlier chat turns" in "Candidate note"
 dump-fictional-text in "Candidate note"
 click "Use This" in "Candidate note"
 expect-not "Candidate note"
+expect-within "Current note" in "Coach conversation"
 
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "Make the plan a little more concise while keeping the workload and boundary-setting goals." in "Session Coach" timeout 90s
@@ -47,11 +50,13 @@ expect-within "worried about my job if I push back" in "Candidate note"
 dump-fictional-text in "Candidate note"
 click "Use This" in "Candidate note"
 expect-not "Candidate note"
+expect-within "Current note" in "Coach conversation"
 
 click "Ask Coach to change the note" in "Session Coach"
 paste-verified "What did the client say about how their boss distributes work? Quote their exact words." in "Session Coach" timeout 90s
 click "Send" in "Session Coach"
-expect-not "Thinking…" timeout 400s
+expect-within "Reviewing your request" in "Coach conversation" timeout 10s
+expect-not-within "Reviewing your request" in "Coach conversation" timeout 400s
 expect-within "boss keeps giving me more projects" in "Coach conversation"
 expect-not "Candidate note"
 dump-fictional-text in "Coach conversation"

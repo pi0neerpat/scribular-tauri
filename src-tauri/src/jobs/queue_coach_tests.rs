@@ -114,8 +114,11 @@ impl Summarizer for Scripted {
         &self,
         requests: &[Generation],
         cancel: &AtomicBool,
-        _: &mut dyn FnMut(GenEvent<'_>),
+        on_event: &mut dyn FnMut(GenEvent<'_>),
     ) -> crate::llm::Result<Vec<String>> {
+        if requests[0].prompt.contains("Current request:") {
+            on_event(GenEvent::Token { seq: 0, text: "." });
+        }
         self.calls
             .lock()
             .unwrap()
@@ -391,6 +394,7 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
             .enqueue_session_coach(SessionCoachJob {
                 prompt,
                 cancel: Arc::default(),
+                progress: Box::new(|_| {}),
                 complete: Box::new(move |result| done.send(result).unwrap()),
             })
             .unwrap();
@@ -400,6 +404,41 @@ fn coach_retries_an_unparseable_completion_exactly_once() {
         assert!(calls[1][0].contains(
             "Current request: Speak in reply mode.\nRevision needed: Use the exact output format."
         ));
+    }
+}
+
+#[test]
+fn coach_progress_advances_once_across_a_retry() {
+    use crate::coach::session::SessionCoachStage::*;
+
+    for retry in [false, true] {
+        let (_db, store) = TestStore::new();
+        let (model, _, _) = engine(true);
+        model.first.lock().unwrap().take();
+        let queue = JobQueue::new(store, Arc::new(Loader(model)), Arc::new(Silent));
+        let (progress, stages) = mpsc::channel();
+        let (done, result) = mpsc::channel();
+        let mut prompt = SessionCoachPrompt::from("Current request: Edit.");
+        prompt.validate = Box::new(move |_, final_attempt| {
+            (!retry || final_attempt).then_some(()).ok_or("Retry once.")
+        });
+        queue
+            .enqueue_session_coach(SessionCoachJob {
+                prompt,
+                cancel: Arc::default(),
+                progress: Box::new(move |stage| progress.send(stage).unwrap()),
+                complete: Box::new(move |result| done.send(result).unwrap()),
+            })
+            .unwrap();
+
+        assert_eq!(
+            result.recv_timeout(WAIT).unwrap(),
+            Ok("Real summary.".into())
+        );
+        assert_eq!(
+            stages.try_iter().collect::<Vec<_>>(),
+            [ReviewingRequest, CheckingTranscript, ApplyingChanges]
+        );
     }
 }
 
@@ -415,7 +454,9 @@ fn coach_retry_raises_temperature_in_the_cached_context() {
             _: Option<&str>,
             temperature: Option<f32>,
             _: &AtomicBool,
+            on_generation_start: &mut dyn FnMut(),
         ) -> crate::llm::Result<String> {
+            on_generation_start();
             self.0.push((request.prompt.clone(), temperature));
             Ok("Completion.".into())
         }
@@ -434,7 +475,7 @@ fn coach_retry_raises_temperature_in_the_cached_context() {
         context: Some(Box::new(&mut calls)),
     };
     assert_eq!(
-        prompt.run(&*model, &mut cache, &AtomicBool::new(false)),
+        prompt.run(&*model, &mut cache, &AtomicBool::new(false), &mut |_| {}),
         Ok("Completion.".into())
     );
     drop(cache);
@@ -470,6 +511,7 @@ fn session_coach_completion_reports_model_load_failure() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();
@@ -664,6 +706,7 @@ fn session_coach_job_leaves_saved_session_unchanged() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: format!("Shorten this: {sentinel}").as_str().into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -706,6 +749,7 @@ fn session_coach_completion_signals_availability() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -728,6 +772,7 @@ fn session_coach_completion_allows_follow_up_but_is_still_cancellable_and_runnin
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |_| {
                 completing.send(()).unwrap();
                 finish.recv_timeout(WAIT).unwrap();
@@ -746,6 +791,7 @@ fn session_coach_completion_allows_follow_up_but_is_still_cancellable_and_runnin
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Keep shortening the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();
@@ -767,6 +813,7 @@ fn cancelled_session_coach_drops_late_result() {
                 .as_str()
                 .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -787,6 +834,7 @@ fn cancelled_session_coach_drops_late_result() {
         .enqueue_session_coach(SessionCoachJob {
             prompt: "Shorten the note".into(),
             cancel: Arc::default(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| next_done.send(result).unwrap()),
         })
         .unwrap();
@@ -835,6 +883,7 @@ fn real_summary_preempts_running_session_coach() {
                 .as_str()
                 .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| {
                 done.send(result).unwrap();
             }),
@@ -939,6 +988,7 @@ fn as18_in_flight_session_coach_cannot_block_mic_start() {
                 .as_str()
                 .into(),
             cancel: cancel.clone(),
+            progress: Box::new(|_| {}),
             complete: Box::new(move |result| done.send(result).unwrap()),
         })
         .unwrap();

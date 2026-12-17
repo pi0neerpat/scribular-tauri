@@ -126,6 +126,7 @@ pub trait CoachContext {
         grammar: Option<&str>,
         temperature: Option<f32>,
         cancel: &AtomicBool,
+        on_generation_start: &mut dyn FnMut(),
     ) -> Result<String>;
 }
 

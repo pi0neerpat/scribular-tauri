@@ -247,14 +247,21 @@ impl CoachContext for RemoteCoachContext<'_> {
         grammar: Option<&str>,
         temperature: Option<f32>,
         cancel: &AtomicBool,
+        on_generation_start: &mut dyn FnMut(),
     ) -> Result<String> {
+        let mut started = false;
         self.0
             .generate_batch(
                 std::slice::from_ref(request),
                 grammar,
                 temperature,
                 cancel,
-                &mut |_| {},
+                &mut |event| {
+                    if matches!(event, GenEvent::Token { .. }) && !started {
+                        started = true;
+                        on_generation_start();
+                    }
+                },
             )
             .map(|mut outputs| outputs.remove(0))
     }
@@ -607,12 +614,20 @@ mod tests {
         );
         let mut context = model.coach_context(&prefix, 100, &cancel).unwrap().unwrap();
         let grammar = r#"root ::= "ok""#;
+        let mut generation_started = false;
         assert_eq!(
             context
-                .generate(&request(&prompt), Some(grammar), Some(0.55), &cancel)
+                .generate(
+                    &request(&prompt),
+                    Some(grammar),
+                    Some(0.55),
+                    &cancel,
+                    &mut || generation_started = true,
+                )
                 .unwrap(),
             "ok"
         );
+        assert!(generation_started);
         let body: serde_json::Value = serde_json::from_str(&bodies.lock().unwrap()[0]).unwrap();
         assert_eq!(body["grammar"], grammar);
         assert_eq!(body["cache_prompt"], true);
