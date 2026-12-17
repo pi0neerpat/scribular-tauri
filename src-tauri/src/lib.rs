@@ -200,7 +200,7 @@ pub fn run() {
             commands::copy_text,
             commands::list_prompts,
             commands::get_prompt_list,
-            commands::create_prompt,
+            commands::dismiss_note_style_intro,
             commands::duplicate_prompt,
             commands::update_prompt,
             commands::delete_prompt,

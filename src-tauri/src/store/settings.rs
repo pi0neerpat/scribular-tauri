@@ -18,6 +18,7 @@ pub const NOTIFY_SUMMARY_COMPLETE: &str = "notify_summary_complete";
 pub const SHOW_BACKGROUND_ANIMATION: &str = "show_background_animation";
 pub const CHECK_FOR_UPDATES_AUTOMATICALLY: &str = "check_for_updates_automatically";
 pub const ONBOARDING_COMPLETED: &str = "onboarding_completed";
+pub(super) const NOTE_STYLE_INTRO_COMPLETED: &str = "note_style_intro_completed";
 pub(super) const FIRST_NOTE_TIP_DISMISSED: &str = "first_note_tip_dismissed";
 pub const APP_AUDIO_EXPLAINER_SHOWN: &str = "app_audio_explainer_shown";
 pub const SAMPLES_SEEDED: &str = "samples_seeded";

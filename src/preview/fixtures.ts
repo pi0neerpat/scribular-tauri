@@ -143,6 +143,7 @@ export function buildPrompts(): PromptList {
   return {
     activeId: 'brief-dap',
     createdId: null,
+    noteStyleIntroCompleted: true,
     prompts: [
       {
         id: 'narrative',

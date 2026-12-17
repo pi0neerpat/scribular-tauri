@@ -1993,6 +1993,7 @@ mod tests {
                 prompts: vec![],
                 active_id: None,
                 created_id: None,
+                note_style_intro_completed: false,
             })))
             .unwrap()
             .is_some());

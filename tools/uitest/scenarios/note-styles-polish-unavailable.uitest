@@ -1,0 +1,33 @@
+# Supersedes w5a-as2-unavailable.uitest.
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=unsupported"
+expect "Welcome to Scribular"
+key escape
+click "Continue"
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect "Summaries aren’t available on this Mac."
+expect-disabled "+ New Note Style" index 1
+expect-not "Try Again"
+screenshot "coach-15-unsupported"
+quit
+
+launch-with-env "SCRIBULAR_UITEST_SUMMARY=loadFailed"
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect "Summaries couldn’t load."
+expect "Try Again"
+expect-disabled "+ New Note Style" index 1
+screenshot "coach-16-load-failed"
+quit
+
+launch-with-env "SCRIBULAR_UITEST_LICENSE=lapsed"
+expect "Start recording" timeout 120s
+click "Note Styles"
+expect "License ended · Coach unavailable."
+expect "Connect to the internet to re-verify it."
+expect "Enter License…"
+expect "Buy"
+expect-not "New Blank Style"
+expect-disabled "+ New Note Style" index 1
+screenshot "coach-17-lapsed"
+quit

@@ -20,7 +20,7 @@
 
   const labels: Record<string, [string, string]> = {
     'shell-new-recording': ['Recording', 'New Recording'], 'shell-record': ['Recording', 'Start or Stop Recording'],
-    'shell-pause': ['Recording', 'Pause or Resume Recording'], 'shell-example-style': ['Recording', 'New Style from Example Note…'],
+    'shell-pause': ['Recording', 'Pause or Resume Recording'], 'shell-example-style': ['Recording', '+ New Note Style'],
     'shell-copy-note': ['Notes and sessions', 'Copy Note'], 'shell-delete-session': ['Notes and sessions', 'Delete Session'],
     'shell-undo': ['Notes and sessions', 'Undo'], 'shell-redo': ['Notes and sessions', 'Redo'],
     'shell-find': ['Find and view', 'Find'], 'shell-note': ['Find and view', 'Note'],

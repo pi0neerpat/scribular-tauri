@@ -1,5 +1,3 @@
-FICTIONAL SAMPLE NOTE — written for this demo. Not about a real person.
-
 Data:
 The client described ongoing stress about a job interview scheduled for later this month. The client reported sleeping about six hours a night and said they had "rehearsed every bad answer."
 

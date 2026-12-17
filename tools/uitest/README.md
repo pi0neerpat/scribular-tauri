@@ -32,6 +32,7 @@ For current builds, use these scenarios in place of the historical versions:
 - `recording-pr3-as11-variants.uitest` and `recording-pr3-as11-variants-menu.uitest` use the previous session copy. Use the W3 scenarios below for current availability and lapsed-license checks.
 - For the W3 session states, run [the note and rewrite scenario](scenarios/session-w3-note.uitest), [unavailable notes](scenarios/session-w3-unavailable.uitest), [speaker naming](scenarios/session-w3-speakers.uitest), [playback and sample](scenarios/session-w3-audio.uitest), and [themes and lapsed access](scenarios/session-w3-themes.uitest). The W3 audio scenario uses the current tooltip copy and replaces `recording-pr3-as15-playhead.uitest`.
 - For Session Coach, run [the on-device multi-turn chat and history scenario](scenarios/session-coach-w6.uitest), [the diagnosis reply and tone proposal scenario](scenarios/session-coach-open-ended.uitest), and [the unavailable Coach scenario](scenarios/session-coach-w6-unavailable.uitest).
+- For Note Styles, run [default style selection](scenarios/w5a-as11-note-style-default.uitest), [Coach quick flow](scenarios/w5a-note-style-coach.uitest), [Coach comparison and adjustment](scenarios/w5b-note-style-coach.uitest), and [Coach keyboard intake and named save](scenarios/note-styles-polish-coach.uitest).
 
 ## Build and run
 
@@ -63,8 +64,7 @@ swift run --package-path tools/uitest uitest tools/uitest/scenarios/as13-dirty-c
 swift run --package-path tools/uitest uitest tools/uitest/scenarios/keychain-after-rebuild.uitest --app /path/to/Scribular.app
 ```
 
-For the redesigned Note Styles and coach screens, use `w5a-as11-note-style-default.uitest`, `w5a-as13-dirty-close-cancel.uitest`, and `w5a-note-style-coach.uitest`.
-Use `w5a-as2-unavailable.uitest` to check unsupported summaries, model load failure, and lapsed-license access on those screens.
+Use `note-style-invitation.uitest` for the creation actions and persistent Hide. The `note-styles-polish-*.uitest` scenarios cover all four example notes, save and deletion, dirty close, availability, Coach comparison and saving, themes, and recording interruption.
 
 ### Sonora AEC acceptance
 
@@ -134,6 +134,25 @@ Use a recording only for a happy path or an issue that cannot be reproduced reli
 
 The runner uses AVFoundation's `Capture screen 0` device (`0:none`). Check that device with `ffmpeg -f avfoundation -list_devices true -i ""` if screen capture does not start. Keychain typing and the Accessibility labels still need verification in a live desktop session after a rebuild.
 
+### Native visual polish evidence
+
+Run [visual-polish-native-evidence](scenarios/visual-polish-native-evidence.uitest) with a signed debug build at the minimum window width. The scenario uses debug-only title and progress overrides and records fictional app audio. The two fixture passes fill the Transcript viewport, and the separate spoken ending identifies text that scrolling reveals.
+
+```bash
+mkdir -p runs
+jq '{app: {windows: [.app.windows[0] | .width = .minWidth]}}' src-tauri/tauri.conf.json > runs/minimum-window.json
+APPLE_SIGNING_IDENTITY="Scribular Local Dev" npm run tauri -- build --debug --bundles app \
+  --config tools/uitest/tauri-debug-overlay.json --config "$PWD/runs/minimum-window.json"
+say -r 150 -o runs/visual-polish-ending.aiff "Silver kites cross the harbor. Silver kites cross the harbor."
+ffmpeg -y -stream_loop 1 -i tools/uitest/fixtures/keyboard-pr3-synthetic-speech.m4a \
+  -i runs/visual-polish-ending.aiff -filter_complex '[0:a][1:a]concat=n=2:v=0:a=1' \
+  -c:a aac runs/visual-polish-transcript.m4a
+SCRIBULAR_SKIP_LICENSE=1 swift run --package-path tools/uitest uitest tools/uitest/scenarios/visual-polish-native-evidence.uitest \
+  --app "${CARGO_TARGET_DIR:-src-tauri/target}/debug/bundle/macos/Scribular.app"
+```
+
+For a CWF task, run the scenario under `cwf gui-lock --`. Confirm the frame comparison lines report a 670-point window. Pass the `transcript-before-scroll.png` and `transcript-after-scroll.png` paths from the run to `swift tools/uitest/scripts/check-transcript-scroll.swift` to check the visible text in both captures.
+
 ## Script commands
 
 One command per line. Blank lines and `#` comments are ignored; text values use double quotes.
@@ -168,6 +187,9 @@ When several elements have the same label, an unindexed `click` can use the sole
 | `expect-not "text"` | Wait until visible text no longer contains the value. |
 | `expect-read-only-text "Label"` | Require static text under the exact accessible label and fail if a text input has that label. |
 | `expect-in-window-bounds "label" [timeout 5s]` | Wait until the exact accessible element fits entirely inside its window. |
+| `expect-in-window-bounds "Save" button [timeout 5s]` | Check a button's bounds when it shares its label with another element. |
+| `expect-stable-button-frame "label fragment" in "Scope"` | Record the unique matching button's frame relative to the window, then require later steps with the same scope and fragment to match it. Logs the frame and window width in points. |
+| `scroll-down "Label"` | Post a downward scroll-wheel gesture over the unique visible element. |
 | `expect-clipboard-matches "text prefix" timeout 30s` | Assert the clipboard exactly matches the full text of the one accessible static text value starting with the prefix. The timeout is optional. |
 | `inspect-fixture-background` / `hide-fixture-background` | Require one regular owned picture in a fresh test profile and print only its filename. After `quit`, `hide-fixture-background` moves the copy into the run directory so a relaunch can exercise the missing-picture fallback. |
 | `wait-for-app-exit [timeout 15s]` | After `quit`, wait for macOS to remove Scribular from its running-app list before touching fixture files. |
