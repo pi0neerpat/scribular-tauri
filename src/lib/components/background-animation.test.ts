@@ -63,4 +63,28 @@ describe('V1 3D starfield physics', () => {
     expect(field.positions[1]).toBe(MAX_INITIAL_Y);
     expect(field.velocities[0]).toBe(0);
   });
+
+  it('centers horizontal projection on centerX when provided and defaults to canvas midpoint', () => {
+    const field = createStarField(1, () => 0.5);
+    field.positions[0] = 0;
+    field.positions[1] = 100;
+    field.positions[2] = 1;
+
+    const drawnX: number[] = [];
+    const ctx = {
+      clearRect: () => {},
+      fillRect: (x: number, _y: number, w: number) => { drawnX.push(x + w / 2); },
+      beginPath: () => {},
+      arc: (x: number) => { drawnX.push(x); },
+      fill: () => {},
+      fillStyle: '',
+      globalCompositeOperation: 'source-over',
+    } as unknown as CanvasRenderingContext2D;
+
+    field.draw(ctx, 1000, 600, 1);
+    expect(drawnX.at(-1)).toBeCloseTo(500, 5);
+
+    field.draw(ctx, 1000, 600, 1, 615);
+    expect(drawnX.at(-1)).toBeCloseTo(615, 5);
+  });
 });

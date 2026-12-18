@@ -42,7 +42,7 @@ export type StarField = {
   readonly accelerations: Float32Array;
   animationSpeed: number;
   step: (isAnimating: boolean, dt?: number) => void;
-  draw: (ctx: CanvasRenderingContext2D, width: number, height: number, dpr?: number) => void;
+  draw: (ctx: CanvasRenderingContext2D, width: number, height: number, dpr?: number, centerX?: number) => void;
 };
 
 function initializeParticle(
@@ -102,11 +102,11 @@ export function createStarField(count = PARTICLE_COUNT, random = Math.random): S
         }
       }
     },
-    draw(ctx: CanvasRenderingContext2D, width: number, height: number, dpr = 1) {
+    draw(ctx: CanvasRenderingContext2D, width: number, height: number, dpr = 1, centerX?: number) {
       ctx.clearRect(0, 0, width, height);
       if (width <= 0 || height <= 0) return;
 
-      const halfW = width * 0.5;
+      const cx = centerX !== undefined && Number.isFinite(centerX) ? centerX : width * 0.5;
       const halfH = height * 0.5;
       const focal = halfH * FOV_TAN_INV;
       const sizeScale = STAR_SIZE * halfH;
@@ -120,7 +120,7 @@ export function createStarField(count = PARTICLE_COUNT, random = Math.random): S
         const y = positions[i + 1];
         if (y < NEAR_PLANE || y > FAR_PLANE) continue;
         const invY = 1 / y;
-        const sx = halfW + positions[i] * invY * focal;
+        const sx = cx + positions[i] * invY * focal;
         const sy = halfH - (positions[i + 2] - 1) * invY * focal;
         const diameter = Math.min(sizeScale * invY, maxDiameter);
         const radius = diameter * 0.5;

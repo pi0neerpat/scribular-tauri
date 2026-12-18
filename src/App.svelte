@@ -54,6 +54,7 @@
   let recording = $state(false);
   let recordingPaused = $state(false);
   let recordingKnown = $state(false);
+  let contentCenterX = $state<number | undefined>(undefined);
   let quitIntent = $state<'quit' | 'restart' | null>(null);
   let welcomeOpen = $state(false);
   let welcome = $state<{ show: () => void }>();
@@ -416,7 +417,7 @@
   style:--theme-selected-border={$effectiveAppearance.selectedBorder} style:--theme-separator={$effectiveAppearance.separator}
   style:--theme-card={$effectiveAppearance.card} style:--theme-on-accent={$effectiveAppearance.onAccent}
   style:--theme-info={$effectiveAppearance.info}>
-  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} paused={recordingPaused} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
+  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} paused={recordingPaused} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} centerX={contentCenterX} />
   <svelte:element this={typeof gate === 'object' ? 'div' : 'main'} class="frame">
     <div class="titlebar" data-tauri-drag-region></div>
     <div class="frame-content">
@@ -447,10 +448,8 @@
       {#if typeof gate === 'object'}
         <div class="theme-paper"><LockedScreen reason={gate.locked} /></div>
       {:else if gate === 'open'}
-        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} {summaryModelProgress} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged}>
+        <SessionHistory bind:this={history} {view} {navigationLocked} {recording} {summaryModelProgress} recoverable={interrupted > 0} onNavigate={navigate} onSessionsChanged={sessionsChanged} onContentCenterChange={(x) => (contentCenterX = x)}>
           {#snippet toolbar()}
-            <!-- Record has its own toolbar; other views keep a top strip for dragging the window. -->
-            {#if view !== 'record'}<div class="drag-strip" data-tauri-drag-region></div>{/if}
             {@render alerts()}
           {/snippet}
           <!-- Keep the recorder mounted so its progress survives navigation. -->
@@ -509,6 +508,4 @@
     --theme-separator: var(--system-separator);
   }
   .frame-content > .theme-paper { padding: .5rem 1rem; }
-  /* In flow above the scrolling content (which drops its top padding), so it never covers the notes. */
-  .drag-strip { flex: none; height: 1rem; }
 </style>

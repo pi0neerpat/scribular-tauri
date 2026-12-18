@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { createStarField, starsState } from './background-animation';
-  let { motion, recording, paused = false }: { motion: boolean; recording: boolean; paused?: boolean } = $props();
+  let { motion, recording, paused = false, centerX }: { motion: boolean; recording: boolean; paused?: boolean; centerX?: number } = $props();
   let canvas: HTMLCanvasElement;
   let raf = 0;
   let lastTime: number | null = null;
@@ -10,6 +10,7 @@
   let ready = false;
   function update() {
     cancelAnimationFrame(raf);
+    raf = 0;
     lastTime = null;
     // No 2D context means nothing to draw, so never start the frame loop.
     if (!ready) return;
@@ -22,7 +23,7 @@
       };
       raf = requestAnimationFrame(frame);
     } else {
-      renderFrame(false);
+      untrack(() => renderFrame(false));
     }
   }
 
@@ -48,19 +49,26 @@
         const { speed } = starsState('stars', motion, recording, false, false, paused);
         stars.step(speed > 0, dt);
       }
-      stars.draw(ctx, width, height, devicePixelRatio || 1);
+      const dpr = devicePixelRatio || 1;
+      const cx = centerX !== undefined && Number.isFinite(centerX) ? centerX * dpr : undefined;
+      stars.draw(ctx, width, height, dpr, cx);
     };
     ready = true;
     const refresh = () => { resize(); update(); };
     resize(); update();
     addEventListener('resize', resize); document.addEventListener('visibilitychange', refresh); reduced.addEventListener('change', update);
-    return () => { ready = false; cancelAnimationFrame(raf); removeEventListener('resize', resize); document.removeEventListener('visibilitychange', refresh); reduced.removeEventListener('change', update); };
+    return () => { ready = false; cancelAnimationFrame(raf); raf = 0; removeEventListener('resize', resize); document.removeEventListener('visibilitychange', refresh); reduced.removeEventListener('change', update); };
   });
 
   $effect(() => {
     void motion;
     if (canvas) update();
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); raf = 0; };
+  });
+
+  $effect(() => {
+    void centerX;
+    if (ready && !raf) untrack(() => renderFrame(false));
   });
 </script>
 

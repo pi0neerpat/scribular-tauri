@@ -67,6 +67,7 @@ it('focuses the single Note Styles page heading on request', () => {
   const headings = target.querySelectorAll('h1');
   expect(headings).toHaveLength(1);
   expect(headings[0].textContent).toBe('Note Styles');
+  expect(headings[0].closest('header[role="toolbar"]')).not.toBeNull();
   app.focusHeading();
   expect(document.activeElement).toBe(headings[0]);
 });

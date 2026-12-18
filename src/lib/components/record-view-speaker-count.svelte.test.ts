@@ -737,6 +737,27 @@ describe('recording speaker-count prompt', () => {
       expect(target.querySelector('.record-controls')).toBe(controls);
       expect([...controls.children]).toEqual(controlChildren);
       expect([...recordingPanel.children]).toEqual(recordingChildren);
+      const stage = target.querySelector('.record-stage')!;
+      expect([...stage.children].map((el) => el.className.split(' ')[0])).toEqual(['record-top', 'record-controls', 'record-notices']);
+    } finally {
+      unmount(app);
+      target.remove();
+    }
+  });
+
+  it('omits title text from the recording toolbar in both idle and recording states', async () => {
+    const { target, app } = await renderRecordView({ coachInterrupted: true });
+    try {
+      const toolbar = target.querySelector('header[role="toolbar"]')!;
+      expect(toolbar.querySelector('h1, h2')).toBeNull();
+      expect(toolbar.textContent?.trim()).toBe('');
+
+      await clickButton(target, 'Start recording');
+      await vi.waitFor(() => expect(target.querySelector('.record-stage')).not.toBeNull());
+      expect(toolbar.querySelector('h1, h2')).toBeNull();
+      expect(toolbar.textContent?.trim()).toBe('');
+      expect(target.querySelector('.record-stage .record-top .coach-notice')).not.toBeNull();
+      expect(target.querySelector('.record-toolbar .coach-notice')).toBeNull();
     } finally {
       unmount(app);
       target.remove();

@@ -17,7 +17,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import StyleVisibility from './StyleVisibility.svelte';
   import LicenseGate from './LicenseGate.svelte';
-  import { Badge, Button, Callout, Card, Doc, LicenseCard, SectionHeader } from '../ui';
+  import { Badge, Button, Callout, Card, Doc, LicenseCard, Toolbar } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
   import { accessState, allows, deniedReason, PRICING_URL } from '../license';
   import { getCoachContext } from '../coach-context';
@@ -243,12 +243,14 @@
 {/snippet}
 
 <section class="styles-page theme-paper">
-  <div inert={!!(pending || deleting || detachDecision)}>
-    <SectionHeader label="Note Styles" level="h1" bind:heading>
+  <div class="styles-shell" inert={!!(pending || deleting || detachDecision)}>
+    <Toolbar label="Note Styles">
+      <h1 bind:this={heading} tabindex="-1">Note Styles</h1>
       {#if list && coach}
-        <div role="group" aria-label="Note Styles actions">{@render newStyle()}</div>
+        <div class="toolbar-actions" role="group" aria-label="Note Styles actions">{@render newStyle()}</div>
       {/if}
-    </SectionHeader>
+    </Toolbar>
+    <div class="styles-scroll">
     <p class="intro">Choose a style from the style menu on New Recording. Styles with “Show in style menu” switched on appear in each note’s style menu.</p>
 
     {#if $accessState?.kind === 'licenseLapsed'}
@@ -339,6 +341,7 @@
         {/if}
       {/each}
     {/if}
+    </div>
   </div>
   {#if detachDecision}
     <div class="veil" bind:this={dialogElement} role="dialog" aria-modal="true" aria-label={`Edit “${open?.name}” by hand?`} tabindex="-1" onkeydown={dialogKeydown}>
@@ -378,10 +381,10 @@
 
 
 <style>
-  .styles-page { padding: 12px 16px; }
-  .styles-page :global(header) { flex-wrap: wrap; }
-  .styles-page :global(header h2) { flex: none; }
-  .intro { color: var(--theme-secondary-text); margin: 12px 0; }
+  .styles-page { display: flex; flex-direction: column; height: 100%; }
+  .styles-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .styles-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+  .intro { color: var(--theme-secondary-text); margin: 0 0 12px; }
   .actions, .banner, .style-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .banner p { margin: 0; flex: 1 1 12rem; }
   .group-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 16px 10px 5px; color: var(--theme-secondary-text); font-size: var(--font-size-caption); }

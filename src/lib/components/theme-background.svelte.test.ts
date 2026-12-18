@@ -30,7 +30,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function render(background: Background, motion = true) {
   const target = document.createElement('div');
-  const props = $state({ background, motion, recording: false, paused: false, blur: 20, brightness: 80 });
+  const props = $state({ background, motion, recording: false, paused: false, blur: 20, brightness: 80, centerX: undefined as number | undefined });
   const app = mount(ThemeBackground, { target, props });
   flushSync();
   return { target, props, app };
@@ -142,4 +142,21 @@ it('keeps the starfield RAF loop uninterrupted across recording and pause transi
   expect(cancelled.length).toBe(beforeCancelled);
   expect(queued.size).toBe(1);
   unmount(app);
+});
+
+it('updates centerX without restarting RAF while animating, and redraws when static', () => {
+  const live = render('stars', true);
+  const beforeCancelled = cancelled.length;
+  live.props.centerX = 615;
+  flushSync();
+  expect(cancelled.length).toBe(beforeCancelled);
+  expect(queued.size).toBe(1);
+  unmount(live.app);
+
+  const still = render('stars', false);
+  const beforePainted = painted;
+  still.props.centerX = 615;
+  flushSync();
+  expect(painted).toBe(beforePainted + 1);
+  unmount(still.app);
 });

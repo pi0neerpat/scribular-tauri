@@ -686,6 +686,31 @@
   <span class="level" class:quiet={warning}><LevelMeter {label} {value} /></span>
 {/snippet}
 
+{#snippet notices()}
+  <div class="record-notices" inert={askSpeakerCount}>
+    {#if recording && hearingWarning}
+      <Callout tone="warning" role="status" class="hearing-warning">
+        <span aria-hidden="true">⚠</span>
+        <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
+      </Callout>
+    {/if}
+    {#if !recording && microphoneBlocked}
+      <PermissionNotice pane="microphone" />
+    {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
+      <PermissionNotice pane="systemAudio" />
+    {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
+      <Callout role="status">App audio is unavailable. Your microphone is still recording.</Callout>
+    {/if}
+    {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
+    {#if !onboardingReady && explainerError}
+      <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
+    {/if}
+    {#if sessionId && recording}
+      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
+    {/if}
+  </div>
+{/snippet}
+
 <svelte:window onresize={positionSpeakerPopover} onpointerdown={(event) => {
   if (pickerOpen && event.target instanceof Node && !pickerAnchor?.contains(event.target)) closePicker(false);
 }} />
@@ -693,15 +718,16 @@
 <section class="record-plate" class:is-recording={recording} aria-label="Record">
   <div class="record-toolbar" inert={askSpeakerCount}>
     <Toolbar label="Main window">
-      <h2>{recording ? 'Recording' : 'New Recording'}</h2>
-      {#if styles}
-        <div class="style-pill">
-          <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
-        </div>
-      {/if}
-      {@render toolbarTrailing?.()}
+      <div class="toolbar-actions">
+        {#if styles}
+          <div class="style-pill">
+            <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
+          </div>
+        {/if}
+        {@render toolbarTrailing?.()}
+      </div>
     </Toolbar>
-    {#if coachInterrupted}
+    {#if coachInterrupted && !recording}
       <Callout role="status" class="coach-notice">
         The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
         <Button variant="link" onclick={onDismissCoachInterruption}>Dismiss</Button>
@@ -710,7 +736,16 @@
   </div>
 
   {#if recording}
-    <div class="record-controls">
+    <div class="record-stage">
+      <div class="record-top" inert={askSpeakerCount}>
+        {#if coachInterrupted}
+          <Callout role="status" class="coach-notice">
+            The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
+            <Button variant="link" onclick={onDismissCoachInterruption}>Dismiss</Button>
+          </Callout>
+        {/if}
+      </div>
+      <div class="record-controls">
       <div class="recording" inert={askSpeakerCount}>
         <p class="clock-caption" title={clockCaption}>{clockCaption}</p>
         <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
@@ -751,6 +786,8 @@
           </Popover>
         </div>
       </div>
+      </div>
+      {@render notices()}
     </div>
   {:else}
     <LicenseGate access={$accessState} onEnter={onEnterLicense} />
@@ -847,30 +884,8 @@
       {/if}
       {#if styleName}<p class="caption style-note">Your note will be written in <strong>{styleName}</strong>.</p>{/if}
     </div>
+    {@render notices()}
   {/if}
-
-  <div class="record-notices" inert={askSpeakerCount}>
-    {#if recording && hearingWarning}
-      <Callout tone="warning" role="status" class="hearing-warning">
-        <span aria-hidden="true">⚠</span>
-        <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
-      </Callout>
-    {/if}
-    {#if !recording && microphoneBlocked}
-      <PermissionNotice pane="microphone" />
-    {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
-      <PermissionNotice pane="systemAudio" />
-    {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
-      <Callout role="status">App audio is unavailable. Your microphone is still recording.</Callout>
-    {/if}
-    {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
-    {#if !onboardingReady && explainerError}
-      <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
-    {/if}
-    {#if sessionId && recording}
-      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
-    {/if}
-  </div>
 </section>
 
 {#if firstCall}
@@ -917,7 +932,6 @@
     display: flex;
     flex-direction: column;
     min-height: 100%;
-    border-radius: var(--radius-card);
     color: var(--theme-text);
     background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
     backdrop-filter: blur(16px);
@@ -928,31 +942,8 @@
   }
   .record-plate.is-recording { height: 100%; overflow: hidden; }
   .record-toolbar { flex: none; }
-  .record-plate :global([role='toolbar']) {
-    height: auto;
-    min-height: 52px;
-    padding-block: 6px;
-    padding-inline-start: var(--toolbar-leading-space, 12px);
-    flex-wrap: wrap;
-    align-content: center;
-    gap: 4px 8px;
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
-  }
-  h2, h3, p { margin: 0; }
-  h2 { flex: 1 0 auto; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
+  h3, p { margin: 0; }
   h3 { font-size: var(--font-size-headline); }
-  .style-pill { flex: 0 0 auto; min-width: 0; max-width: 100%; }
-  .record-plate :global(.trial-pill) { flex: none; margin-inline-start: auto; }
-  .style-pill :global(label) { display: flex; align-items: center; gap: 6px; }
-  .style-pill :global(select) {
-    min-width: 0;
-    max-width: 100%;
-    border: 1px solid var(--theme-separator);
-    border-radius: 999px;
-    padding: 2px 6px;
-    background: var(--theme-card);
-    color: var(--theme-text);
-  }
   .idle, .record-controls { text-align: center; overflow-wrap: anywhere; }
   .idle {
     margin-block: auto;
@@ -961,7 +952,26 @@
     gap: 10px;
     padding: 24px 16px;
   }
-  .record-controls { flex: none; margin-block: 0; padding-block-start: clamp(6px, 2.5vh, 20px); }
+  .record-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .record-top {
+    grid-row: 1;
+    min-height: 0;
+    max-height: 100%;
+    align-self: start;
+    overflow-y: auto;
+  }
+  .record-controls {
+    grid-row: 2;
+    position: relative;
+    z-index: 2;
+    align-self: center;
+    margin-block: 0;
+  }
   .caption { font-size: 12px; }
   .caption, .clock-caption, .action > span, .stop-anchor p {
     color: var(--theme-secondary-text);
@@ -1105,6 +1115,7 @@
   .hearing { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; font-size: 12px; line-height: 20px; }
   .record-actions { display: flex; justify-content: center; align-items: end; gap: 20px; padding: 12px 16px; }
   .action { display: grid; justify-items: center; gap: 5px; min-width: 56px; }
+  .action > span { height: 16px; line-height: 16px; white-space: nowrap; }
   .action :global(.pause-button) { width: 44px; height: 44px; }
   .pause-mark { width: 12px; height: 15px; border-inline: 4px solid currentColor; box-sizing: border-box; }
   .resume-mark { width: 0; height: 0; border-block: 10px solid transparent; border-inline-start: 16px solid currentColor; }
@@ -1123,17 +1134,25 @@
   .stop-anchor p { margin-block-end: 4px; }
   .record-notices { display: grid; gap: 8px; margin: 0 12px 12px; }
   .record-plate.is-recording .record-notices {
-    flex: 1 1 0;
+    grid-row: 3;
+    position: relative;
+    z-index: 1;
     min-height: 0;
+    height: 100%;
+    margin: 0;
+    padding: 4px 12px 12px;
+    box-sizing: border-box;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 8px;
   }
   .record-notices :global(.hearing-warning) { max-width: min(45ch, 100%); }
-  @media (max-height: 460px) {
+  @media (max-height: 320px) {
     .record-plate.is-recording { height: auto; min-height: 100%; overflow: visible; }
-    .record-plate.is-recording .record-notices { flex: 0 0 auto; overflow: visible; }
+    .record-stage { flex: 0 0 auto; display: flex; flex-direction: column; }
+    .record-plate.is-recording .record-notices { height: auto; overflow: visible; }
   }
   .record-plate :global(.coach-notice) { margin: 8px 12px 0; }
 
