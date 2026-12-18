@@ -669,7 +669,7 @@ describe('recording speaker-count prompt', () => {
     expect(target.querySelector('[role="status"]')).toBeNull();
 
     emitLevel({ ...appLevel, hearing: 'warning', activeElapsedMs: 25_000 });
-    await vi.waitFor(() => expect(target.querySelector('[role="status"]')?.textContent).toContain('Not hearing Zoom yet.'));
+    await vi.waitFor(() => expect(target.querySelector('[role="status"]')?.textContent).toContain('Not hearing Zoom yet'));
     emitLevel({ ...appLevel, hearing: 'hearing', level: .5, activeElapsedMs: 25_100 });
     await vi.waitFor(() => expect(target.textContent).toContain('Hearing you and Zoom'));
     expect(target.querySelector('[role="status"]')).toBeNull();
@@ -704,13 +704,39 @@ describe('recording speaker-count prompt', () => {
 
       emitLevel({ ...appLevel, hearing: 'warning', activeElapsedMs: 25_000 });
       await tick();
-      expect(notices.querySelector('.hearing-warning[role="status"]')?.textContent).toContain(`Not hearing ${targetApp} yet.`);
-      expect(recordingPanel.querySelector('[role="status"]')).toBeNull();
+      const warningPill = slot.querySelector('.hearing-warning[role="status"]')!;
+      expect(warningPill.textContent).toContain(`Not hearing ${targetApp} yet`);
+      expect(warningPill.textContent).toContain('Mic recording');
+      expect(notices.querySelector('.hearing-warning')).toBeNull();
+      expect(notices.childElementCount).toBe(0);
       expect(recordingPanel.querySelector('.hearing-slot')).toBe(slot);
-      expect(slot.childElementCount).toBe(0);
 
+      const detailsBtn = slot.querySelector<HTMLButtonElement>('.hearing-details-btn')!;
+      expect(detailsBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(slot.querySelector('.hearing-details-popover')).toBeNull();
+      detailsBtn.click();
+      await tick();
+      expect(detailsBtn.getAttribute('aria-expanded')).toBe('true');
+      const popover = slot.querySelector('.hearing-details-popover')!;
+      expect(popover.textContent).toContain(`Not hearing ${targetApp} yet. Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in ${targetApp}.`);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await tick();
+      expect(slot.querySelector('.hearing-details-popover')).toBeNull();
+      expect(document.activeElement).toBe(detailsBtn);
+
+      detailsBtn.click();
+      await tick();
+      expect(slot.querySelector('.hearing-details-popover')).not.toBeNull();
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      expect(slot.querySelector('.hearing-details-popover')).toBeNull();
+
+      detailsBtn.click();
+      await tick();
       emitLevel({ ...appLevel, hearing: 'hearing', level: .5, activeElapsedMs: 25_100 });
       await tick();
+      expect(slot.querySelector('.hearing-details-popover')).toBeNull();
       const hearingText = `Hearing you and ${targetApp}`;
       expect(slot.querySelector('.hearing')?.getAttribute('title')).toBe(hearingText);
       expect(slot.querySelector('.hearing-text')?.textContent).toBe(hearingText);

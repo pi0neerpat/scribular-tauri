@@ -105,4 +105,23 @@ describe('LiveTranscript waiting indication', () => {
     expect(target.querySelector('pre')).not.toBeNull();
     unmount(app);
   });
+
+  it('renders only the compact Show Transcript pill without a Live indicator when collapsed', async () => {
+    let receive!: (segments: SessionSegments) => void;
+    onSessionSegments.mockImplementation((handler: typeof receive) => { receive = handler; return Promise.resolve(() => {}); });
+    const { target, app } = await render(false);
+    receive({ sessionId: 'session-a', source: 'mic', segments: [{ startMs: 0, endMs: 1000, text: 'hello there' }] });
+    flushSync();
+    const hideBtn = target.querySelector<HTMLButtonElement>('button.disclosure')!;
+    expect(hideBtn.textContent?.trim()).toBe('Hide Transcript');
+    expect(hideBtn.classList.contains('collapsed-pill')).toBe(false);
+    hideBtn.click();
+    flushSync();
+    const showBtn = target.querySelector<HTMLButtonElement>('button.disclosure')!;
+    expect(showBtn.classList.contains('collapsed-pill')).toBe(true);
+    expect(showBtn.textContent?.trim()).toBe('Show Transcript');
+    expect(target.textContent).not.toMatch(/\blive\b/i);
+    expect(target.querySelector('pre')).toBeNull();
+    unmount(app);
+  });
 });
