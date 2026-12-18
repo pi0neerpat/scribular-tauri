@@ -235,9 +235,11 @@
   let pauseLabel = $derived(capture?.status === 'paused' ? 'Resume' : 'Pause');
   let clockCaption = $derived(capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…'));
   let hearingText = $derived(labeled ? `Hearing you and ${recordingApp}` : 'Hearing you');
+  let appAudioUnavailable = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable');
   let hearingWarning = $derived(labeled && level.system?.hearing === 'warning');
+  let inlineAudioWarning = $derived(appAudioUnavailable || hearingWarning);
   $effect(() => {
-    if (!recording || !hearingWarning || askSpeakerCount) hearingDetailsOpen = false;
+    if (!recording || !inlineAudioWarning || askSpeakerCount) hearingDetailsOpen = false;
   });
   let appAudioPermissionRequired = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'permissionRequired');
   let callPermissionStatus = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'capturing' ? 'granted' : permissionStatus);
@@ -707,8 +709,6 @@
   {/if}
   {#if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
     <PermissionNotice pane="systemAudio" />
-  {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
-    <Callout role="status">App audio is unavailable. Your microphone is still recording.</Callout>
   {/if}
   {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
   {#if !onboardingReady && explainerError}
@@ -775,16 +775,17 @@
           {@render meter('Microphone level', level.mic?.level ?? 0)}
           {#if labeled}
             <span class="meter-label" title={recordingApp}>{@render appTile(recordingApp)} <span class="meter-label-text">{recordingApp}</span></span>
-            {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
+            {@render meter('App audio level', level.system?.level ?? 0, inlineAudioWarning)}
           {/if}
         </div>
         <div class="hearing-slot">
-          {#if hearingWarning}
+          {#if inlineAudioWarning}
+            {@const warningTitle = appAudioUnavailable ? 'App audio unavailable' : `Not hearing ${recordingApp} yet`}
             <div class="hearing-warning-anchor" bind:this={hearingDetailsAnchor}>
               <div class="hearing-warning" role="status">
                 <span class="hearing-warning-icon" aria-hidden="true">⚠</span>
-                <span class="hearing-warning-text" title={`Not hearing ${recordingApp} yet · Mic recording`}>
-                  <strong>Not hearing {recordingApp} yet</strong>
+                <span class="hearing-warning-text" title={`${warningTitle} · Mic recording`}>
+                  <strong>{warningTitle}</strong>
                   <span class="hearing-warning-sep" aria-hidden="true">·</span>
                   Mic recording
                 </span>
@@ -793,7 +794,11 @@
                 </button>
               </div>
               <Popover open={hearingDetailsOpen} id={hearingDetailsId} class="hearing-details-popover" aria-label="App audio details">
-                <p><strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.</p>
+                {#if appAudioUnavailable}
+                  <p><strong>App audio is unavailable.</strong> Your microphone is still recording.</p>
+                {:else}
+                  <p><strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.</p>
+                {/if}
               </Popover>
             </div>
           {:else if !labeled || level.system?.hearing === 'hearing'}
@@ -998,7 +1003,7 @@
     flex: 1 1 0;
     min-height: 0;
     display: grid;
-    grid-template-rows: minmax(0, 0.65fr) auto minmax(152px, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   }
   .record-top {
     grid-row: 1;
@@ -1272,7 +1277,7 @@
     min-height: 0;
     height: 100%;
     margin: 0;
-    padding: 4px 18px 14px;
+    padding: 4px 18px 10px;
     box-sizing: border-box;
     overflow: hidden;
     display: flex;

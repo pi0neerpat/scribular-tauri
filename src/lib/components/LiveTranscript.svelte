@@ -81,7 +81,7 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 5px;
+    gap: 4px;
     margin-block-end: 0;
   }
   .transcript.is-collapsed {
@@ -138,10 +138,10 @@
     flex: 1 1 auto;
     min-height: 0;
     margin: 0;
-    padding: 9px 13px 10px;
+    padding: 7px 12px 8px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    mask-image: linear-gradient(to bottom, transparent 0, black 10px, black 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, black 8px, black 100%);
     font: inherit;
     font-size: 12px;
     line-height: 1.45;

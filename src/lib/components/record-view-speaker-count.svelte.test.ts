@@ -269,23 +269,46 @@ describe('recording speaker-count prompt', () => {
     unmount(app);
     target.remove();
   });
-  it('keeps the app-audio-unavailable notice visible beside a recording error', async () => {
+  it('shows app-audio-unavailable only in the inline pill with details beside a recording error', async () => {
+    let emitLevel!: (level: SessionLevel) => void;
+    onSessionLevels.mockImplementation(async (handler) => { emitLevel = handler; return () => {}; });
     getRecordingSource.mockResolvedValue({ location: 'onCall', targetApp: 'Zoom' });
     onRecordingState.mockImplementation(async (handler) => { emitRecordingState = handler; return () => {}; });
+    startRecording.mockResolvedValue({ ...recording, inputMode: 'micAndSystem' });
     stopRecording.mockRejectedValueOnce(new Error('stop failed'));
     const { target, app } = await renderRecordView();
-    await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
-    await clickButton(target, 'Start recording');
-    await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
-    await clickButton(target, 'Stop');
-    await clickButton(target, '2 people');
-    await vi.waitFor(() => expect(target.textContent).toContain('stop failed'));
-    emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'unavailable' });
-    await vi.waitFor(() => expect(target.textContent).toContain('App audio is unavailable.'));
-    expect(target.textContent).toContain('stop failed');
-    expect(target.querySelector('[role="status"]')?.textContent).toContain('App audio is unavailable.');
-    unmount(app);
-    target.remove();
+    try {
+      await vi.waitFor(() => expect(target.querySelector('button[aria-label="App: Zoom"]')).not.toBeNull());
+      await clickButton(target, 'Start recording');
+      await vi.waitFor(() => expect(target.textContent).toContain('Stop'));
+      await clickButton(target, 'Stop');
+      await clickButton(target, '2 people');
+      await vi.waitFor(() => expect(target.textContent).toContain('stop failed'));
+
+      emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 0, targetApp: 'Zoom', appAudioStatus: 'unavailable' });
+      emitLevel({ sessionId: recording.id, source: 'system', hearing: 'warning', level: 0, activeElapsedMs: 25_000 });
+      await vi.waitFor(() => expect(target.querySelector('.hearing-slot .hearing-warning[role="status"]')?.textContent).toContain('App audio unavailable'));
+
+      expect(target.querySelector('.record-top [role="alert"]')?.textContent).toContain('stop failed');
+      expect(target.querySelector('.record-top [role="status"]')).toBeNull();
+      expect(target.querySelector('.record-top')?.textContent).not.toContain('App audio is unavailable.');
+      expect(target.querySelectorAll('[role="status"]')).toHaveLength(1);
+      expect(target.querySelector('.hearing-slot .hearing-warning')?.textContent).toContain('Mic recording');
+
+      const detailsBtn = target.querySelector<HTMLButtonElement>('.hearing-slot .hearing-details-btn')!;
+      detailsBtn.click();
+      await tick();
+      expect(target.querySelector('.hearing-slot .hearing-details-popover')?.textContent).toContain('App audio is unavailable. Your microphone is still recording.');
+
+      emitRecordingState!({ sessionId: recording.id, status: 'running', activeElapsedMs: 26_000, targetApp: 'Zoom', appAudioStatus: 'capturing' });
+      emitLevel({ sessionId: recording.id, source: 'system', hearing: 'hearing', level: 0.4, activeElapsedMs: 26_000 });
+      await vi.waitFor(() => expect(target.querySelector('.hearing-slot .hearing-warning')).toBeNull());
+      expect(target.querySelector('.hearing-slot .hearing-details-popover')).toBeNull();
+      expect(target.querySelector('.hearing-slot .hearing-text')?.textContent).toBe('Hearing you and Zoom');
+    } finally {
+      unmount(app);
+      target.remove();
+    }
   });
   it('shows only the permission notice when microphone access is denied', async () => {
     startRecording.mockRejectedValueOnce(new Error('microphone permission denied'));
