@@ -1,6 +1,6 @@
 [package]
 name = "scribular"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 publish = false
 # `cargo run` / `tauri dev` start the app, not src/bin/bench.rs.
