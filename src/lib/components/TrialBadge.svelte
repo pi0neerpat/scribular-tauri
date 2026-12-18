@@ -11,12 +11,12 @@
 
 <style>
   :global(button.trial-pill) {
-    min-height: 28px;
-    padding-inline: 12px;
+    min-height: var(--control-height, 28px);
+    padding: 0 12px;
     border-color: color-mix(in srgb, var(--theme-text) 12%, transparent);
     background: var(--theme-surface);
     color: var(--theme-secondary-text);
-    font-size: 12px;
+    font-size: var(--font-size-body);
     font-weight: 500;
     white-space: nowrap;
   }

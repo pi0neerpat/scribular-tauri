@@ -62,6 +62,10 @@ it('separates the duration, speakers, and style in the session header', () => {
     diarizationState: 'confirmed', speakerMap: { 'Speaker 1': 'You', 'Speaker 2': 'Client' },
   } } });
   flushSync();
+  const toolbar = target.querySelector('header[role="toolbar"]')!;
+  expect(toolbar.querySelector('h1')?.textContent).toBe(session.title);
+  expect(target.querySelectorAll('h1')).toHaveLength(1);
+  expect(target.querySelector('.session-scroll h1')).toBeNull();
   expect(target.querySelector('.metadata span')?.textContent).toBe('Today · 1 min · You and Client · Style');
   unmount(app);
 });

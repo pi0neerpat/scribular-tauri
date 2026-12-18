@@ -73,6 +73,7 @@
   const modelStatusId = `${recordViewId}-speech-model`;
   const speakerTitleId = `${recordViewId}-speaker-count`;
   const pickerId = `${recordViewId}-call-apps`;
+  const hearingDetailsId = `${recordViewId}-hearing-details`;
   let modelFailure = $derived(!speechReady && (speech?.state === 'failed' || modelError));
   let modelStatus = $derived(speech?.state === 'failed'
     ? `Speech model download failed${speech.error ? `: ${speech.error}` : '.'}`
@@ -111,6 +112,7 @@
   }
   export function cancelDialog() {
     if (askSpeakerCount) { askSpeakerCount = false; return true; }
+    if (hearingDetailsOpen) { closeHearingDetails(); return true; }
     if (pickerOpen) { closePicker(); return true; }
     return false;
   }
@@ -168,6 +170,7 @@
   let openAppError = $state<{ app: string; message: string } | null>(null);
   let openableApp = $derived(selectedApp && commonApps.includes(selectedApp) ? selectedApp : null);
   let askSpeakerCount = $state(false);
+  let hearingDetailsOpen = $state(false);
   let styles = $state<PromptList | null>(null);
   let styleName = $derived(styles?.prompts.find((prompt) => prompt.id === styles?.activeId)?.name);
 
@@ -192,7 +195,13 @@
   }
   let stopButton = $state<HTMLButtonElement | undefined>();
   let pickerAnchor = $state<HTMLDivElement>();
+  let hearingDetailsAnchor = $state<HTMLDivElement>();
   let returnFocus = $state<HTMLElement | null>(null);
+
+  function closeHearingDetails(restoreFocus = true) {
+    hearingDetailsOpen = false;
+    if (restoreFocus) hearingDetailsAnchor?.querySelector<HTMLButtonElement>('.hearing-details-btn')?.focus();
+  }
 
   $effect(() => {
     if (!askSpeakerCount && returnFocus) {
@@ -226,7 +235,12 @@
   let pauseLabel = $derived(capture?.status === 'paused' ? 'Resume' : 'Pause');
   let clockCaption = $derived(capture?.status === 'paused' ? 'Paused' : (progress?.message ?? 'Recording…'));
   let hearingText = $derived(labeled ? `Hearing you and ${recordingApp}` : 'Hearing you');
+  let appAudioUnavailable = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable');
   let hearingWarning = $derived(labeled && level.system?.hearing === 'warning');
+  let inlineAudioWarning = $derived(appAudioUnavailable || hearingWarning);
+  $effect(() => {
+    if (!recording || !inlineAudioWarning || askSpeakerCount) hearingDetailsOpen = false;
+  });
   let appAudioPermissionRequired = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'permissionRequired');
   let callPermissionStatus = $derived(capture?.sessionId === sessionId && capture?.appAudioStatus === 'capturing' ? 'granted' : permissionStatus);
   let elapsedMs = $derived(capture?.sessionId === sessionId
@@ -686,22 +700,60 @@
   <span class="level" class:quiet={warning}><LevelMeter {label} {value} /></span>
 {/snippet}
 
+{#snippet recordingAlerts()}
+  {#if coachInterrupted}
+    <Callout role="status" class="coach-notice">
+      The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
+      <Button variant="link" onclick={onDismissCoachInterruption}>Dismiss</Button>
+    </Callout>
+  {/if}
+  {#if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
+    <PermissionNotice pane="systemAudio" />
+  {/if}
+  {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
+  {#if !onboardingReady && explainerError}
+    <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
+  {/if}
+{/snippet}
+
+{#snippet idleNotices()}
+  <div class="record-notices">
+    {#if microphoneBlocked}
+      <PermissionNotice pane="microphone" />
+    {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
+      <PermissionNotice pane="systemAudio" />
+    {/if}
+    {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
+    {#if !onboardingReady && explainerError}
+      <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
+    {/if}
+  </div>
+{/snippet}
+
 <svelte:window onresize={positionSpeakerPopover} onpointerdown={(event) => {
   if (pickerOpen && event.target instanceof Node && !pickerAnchor?.contains(event.target)) closePicker(false);
+  if (hearingDetailsOpen && event.target instanceof Node && !hearingDetailsAnchor?.contains(event.target)) hearingDetailsOpen = false;
+}} onkeydown={(event) => {
+  if (hearingDetailsOpen && event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeHearingDetails();
+  }
 }} />
 
 <section class="record-plate" class:is-recording={recording} aria-label="Record">
   <div class="record-toolbar" inert={askSpeakerCount}>
     <Toolbar label="Main window">
-      <h2>{recording ? 'Recording' : 'New Recording'}</h2>
-      {#if styles}
-        <div class="style-pill">
-          <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
-        </div>
-      {/if}
-      {@render toolbarTrailing?.()}
+      <div class="toolbar-actions">
+        {#if styles}
+          <div class="style-pill">
+            <StylePicker prompts={styles.prompts} selectedId={styles.activeId} disabled={!allows($accessState)} onSelect={chooseStyle} />
+          </div>
+        {/if}
+        {@render toolbarTrailing?.()}
+      </div>
     </Toolbar>
-    {#if coachInterrupted}
+    {#if coachInterrupted && !recording}
       <Callout role="status" class="coach-notice">
         The note style coach closed because a recording started. You can start it again from Note Styles after your recording.
         <Button variant="link" onclick={onDismissCoachInterruption}>Dismiss</Button>
@@ -710,7 +762,11 @@
   </div>
 
   {#if recording}
-    <div class="record-controls">
+    <div class="record-stage">
+      <div class="record-top" inert={askSpeakerCount}>
+        {@render recordingAlerts()}
+      </div>
+      <div class="record-controls">
       <div class="recording" inert={askSpeakerCount}>
         <p class="clock-caption" title={clockCaption}>{clockCaption}</p>
         <p class="clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
@@ -719,11 +775,33 @@
           {@render meter('Microphone level', level.mic?.level ?? 0)}
           {#if labeled}
             <span class="meter-label" title={recordingApp}>{@render appTile(recordingApp)} <span class="meter-label-text">{recordingApp}</span></span>
-            {@render meter('App audio level', level.system?.level ?? 0, hearingWarning)}
+            {@render meter('App audio level', level.system?.level ?? 0, inlineAudioWarning)}
           {/if}
         </div>
         <div class="hearing-slot">
-          {#if !hearingWarning && (!labeled || level.system?.hearing === 'hearing')}
+          {#if inlineAudioWarning}
+            {@const warningTitle = appAudioUnavailable ? 'App audio unavailable' : `Not hearing ${recordingApp} yet`}
+            <div class="hearing-warning-anchor" bind:this={hearingDetailsAnchor}>
+              <div class="hearing-warning" role="status">
+                <span class="hearing-warning-icon" aria-hidden="true">⚠</span>
+                <span class="hearing-warning-text" title={`${warningTitle} · Mic recording`}>
+                  <strong>{warningTitle}</strong>
+                  <span class="hearing-warning-sep" aria-hidden="true">·</span>
+                  Mic recording
+                </span>
+                <button type="button" class="hearing-details-btn" aria-expanded={hearingDetailsOpen} aria-controls={hearingDetailsOpen ? hearingDetailsId : undefined} onclick={() => (hearingDetailsOpen = !hearingDetailsOpen)}>
+                  Details <Info size={11} />
+                </button>
+              </div>
+              <Popover open={hearingDetailsOpen} id={hearingDetailsId} class="hearing-details-popover" aria-label="App audio details">
+                {#if appAudioUnavailable}
+                  <p><strong>App audio is unavailable.</strong> Your microphone is still recording.</p>
+                {:else}
+                  <p><strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.</p>
+                {/if}
+              </Popover>
+            </div>
+          {:else if !labeled || level.system?.hearing === 'hearing'}
             <p class="hearing" title={hearingText}><span class="status-dot open" aria-hidden="true"></span><span class="hearing-text">{hearingText}</span></p>
           {/if}
         </div>
@@ -750,6 +828,12 @@
             <Button variant="link" onclick={() => (askSpeakerCount = false)}>Keep Recording</Button>
           </Popover>
         </div>
+      </div>
+      </div>
+      <div class="record-notices" inert={askSpeakerCount}>
+        {#if sessionId}
+          <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
+        {/if}
       </div>
     </div>
   {:else}
@@ -847,30 +931,8 @@
       {/if}
       {#if styleName}<p class="caption style-note">Your note will be written in <strong>{styleName}</strong>.</p>{/if}
     </div>
+    {@render idleNotices()}
   {/if}
-
-  <div class="record-notices" inert={askSpeakerCount}>
-    {#if recording && hearingWarning}
-      <Callout tone="warning" role="status" class="hearing-warning">
-        <span aria-hidden="true">⚠</span>
-        <strong>Not hearing {recordingApp} yet.</strong> Your microphone is recording. If your client is talking and this bar stays empty, check that your call is connected in {recordingApp}.
-      </Callout>
-    {/if}
-    {#if !recording && microphoneBlocked}
-      <PermissionNotice pane="microphone" />
-    {:else if source.location === 'onCall' && (denied === 'systemAudio' || appAudioPermissionRequired)}
-      <PermissionNotice pane="systemAudio" />
-    {:else if capture?.sessionId === sessionId && capture?.appAudioStatus === 'unavailable'}
-      <Callout role="status">App audio is unavailable. Your microphone is still recording.</Callout>
-    {/if}
-    {#if error && !denied}<Callout tone="error" role="alert">{error}</Callout>{/if}
-    {#if !onboardingReady && explainerError}
-      <Callout tone="error" role="alert">{explainerError} <Button onclick={loadOnboarding}>Retry onboarding state</Button></Callout>
-    {/if}
-    {#if sessionId && recording}
-      <LiveTranscript {sessionId} {labeled} activeElapsedMs={elapsedMs} waiting={transcriptWaiting?.sessionId === sessionId && transcriptWaiting.waiting} />
-    {/if}
-  </div>
 </section>
 
 {#if firstCall}
@@ -917,38 +979,18 @@
     display: flex;
     flex-direction: column;
     min-height: 100%;
-    border-radius: var(--radius-card);
     color: var(--theme-text);
     background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
     backdrop-filter: blur(16px);
   }
+  :global(.theme-window[data-background='stars']) .record-plate {
+    background: transparent;
+    backdrop-filter: none;
+  }
   .record-plate.is-recording { height: 100%; overflow: hidden; }
   .record-toolbar { flex: none; }
-  .record-plate :global([role='toolbar']) {
-    height: auto;
-    min-height: 52px;
-    padding-block: 6px;
-    padding-inline-start: var(--toolbar-leading-space, 12px);
-    flex-wrap: wrap;
-    align-content: center;
-    gap: 4px 8px;
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
-  }
-  h2, h3, p { margin: 0; }
-  h2 { flex: 1 0 auto; font-size: 15px; font-weight: 600; color: var(--theme-heading); white-space: nowrap; }
+  h3, p { margin: 0; }
   h3 { font-size: var(--font-size-headline); }
-  .style-pill { flex: 0 0 auto; min-width: 0; max-width: 100%; }
-  .record-plate :global(.trial-pill) { flex: none; margin-inline-start: auto; }
-  .style-pill :global(label) { display: flex; align-items: center; gap: 6px; }
-  .style-pill :global(select) {
-    min-width: 0;
-    max-width: 100%;
-    border: 1px solid var(--theme-separator);
-    border-radius: 999px;
-    padding: 2px 6px;
-    background: var(--theme-card);
-    color: var(--theme-text);
-  }
   .idle, .record-controls { text-align: center; overflow-wrap: anywhere; }
   .idle {
     margin-block: auto;
@@ -957,7 +999,32 @@
     gap: 10px;
     padding: 24px 16px;
   }
-  .record-controls { flex: none; margin-block: 0; padding-block-start: clamp(6px, 2.5vh, 20px); }
+  .record-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .record-top {
+    grid-row: 1;
+    min-height: 0;
+    max-height: 100%;
+    align-self: start;
+    overflow-y: auto;
+    display: grid;
+    gap: 6px;
+    padding: 8px 18px 0;
+    box-sizing: border-box;
+  }
+  .record-top:empty { padding: 0; }
+  .record-top :global(.coach-notice) { margin: 0; }
+  .record-controls {
+    grid-row: 2;
+    position: relative;
+    z-index: 2;
+    align-self: center;
+    margin-block: 0;
+  }
   .caption { font-size: 12px; }
   .caption, .clock-caption, .action > span, .stop-anchor p {
     color: var(--theme-secondary-text);
@@ -1071,6 +1138,7 @@
 
   .recording {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 8px;
     padding-inline: 16px;
@@ -1097,10 +1165,94 @@
   .level :global(meter::-webkit-meter-bar) { border: 0; background: var(--theme-separator); }
   .level :global(meter::-webkit-meter-optimum-value) { border-radius: 0; }
   .quiet :global(meter::-webkit-meter-optimum-value) { background: var(--theme-separator); }
-  .hearing-slot { height: 20px; min-height: 20px; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .hearing-slot {
+    height: 28px;
+    min-height: 28px;
+    max-height: 28px;
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   .hearing { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; font-size: 12px; line-height: 20px; }
-  .record-actions { display: flex; justify-content: center; align-items: end; gap: 20px; padding: 12px 16px; }
+  .hearing-warning-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .hearing-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    height: 26px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0 5px 0 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--theme-warning) 36%, transparent);
+    background: color-mix(in srgb, var(--theme-warning) 14%, var(--theme-surface));
+    color: color-mix(in srgb, var(--theme-warning) 55%, var(--theme-text));
+    font-size: 11.5px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .hearing-warning-icon { flex: none; color: var(--theme-warning); }
+  .hearing-warning-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hearing-warning-text strong {
+    color: color-mix(in srgb, var(--theme-warning) 75%, var(--theme-text));
+    font-weight: 600;
+  }
+  .hearing-warning-sep { opacity: 0.5; margin-inline: 2px; }
+  .hearing-details-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--theme-warning) 20%, transparent);
+    color: color-mix(in srgb, var(--theme-warning) 75%, var(--theme-text));
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .hearing-details-btn:hover { background: color-mix(in srgb, var(--theme-warning) 30%, transparent); }
+  .hearing-warning-anchor :global(.hearing-details-popover) {
+    inset-block-start: calc(100% + 6px);
+    inset-inline-start: 50%;
+    translate: -50% 0;
+    z-index: 4;
+    width: min(340px, calc(100cqi - 32px));
+    padding: 10px 12px;
+    border-color: color-mix(in srgb, var(--theme-warning) 40%, var(--theme-separator));
+    background: color-mix(in srgb, var(--theme-surface) 96%, var(--theme-card));
+    color: var(--theme-text);
+    text-align: start;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .hearing-warning-anchor :global(.hearing-details-popover)::before {
+    inset-inline-start: calc(50% - 4px);
+    border-top-color: color-mix(in srgb, var(--theme-warning) 40%, var(--theme-separator));
+    border-left-color: color-mix(in srgb, var(--theme-warning) 40%, var(--theme-separator));
+  }
+  .record-actions { display: flex; justify-content: center; align-items: end; gap: 20px; padding: 10px 16px 2px; }
   .action { display: grid; justify-items: center; gap: 5px; min-width: 56px; }
+  .action > span { height: 16px; line-height: 16px; white-space: nowrap; }
   .action :global(.pause-button) { width: 44px; height: 44px; }
   .pause-mark { width: 12px; height: 15px; border-inline: 4px solid currentColor; box-sizing: border-box; }
   .resume-mark { width: 0; height: 0; border-block: 10px solid transparent; border-inline-start: 16px solid currentColor; }
@@ -1119,19 +1271,26 @@
   .stop-anchor p { margin-block-end: 4px; }
   .record-notices { display: grid; gap: 8px; margin: 0 12px 12px; }
   .record-plate.is-recording .record-notices {
-    flex: 1 1 0;
+    grid-row: 3;
+    position: relative;
+    z-index: 1;
     min-height: 0;
-    overflow-y: auto;
+    height: 100%;
+    margin: 0;
+    padding: 4px 18px 10px;
+    box-sizing: border-box;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: flex-end;
   }
-  .record-notices :global(.hearing-warning) { max-width: min(45ch, 100%); }
-  @media (max-height: 460px) {
+  @media (max-height: 320px) {
     .record-plate.is-recording { height: auto; min-height: 100%; overflow: visible; }
-    .record-plate.is-recording .record-notices { flex: 0 0 auto; overflow: visible; }
+    .record-stage { flex: 0 0 auto; display: flex; flex-direction: column; }
+    .record-plate.is-recording .record-notices { height: auto; overflow: visible; }
   }
-  .record-plate :global(.coach-notice) { margin: 8px 12px 0; }
+  .record-toolbar :global(.coach-notice) { margin: 8px 12px 0; }
 
   :global(dialog.app-audio-sheet) {
     width: 430px;

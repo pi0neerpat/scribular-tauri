@@ -13,12 +13,12 @@
   import SampleBadge from './SampleBadge.svelte';
   import { accessState, allows } from '../license';
   import { effectiveAppearance } from '../appearance-store';
-  import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Trash } from '../ui';
+  import { Alert, Badge, Button, Callout, Doc, Menu, RecordDot, Ring, SearchField, SectionHeader, SidebarRow, Toolbar, Trash } from '../ui';
   import Warning from '../ui/icons/Warning.svelte';
 
-  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, summaryModelProgress, onNavigate = () => {}, onSessionsChanged, toolbar, children }: {
+  let { view = 'history', navigationLocked = false, recording = false, recoverable = false, summaryModelProgress, onNavigate = () => {}, onSessionsChanged, onContentCenterChange, toolbar, children }: {
     view?: AppView; navigationLocked?: boolean; recording?: boolean; recoverable?: boolean; onNavigate?: (view: AppView, opener?: HTMLElement, action?: () => void) => void;
-    summaryModelProgress?: ModelProgress; onSessionsChanged?: () => void; toolbar?: Snippet; children?: Snippet;
+    summaryModelProgress?: ModelProgress; onSessionsChanged?: () => void; onContentCenterChange?: (centerX: number | undefined) => void; toolbar?: Snippet; children?: Snippet;
   } = $props();
   let sessions = $state<SessionListItem[]>([]);
   let hasSessions = $state(false);
@@ -30,6 +30,7 @@
   let query = $state('');
   let searchField = $state<HTMLInputElement>();
   let sidebar: HTMLElement;
+  let contentEl = $state<HTMLDivElement>();
   let sidebarVisible = $state(true);
   let request = 0;
   let summaryPanel = $state<{ copy: () => Promise<void>; showTab: (tab: NoteTab) => void; undo: () => Promise<boolean>; redo: () => Promise<boolean> } | undefined>();
@@ -172,8 +173,23 @@
     if (selected?.id === p.sessionId) selected = await getSession(p.sessionId);
   }
 
+  function reportContentCenter() {
+    if (!onContentCenterChange || !contentEl) return;
+    const rect = contentEl.getBoundingClientRect();
+    onContentCenterChange(rect.width > 0 ? rect.left + rect.width / 2 : undefined);
+  }
+
+  $effect(() => {
+    void sidebarVisible;
+    void tick().then(reportContentCenter);
+  });
+
   onMount(() => {
     window.addEventListener('keydown', sidebarKeydown);
+    window.addEventListener('resize', reportContentCenter);
+    const observer = typeof ResizeObserver !== 'undefined' && contentEl ? new ResizeObserver(reportContentCenter) : null;
+    if (observer && contentEl) observer.observe(contentEl);
+    reportContentCenter();
     void refresh();
     getPromptList().then((p) => (prompts = p)).catch(() => {});
     const unlisten = onSessionProgress((p) => { void applyProgress(p).catch((e) => (error = String(e))); });
@@ -183,6 +199,9 @@
     void recordingState().then((state) => { if (!heardCapture) capture = state; }).catch(() => {});
     return () => {
       window.removeEventListener('keydown', sidebarKeydown);
+      window.removeEventListener('resize', reportContentCenter);
+      observer?.disconnect();
+      onContentCenterChange?.(undefined);
       for (const remove of [unlisten, unlistenCapture, unlistenLevels]) void remove.then((fn) => fn(), () => {});
     };
   });
@@ -333,7 +352,7 @@
       </div>
     </div>
   </aside>
-  <div class="content">
+  <div class="content" bind:this={contentEl}>
     {@render toolbar?.()}
     <div class="content-body" class:theme-paper={view !== 'record'}>
       <div class="history-page" hidden={view !== 'history'}>
@@ -349,26 +368,35 @@
           <div class="selected-session" hidden={confirmingDelete === selected.id}>
             {#if needsRecovery(selected)}
               {@const id = selected.id}
-              <header class="recovery-heading">
-                <h1>{selected.title}</h1>
-                <p>{new Date(selected.createdAt).toLocaleDateString('en-US')} · Stopped unexpectedly</p>
-              </header>
-              <article aria-label="Recover recording">
-                <span class="warning"><Warning size={40} /></span>
-                <h2>This recording stopped unexpectedly.</h2>
-                <p>Scribular quit or your Mac restarted while you were recording. The audio is saved on this Mac. Recover it to get the transcript and note.</p>
-                <div class="recovery-actions">
-                  <Button disabled={recovering} onclick={confirmDeleteSelected}>Delete</Button>
-                  <Button variant="primary" disabled={recovering || !allows($accessState)} onclick={() => recover(id)}>Recover Recording</Button>
+              <div class="recovery-page">
+                <Toolbar label="Session actions">
+                  <h1 title={selected.title}>{selected.title}</h1>
+                </Toolbar>
+                <div class="recovery-body">
+                  <p class="recovery-meta">{new Date(selected.createdAt).toLocaleDateString('en-US')} · Stopped unexpectedly</p>
+                  <article aria-label="Recover recording">
+                    <span class="warning"><Warning size={40} /></span>
+                    <h2>This recording stopped unexpectedly.</h2>
+                    <p>Scribular quit or your Mac restarted while you were recording. The audio is saved on this Mac. Recover it to get the transcript and note.</p>
+                    <div class="recovery-actions">
+                      <Button disabled={recovering} onclick={confirmDeleteSelected}>Delete</Button>
+                      <Button variant="primary" disabled={recovering || !allows($accessState)} onclick={() => recover(id)}>Recover Recording</Button>
+                    </div>
+                  </article>
                 </div>
-              </article>
+              </div>
             {:else}
               <SummaryPanel bind:this={summaryPanel} session={selected} active={view === 'history' && confirmingDelete !== selected.id} management prompts={prompts}
                 progress={progress[selected.id]} {summaryModelProgress}
                 onUpdate={(s) => { selected = s; void refresh(); }} onCopied={() => { void refresh(); }} />
             {/if}
           </div>
-        {:else}<p>Select a session or start a new recording.</p>{/if}
+        {:else}
+          <div class="empty-history">
+            <Toolbar label="Session" />
+            <p class="empty-message">Select a session or start a new recording.</p>
+          </div>
+        {/if}
       </div>
       {@render children?.()}
     </div>
@@ -403,9 +431,11 @@
   /* 30px + the 8px inset keeps the search field at its former 46px from the window top. */
   aside:not([hidden]) { display: grid; grid-template-rows: 30px minmax(0, 1fr); }
   .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .content-body { flex: 1; overflow: auto; }
-  .content-body.theme-paper { padding: 0 1rem 1rem; }
+  .content-body { flex: 1; min-height: 0; overflow: auto; }
   .history-page, .selected-session { height: 100%; }
+  .recovery-page, .empty-history { display: flex; flex-direction: column; height: 100%; }
+  .recovery-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+  .empty-message { margin: 0; padding: 16px; color: var(--theme-secondary-text); }
   .sidebar { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 8px; }
   nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .sidebar :global(button[aria-current='page']) { background: var(--theme-accent); color: var(--theme-on-accent); }
@@ -468,9 +498,8 @@
     min-height: 18rem; text-align: center; margin: auto; max-width: 36rem; padding: 1rem;
   }
   article h2 { margin: 12px 0 0; font-size: var(--font-size-page-title); }
-  article p, .recovery-heading p { color: var(--theme-secondary-text); line-height: 1.5; }
-  .recovery-heading h1 { margin: 0; font-size: var(--font-size-page-title); color: var(--theme-heading); }
-  .recovery-heading p { margin: 4px 0 0; }
+  article p, .recovery-meta { color: var(--theme-secondary-text); line-height: 1.5; }
+  .recovery-meta { margin: 0 0 12px; }
   .warning { color: var(--theme-warning); }
   .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 </style>

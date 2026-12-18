@@ -20,7 +20,7 @@
   import CoachEntry from './CoachEntry.svelte';
   import SessionCoach from './SessionCoach.svelte';
   import SampleBanner from './SampleBanner.svelte';
-  import { Button, Callout, Card, ChatBubble, IconButton, Popover, ProgressBar, ReplyChips, Sparkles, Spinner } from '../ui';
+  import { Button, Callout, Card, ChatBubble, IconButton, Popover, ProgressBar, ReplyChips, Sparkles, Spinner, Toolbar } from '../ui';
 
   const coach = getCoachContext();
   const availability = $derived(coach?.availability() ?? null);
@@ -410,35 +410,38 @@
 }} />
 
 <article class="session-page" class:tip-open={showTip}>
-  <div class="actions" role="group" aria-label="Session actions" data-tauri-drag-region>
-    {#if unavailable && !session.summary}
-      <Button variant="primary" onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
-    {:else}
-      <div class="copy-action" bind:this={copyAction}>
-        <Button variant="primary" onclick={copy} disabled={!session.summary || working}
-          aria-expanded={stylePhase === 'offered' ? copyOffer : undefined}
-          aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span class="copied-check" aria-hidden="true">✓</span>Copied{:else}Copy Note{/if}</Button>
-        <Popover open={stylePhase === 'offered' && copyOffer} class="copy-offer" id={copyOfferId}
-          role="group" aria-label="Style offer after copying">
-          <strong>Update “{offeredStyle}” for future notes?</strong>
-          <p class="secondary copy-explanation">These changes could be used in future notes. Built-in styles get a custom copy. This note is already copied.</p>
-          <div class="copy-choices">
-            <Button variant="primary" onclick={reviewStyle} disabled={!canSaveStyle}>Update Style</Button>
-            <Button onclick={dismissStyle}>Just This Note</Button>
-          </div>
-        </Popover>
-      </div>
-    {/if}
-    {#if prompts}
-      <div class="style-pill" class:dimmed={working || unavailable || !writable}>
-        <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
-          onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
-      </div>
-    {/if}
-    {#snippet newStyle()}
-      {#if coach}<CoachEntry {availability} onOpen={(opener) => coach.open({}, opener)} showRetry />{/if}
-    {/snippet}
-  </div>
+  <Toolbar label="Session actions">
+    <h1 title={session.title}>{session.title}</h1>
+    <div class="toolbar-actions actions" role="group" aria-label="Session actions">
+      {#if unavailable && !session.summary}
+        <Button variant="primary" onclick={copyTranscript} disabled={!session.transcript}>{transcriptCopied ? 'Copied' : 'Copy Transcript'}</Button>
+      {:else}
+        <div class="copy-action" bind:this={copyAction}>
+          <Button variant="primary" onclick={copy} disabled={!session.summary || working}
+            aria-expanded={stylePhase === 'offered' ? copyOffer : undefined}
+            aria-controls={stylePhase === 'offered' && copyOffer ? copyOfferId : undefined}>{#if copied}<span class="copied-check" aria-hidden="true">✓</span>Copied{:else}Copy Note{/if}</Button>
+          <Popover open={stylePhase === 'offered' && copyOffer} class="copy-offer" id={copyOfferId}
+            role="group" aria-label="Style offer after copying">
+            <strong>Update “{offeredStyle}” for future notes?</strong>
+            <p class="secondary copy-explanation">These changes could be used in future notes. Built-in styles get a custom copy. This note is already copied.</p>
+            <div class="copy-choices">
+              <Button variant="primary" onclick={reviewStyle} disabled={!canSaveStyle}>Update Style</Button>
+              <Button onclick={dismissStyle}>Just This Note</Button>
+            </div>
+          </Popover>
+        </div>
+      {/if}
+      {#if prompts}
+        <div class="style-pill" class:dimmed={working || unavailable || !writable}>
+          <StylePicker prompts={prompts.prompts} selectedId={selectedPrompt} disabled={!canRewrite || unavailable}
+            onSelect={(id) => void rewrite(id)} coachEntry={coach ? newStyle : undefined} />
+        </div>
+      {/if}
+      {#snippet newStyle()}
+        {#if coach}<CoachEntry {availability} onOpen={(opener) => coach.open({}, opener)} showRetry />{/if}
+      {/snippet}
+    </div>
+  </Toolbar>
 
   {#key sessionId}
     {#key active}
@@ -458,13 +461,10 @@
     {#if management}<LicenseGate access={$accessState} onEnter={() => { void openSettings('License').catch((e) => (error = String(e))); }} showWarning={false} />{/if}
     <SpeakersCard {session} {onUpdate}>
       {#snippet header(speakerLink)}
-        <header>
-          <h1>{session.title}</h1>
-          <div class="metadata">
-            <span>{[when, speakerSummary, styleName].filter(Boolean).join(' · ')}</span>
-            {@render speakerLink()}
-          </div>
-        </header>
+        <div class="metadata">
+          <span>{[when, speakerSummary, styleName].filter(Boolean).join(' · ')}</span>
+          {@render speakerLink()}
+        </div>
       {/snippet}
     </SpeakersCard>
 
@@ -659,11 +659,8 @@
 
 <style>
   .session-page { position: relative; display: flex; flex-direction: column; height: 100%; container-type: inline-size; }
-  .session-scroll { --session-content-inset: 8px; flex: 1; min-height: 0; overflow: auto; padding: 0 4px 12px; }
-  header { margin-block: 12px; }
-  h1 { margin: 0; font-size: clamp(var(--font-size-page-title), 3.5vw, 32px); color: var(--theme-heading); overflow-wrap: anywhere; }
-  .tip-open h1 { font-size: var(--font-size-page-title); }
-  .metadata { margin-top: 4px; color: var(--theme-secondary-text); }
+  .session-scroll { --session-content-inset: 8px; flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+  .metadata { margin: 0 0 12px; color: var(--theme-secondary-text); }
   .metadata :global(.edit-speakers) { margin-inline-start: 4px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .transcript-panel > :is(.transcript-actions, pre, p) { padding-inline: var(--session-content-inset); }
@@ -692,21 +689,14 @@
     transform: translateX(-50%) rotate(45deg); background: inherit;
   }
   .tab:hover .audio-tooltip, .tab:focus-within .audio-tooltip { visibility: visible; }
-  /* The top bar of the session page: one row, opaque so scrolled content never shows beneath it. */
-  .actions {
-    position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; align-items: center; flex-wrap: nowrap;
-    padding: 0 4px 8px var(--toolbar-leading-space, 4px); background: var(--theme-surface);
-  }
   .actions > * { flex: none; }
   .actions > .style-pill { flex: 0 1 auto; min-width: 0; }
   @container (max-width: 300px) {
     .actions { gap: 4px; }
-    .copy-action :global(button), [role='tab'] { padding-inline: 8px; white-space: nowrap; }
+    .copy-action > :global(button), [role='tab'] { padding-inline: 8px; white-space: nowrap; }
   }
   .copied-check { margin-inline-end: 4px; }
-  .style-pill :global(summary), .style-pill :global(.select-pill) { border: 1px solid var(--theme-separator); }
   .style-pill.dimmed :global(summary), .style-pill.dimmed :global(.select-pill) { opacity: .5; }
-  .style-pill :global(.native-picker > span:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .copy-action { position: relative; }
   .copy-action :global(.copy-offer) { inset-inline: auto 0; max-inline-size: min(20rem, 60vw); padding: 12px; }
   .copy-action :global(.copy-offer)::before { inset-inline: auto 16px; }
@@ -752,11 +742,11 @@
   }
   .session-scroll :global(.first-note-tip::before) { display: none; }
   @container (min-width: 500px) {
-    .tip-open header { padding-inline-end: 302px; }
+    .tip-open .metadata { padding-inline-end: 302px; }
     .session-scroll :global(.first-note-tip) {
       position: absolute;
-      inset-block-start: calc(var(--control-height) + 8px);
-      inset-inline-end: 4px;
+      inset-block-start: 56px;
+      inset-inline-end: 16px;
       z-index: 1;
       margin-block-end: 0;
     }

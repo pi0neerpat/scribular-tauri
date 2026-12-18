@@ -24,13 +24,13 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { queued.set(++frames, callback); return frames; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => { cancelled.push(id); queued.delete(id); });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect: () => { painted++; }, fillRect: () => {}, fillStyle: '' } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect: () => { painted++; }, fillRect: () => {}, beginPath: () => {}, arc: () => {}, fill: () => {}, fillStyle: '', globalCompositeOperation: 'source-over' } as unknown as CanvasRenderingContext2D);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function render(background: Background, motion = true) {
   const target = document.createElement('div');
-  const props = $state({ background, motion, recording: false, blur: 20, brightness: 80 });
+  const props = $state({ background, motion, recording: false, paused: false, blur: 20, brightness: 80, centerX: undefined as number | undefined });
   const app = mount(ThemeBackground, { target, props });
   flushSync();
   return { target, props, app };
@@ -124,4 +124,39 @@ it('shows bundled and owned pictures from allowed sources and falls back to soli
   flushSync();
   expect(target.querySelector('img, canvas')).toBeNull();
   unmount(app);
+});
+
+it('keeps the starfield RAF loop uninterrupted across recording and pause transitions', () => {
+  const { props, app } = render('stars');
+  expect(queued.size).toBe(1);
+  const beforeCancelled = cancelled.length;
+  props.recording = true;
+  flushSync();
+  tick();
+  props.paused = true;
+  flushSync();
+  tick();
+  props.paused = false;
+  flushSync();
+  tick();
+  expect(cancelled.length).toBe(beforeCancelled);
+  expect(queued.size).toBe(1);
+  unmount(app);
+});
+
+it('updates centerX without restarting RAF while animating, and redraws when static', () => {
+  const live = render('stars', true);
+  const beforeCancelled = cancelled.length;
+  live.props.centerX = 615;
+  flushSync();
+  expect(cancelled.length).toBe(beforeCancelled);
+  expect(queued.size).toBe(1);
+  unmount(live.app);
+
+  const still = render('stars', false);
+  const beforePainted = painted;
+  still.props.centerX = 615;
+  flushSync();
+  expect(painted).toBe(beforePainted + 1);
+  unmount(still.app);
 });

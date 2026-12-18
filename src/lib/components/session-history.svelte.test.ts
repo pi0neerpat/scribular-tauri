@@ -497,3 +497,25 @@ it('renders Delete All as a secondary grey button, not a destructive red one', (
   expect(button.textContent).toContain('Delete All…');
   unmount(app);
 });
+
+it('reports the main content horizontal center and updates when the sidebar toggles', async () => {
+  api.listSessions.mockResolvedValue([]);
+  const reported: Array<number | undefined> = [];
+  const target = document.createElement('div');
+  const app = mount(SessionHistory, { target, props: { onContentCenterChange: (x: number | undefined) => reported.push(x) } });
+  await tick();
+  const content = target.querySelector<HTMLElement>('.content')!;
+  let rect = new DOMRect(230, 0, 770, 600);
+  vi.spyOn(content, 'getBoundingClientRect').mockImplementation(() => rect);
+
+  window.dispatchEvent(new Event('resize'));
+  expect(reported.at(-1)).toBe(615);
+
+  rect = new DOMRect(0, 0, 1000, 600);
+  app.toggleSidebar();
+  await tick();
+  expect(reported.at(-1)).toBe(500);
+
+  unmount(app);
+  expect(reported.at(-1)).toBeUndefined();
+});
