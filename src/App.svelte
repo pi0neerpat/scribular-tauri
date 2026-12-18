@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, setContext, tick } from 'svelte';
-  import { cancelTrayStart, checkForUpdates, confirmQuit, currentRecording, lockedState, onShellMenu, openExternalLink, openSettings, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, showQuitAlert, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
+  import { cancelTrayStart, checkForUpdates, confirmQuit, currentRecording, lockedState, onRecordingState, onShellMenu, openExternalLink, openSettings, recordingState, restoreSampleSessions, setShellMenuState, onSessionProgress, onQuitRequested, quitApp, showQuitAlert, onTrayStartRecording, onTrayStopFailed, onWindowCloseRequested, takeEncryptionNotice, getAppSettings, onAppSettingsChanged, listSessions } from './lib/api';
   import RecordView from './lib/components/RecordView.svelte';
   import LockedScreen from './lib/components/LockedScreen.svelte';
   import NoteStyles from './lib/components/NoteStyles.svelte';
@@ -52,6 +52,7 @@
   $effect(() => navigation.update((n) => ({ ...n, navigationLocked })));
   $effect(() => { if (typeof gate === 'object') void setShellMenuState({ selected: false, hasNote: false, recording: false, recoverable: false, locked: true }).catch(() => {}); });
   let recording = $state(false);
+  let recordingPaused = $state(false);
   let recordingKnown = $state(false);
   let quitIntent = $state<'quit' | 'restart' | null>(null);
   let welcomeOpen = $state(false);
@@ -296,6 +297,14 @@
     let settingsEventSeen = false;
     const settingsChanged = onAppSettingsChanged((s) => { settingsEventSeen = true; appSettings.set(s); });
     settingsChanged.then(() => getAppSettings()).then((s) => { if (!settingsEventSeen) appSettings.set(s); }).catch((e) => (error = String(e)));
+    let recordingStateEventSeen = false;
+    const captureState = onRecordingState((state) => {
+      recordingStateEventSeen = true;
+      recordingPaused = state?.status === 'paused';
+    });
+    captureState.then(() => recordingState()).then((state) => {
+      if (!recordingStateEventSeen) recordingPaused = state?.status === 'paused';
+    }).catch(() => {});
     let recordingSessionId: string | null = null;
     let recordingEvents = 0;
     let latestProgress: import('./lib/types/SessionProgress').SessionProgress | null = null;
@@ -337,6 +346,7 @@
       window.removeEventListener('tray-start-failed', showRecord);
       window.removeEventListener('keydown', find);
       menuRequest.then((fn) => fn());
+      captureState.then((fn) => fn());
       progress.then((fn) => fn());
       quitRequest.then((fn) => fn());
       trayStart.then((fn) => fn());
@@ -397,7 +407,7 @@
   });
 </script>
 
-<div class="theme-window" style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
+<div class="theme-window" data-background={$effectiveAppearance.background === 'stars' ? 'stars' : undefined} style:color-scheme={$effectiveAppearance.dark ? 'dark' : 'light'}
   style:--theme-text={$effectiveAppearance.text} style:--theme-surface={$effectiveAppearance.tint}
   style:--theme-accent={$effectiveAppearance.accent} style:--theme-record={$effectiveAppearance.record}
   style:--theme-sidebar={$effectiveAppearance.sidebar} style:--theme-page={$effectiveAppearance.page}
@@ -406,7 +416,7 @@
   style:--theme-selected-border={$effectiveAppearance.selectedBorder} style:--theme-separator={$effectiveAppearance.separator}
   style:--theme-card={$effectiveAppearance.card} style:--theme-on-accent={$effectiveAppearance.onAccent}
   style:--theme-info={$effectiveAppearance.info}>
-  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
+  <ThemeBackground background={$effectiveAppearance.background} motion={$effectiveAppearance.starsMotion} {recording} paused={recordingPaused} blur={$effectiveAppearance.blur} brightness={$effectiveAppearance.brightness} />
   <svelte:element this={typeof gate === 'object' ? 'div' : 'main'} class="frame">
     <div class="titlebar" data-tauri-drag-region></div>
     <div class="frame-content">

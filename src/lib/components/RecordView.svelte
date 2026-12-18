@@ -922,6 +922,10 @@
     background: color-mix(in srgb, var(--theme-surface) 94%, transparent);
     backdrop-filter: blur(16px);
   }
+  :global(.theme-window[data-background='stars']) .record-plate {
+    background: transparent;
+    backdrop-filter: none;
+  }
   .record-plate.is-recording { height: 100%; overflow: hidden; }
   .record-toolbar { flex: none; }
   .record-plate :global([role='toolbar']) {

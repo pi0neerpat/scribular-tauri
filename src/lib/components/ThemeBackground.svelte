@@ -5,8 +5,8 @@
   import { backgroundSource } from '../appearance';
   import { pictureUnavailable } from '../appearance-store';
   import type { Background } from '../types/Background';
-  let { background, motion = false, recording = false, blur = 0, brightness = 100, checkOnly = false }: {
-    background: Background; motion?: boolean; recording?: boolean; blur?: number; brightness?: number; checkOnly?: boolean;
+  let { background, motion = false, recording = false, paused = false, blur = 0, brightness = 100, checkOnly = false }: {
+    background: Background; motion?: boolean; recording?: boolean; paused?: boolean; blur?: number; brightness?: number; checkOnly?: boolean;
   } = $props();
   let source = $derived(backgroundSource(background));
   let failed = $state<string | null>(null);
@@ -21,7 +21,7 @@
 </script>
 
 {#if background === 'stars' && !checkOnly}
-  <BackgroundAnimation {motion} {recording} />
+  <BackgroundAnimation {motion} {recording} {paused} />
 {:else if shown}
   {#key shown}
     <img class="theme-picture" hidden={checkOnly} src={shown} alt="" aria-hidden="true" onerror={(e) => failedToLoad(e.currentTarget.getAttribute('src'))}
